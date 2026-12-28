@@ -1,0 +1,9 @@
+node_modules/
+dist/
+.vercel/
+server/data/menu-db.json
+public/images/uploads/
+*.log
+.DS_Store
+.env
+.env.local

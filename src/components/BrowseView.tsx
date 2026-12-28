@@ -1,0 +1,444 @@
+import React, { useEffect, useMemo, useRef, useState } from 'react';
+import { AnimatePresence, motion } from 'framer-motion';
+import {
+  ArrowLeft,
+  Heart,
+  Minus,
+  Plus,
+  Search,
+  ShoppingBag,
+  SlidersHorizontal,
+  Sparkles,
+  X,
+} from 'lucide-react';
+import type { CartItem, Category, MenuItem, StoreConfig } from '../types';
+import { BouncyButton, SPRING_BOUNCY, formatDT, prettifyCategoryName } from './Bouncy';
+
+interface BrowseViewProps {
+  store: StoreConfig;
+  categories: Category[];
+  items: MenuItem[];
+  activeCategoryId: string;
+  onChangeCategory: (id: string) => void;
+  focusSearchTrigger: number;
+  cart: CartItem[];
+  favorites: Set<string>;
+  onToggleFavorite: (id: string) => void;
+  onSelectItem: (item: MenuItem) => void;
+  onQuickAdd: (item: MenuItem) => void;
+  onQuickDecrement: (itemId: string) => void;
+  onBackHome: () => void;
+  onOpenCart: () => void;
+}
+
+type SortMode = 'default' | 'price-asc' | 'price-desc' | 'bestsellers' | 'favorites';
+
+export const BrowseView: React.FC<BrowseViewProps> = ({
+  store,
+  categories,
+  items,
+  activeCategoryId,
+  onChangeCategory,
+  focusSearchTrigger,
+  cart,
+  favorites,
+  onToggleFavorite,
+  onSelectItem,
+  onQuickAdd,
+  onQuickDecrement,
+  onBackHome,
+  onOpenCart,
+}) => {
+  const [search, setSearch] = useState('');
+  const [sortMode, setSortMode] = useState<SortMode>('default');
+  const [showFilters, setShowFilters] = useState(false);
+  const searchInputRef = useRef<HTMLInputElement>(null);
+
+  useEffect(() => {
+    if (focusSearchTrigger > 0) {
+      setTimeout(() => searchInputRef.current?.focus(), 180);
+    }
+  }, [focusSearchTrigger]);
+
+  const visibleCategories = useMemo(
+    () => categories.filter((c) => c.visible).sort((a, b) => a.order - b.order),
+    [categories]
+  );
+
+  const totalCartCount = cart.reduce((sum, c) => sum + c.quantity, 0);
+
+  const filteredItems = useMemo(() => {
+    const q = search.trim().toLowerCase();
+    let list = items.filter((item) => item.available);
+
+    if (activeCategoryId !== 'ALL') {
+      list = list.filter((item) => item.categoryId === activeCategoryId);
+    }
+
+    if (q) {
+      list = list.filter(
+        (item) =>
+          item.name.toLowerCase().includes(q) ||
+          item.description.toLowerCase().includes(q) ||
+          item.ingredient.toLowerCase().includes(q)
+      );
+    }
+
+    if (sortMode === 'bestsellers') {
+      list = list.filter((i) => i.isBestseller || i.isNew);
+    } else if (sortMode === 'favorites') {
+      list = list.filter((i) => favorites.has(i.id));
+    } else if (sortMode === 'price-asc') {
+      list = [...list].sort((a, b) => a.price - b.price);
+    } else if (sortMode === 'price-desc') {
+      list = [...list].sort((a, b) => b.price - a.price);
+    }
+
+    return list;
+  }, [items, activeCategoryId, search, sortMode, favorites]);
+
+  const activeCategoryObj = visibleCategories.find((c) => c.id === activeCategoryId);
+  const headerTitle =
+    activeCategoryId === 'ALL'
+      ? 'La Carte Complète'
+      : prettifyCategoryName(activeCategoryObj?.name || 'Menu');
+
+  const getCartQty = (itemId: string) =>
+    cart.filter((c) => c.itemId === itemId).reduce((sum, c) => sum + c.quantity, 0);
+
+  const catMap = useMemo(() => {
+    const map = new Map<string, string>();
+    categories.forEach((c) => map.set(c.id, prettifyCategoryName(c.name)));
+    return map;
+  }, [categories]);
+
+  return (
+    <motion.div
+      key="browse-view"
+      initial={{ opacity: 0, y: 12 }}
+      animate={{ opacity: 1, y: 0 }}
+      exit={{ opacity: 0, y: -12 }}
+      transition={{ duration: 0.26, ease: [0.22, 1, 0.36, 1] }}
+      className="pb-32"
+    >
+      {/* Sticky Frosted Header (Screenshot 3 clone) */}
+      <header className="sticky top-0 z-30 glass-panel border-b border-[#003F2F]/6 px-4 sm:px-6 lg:px-10 pt-3.5 pb-3">
+        <div className="max-w-7xl mx-auto space-y-3">
+          {/* Top Title Row */}
+          <div className="flex items-center justify-between gap-3">
+            <div className="flex items-center gap-3 min-w-0">
+              <BouncyButton
+                onClick={onBackHome}
+                className="w-10 h-10 rounded-full glass-card flex items-center justify-center text-[#003F2F] shrink-0"
+                aria-label="Retour"
+              >
+                <ArrowLeft className="w-4.5 h-4.5" />
+              </BouncyButton>
+              <div className="min-w-0">
+                <div className="text-[11px] font-semibold uppercase tracking-wider text-[#AD6B42]">
+                  Découvrir · {store.name}
+                </div>
+                <h1 className="text-2xl sm:text-3xl font-bold text-[#003F2F] tracking-tight truncate leading-tight">
+                  {headerTitle}
+                </h1>
+              </div>
+            </div>
+
+            <div className="flex items-center gap-2.5 shrink-0">
+              <img
+                src={store.iconUrl || '/images/brand/clickairouan-icon.png'}
+                alt={store.name}
+                className="hidden sm:block w-9 h-9 rounded-full object-contain"
+              />
+              <BouncyButton
+                onClick={onOpenCart}
+                className="relative w-11 h-11 rounded-full glass-card flex items-center justify-center text-[#003F2F]"
+                aria-label="Voir le panier"
+              >
+                <ShoppingBag className="w-5 h-5" />
+                <AnimatePresence>
+                  {totalCartCount > 0 && (
+                    <motion.span
+                      initial={{ scale: 0 }}
+                      animate={{ scale: 1 }}
+                      exit={{ scale: 0 }}
+                      transition={SPRING_BOUNCY}
+                      className="absolute -top-1 -right-1 min-w-5 h-5 px-1 rounded-full bg-[#003F2F] text-[#DFAF71] text-[10px] font-bold flex items-center justify-center border-2 border-white shadow-sm"
+                    >
+                      {totalCartCount}
+                    </motion.span>
+                  )}
+                </AnimatePresence>
+              </BouncyButton>
+            </div>
+          </div>
+
+          {/* Search Pill + Dark Emerald Filter Button (Exact Screenshot 3) */}
+          <div className="flex items-center gap-2.5">
+            <div className="flex-1 relative flex items-center">
+              <Search className="w-4.5 h-4.5 text-[#66706B] absolute left-4 pointer-events-none" />
+              <input
+                ref={searchInputRef}
+                type="text"
+                value={search}
+                onChange={(e) => setSearch(e.target.value)}
+                placeholder="Rechercher café, crêpe, smoothie..."
+                className="w-full h-11.5 pl-11 pr-10 rounded-full glass-card text-sm text-[#003F2F] placeholder:text-[#66706B]/75 focus:outline-none focus:ring-2 focus:ring-[#003F2F]/25"
+              />
+              {search && (
+                <button
+                  type="button"
+                  onClick={() => setSearch('')}
+                  className="absolute right-3 w-6 h-6 rounded-full bg-[#003F2F]/10 text-[#003F2F] flex items-center justify-center"
+                >
+                  <X className="w-3.5 h-3.5" />
+                </button>
+              )}
+            </div>
+
+            <BouncyButton
+              onClick={() => setShowFilters((s) => !s)}
+              className={`w-11.5 h-11.5 rounded-full flex items-center justify-center shrink-0 shadow-md transition-colors ${
+                showFilters || sortMode !== 'default'
+                  ? 'bg-[#DFAF71] text-[#003F2F]'
+                  : 'bg-[#003F2F] text-white'
+              }`}
+              aria-label="Filtres et tri"
+            >
+              <SlidersHorizontal className="w-4.5 h-4.5" />
+            </BouncyButton>
+          </div>
+
+          {/* Expandable Frosted Filter Pills */}
+          <AnimatePresence>
+            {showFilters && (
+              <motion.div
+                initial={{ opacity: 0, height: 0 }}
+                animate={{ opacity: 1, height: 'auto' }}
+                exit={{ opacity: 0, height: 0 }}
+                className="overflow-hidden"
+              >
+                <div className="flex flex-wrap gap-2 pt-1 pb-1">
+                  {(
+                    [
+                      ['default', 'Ordre du chef'],
+                      ['bestsellers', 'Best-sellers'],
+                      ['favorites', `Favoris (${favorites.size})`],
+                      ['price-asc', 'Prix croissant'],
+                      ['price-desc', 'Prix décroissant'],
+                    ] as [SortMode, string][]
+                  ).map(([mode, label]) => (
+                    <BouncyButton
+                      key={mode}
+                      onClick={() => setSortMode(mode)}
+                      className={`px-3.5 py-1.5 rounded-full text-xs font-semibold transition-colors ${
+                        sortMode === mode
+                          ? 'bg-[#003F2F] text-[#DFAF71]'
+                          : 'glass-card text-[#003F2F]'
+                      }`}
+                    >
+                      {label}
+                    </BouncyButton>
+                  ))}
+                </div>
+              </motion.div>
+            )}
+          </AnimatePresence>
+
+          {/* Horizontal Scrollable Category Pills (Exact Screenshot 3) */}
+          <div className="flex gap-2 overflow-x-auto no-scrollbar pb-1 -mx-4 px-4 sm:mx-0 sm:px-0">
+            <BouncyButton
+              onClick={() => onChangeCategory('ALL')}
+              className={`shrink-0 px-4 py-2 rounded-full text-xs font-bold transition-all ${
+                activeCategoryId === 'ALL'
+                  ? 'bg-[#003F2F] text-[#DFAF71] shadow-md shadow-[#003F2F]/20'
+                  : 'glass-card text-[#003F2F] hover:bg-white'
+              }`}
+            >
+              Tous ({items.filter((i) => i.available).length})
+            </BouncyButton>
+            {visibleCategories.map((cat) => {
+              const active = activeCategoryId === cat.id;
+              return (
+                <BouncyButton
+                  key={cat.id}
+                  onClick={() => onChangeCategory(cat.id)}
+                  className={`shrink-0 pl-1.5 pr-3.5 py-1.5 rounded-full text-xs font-bold flex items-center gap-2 transition-all ${
+                    active
+                      ? 'bg-[#003F2F] text-[#DFAF71] shadow-md shadow-[#003F2F]/20'
+                      : 'glass-card text-[#003F2F] hover:bg-white'
+                  }`}
+                >
+                  {cat.image && (
+                    <img
+                      src={cat.image}
+                      alt=""
+                      className="w-6 h-6 rounded-full object-cover bg-[#EFECE4]"
+                      loading="lazy"
+                    />
+                  )}
+                  <span className="whitespace-nowrap">{prettifyCategoryName(cat.name)}</span>
+                </BouncyButton>
+              );
+            })}
+          </div>
+        </div>
+      </header>
+
+      {/* Main Responsive Product Grid (2-col mobile matching Screenshot 3 -> 3/4/5-col desktop) */}
+      <main className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-10 pt-4 space-y-3.5">
+        <div className="flex items-center justify-between">
+          <div className="flex items-center gap-2">
+            <h2 className="text-base sm:text-lg font-bold text-[#003F2F]">
+              {search ? `Résultats pour « ${search} »` : headerTitle}
+            </h2>
+            <span className="text-xs font-semibold px-2.5 py-0.5 rounded-full bg-[#003F2F]/8 text-[#003F2F]">
+              {filteredItems.length}
+            </span>
+          </div>
+          {activeCategoryId !== 'ALL' && (
+            <BouncyButton
+              onClick={() => onChangeCategory('ALL')}
+              className="text-xs font-medium text-[#66706B] hover:text-[#003F2F]"
+            >
+              Tout voir
+            </BouncyButton>
+          )}
+        </div>
+
+        {filteredItems.length === 0 ? (
+          <div className="glass-card rounded-[28px] p-10 text-center space-y-3 my-6">
+            <div className="w-14 h-14 mx-auto rounded-full bg-[#DFAF71]/25 flex items-center justify-center text-[#003F2F]">
+              <Sparkles className="w-6 h-6" />
+            </div>
+            <h3 className="text-lg font-bold text-[#003F2F]">Aucun article trouvé</h3>
+            <p className="text-sm text-[#66706B]">
+              Essayez un autre mot-clé ou réinitialisez les filtres.
+            </p>
+            <BouncyButton
+              onClick={() => {
+                setSearch('');
+                setSortMode('default');
+                onChangeCategory('ALL');
+              }}
+              className="px-5 py-2.5 rounded-full bg-[#003F2F] text-[#DFAF71] text-xs font-bold"
+            >
+              Afficher tout le menu
+            </BouncyButton>
+          </div>
+        ) : (
+          <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 xl:grid-cols-5 gap-3.5 sm:gap-4">
+            {filteredItems.map((item) => {
+              const isFav = favorites.has(item.id);
+              const qty = getCartQty(item.id);
+              const subtitle =
+                item.ingredient || item.description || catMap.get(item.categoryId) || '';
+              return (
+                <motion.div
+                  key={item.id}
+                  layout="position"
+                  whileTap={{ scale: 0.97 }}
+                  transition={SPRING_BOUNCY}
+                  onClick={() => onSelectItem(item)}
+                  className="glass-card rounded-[24px] p-2.5 flex flex-col justify-between cursor-pointer group"
+                >
+                  {/* Rounded Image Stage */}
+                  <div className="relative aspect-square rounded-[18px] overflow-hidden bg-[#EFECE4] mb-2.5">
+                    {item.image && (
+                      <img
+                        src={item.image}
+                        alt={item.name}
+                        className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-500"
+                        loading="lazy"
+                        decoding="async"
+                      />
+                    )}
+                    {/* Badges */}
+                    {(item.isBestseller || item.isNew) && (
+                      <span
+                        className={`absolute top-2 left-2 px-2 py-0.5 rounded-full text-[9px] font-bold backdrop-blur-md shadow-xs ${
+                          item.isBestseller
+                            ? 'bg-[#DFAF71]/90 text-[#003F2F]'
+                            : 'bg-[#61CE70]/90 text-[#003F2F]'
+                        }`}
+                      >
+                        {item.isBestseller ? 'Top' : 'New'}
+                      </span>
+                    )}
+                    {/* Favorite Heart */}
+                    <BouncyButton
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        onToggleFavorite(item.id);
+                      }}
+                      className="absolute top-2 right-2 w-7.5 h-7.5 rounded-full glass-panel flex items-center justify-center shadow-sm"
+                      aria-label="Favori"
+                    >
+                      <Heart
+                        className={`w-3.5 h-3.5 transition-colors ${
+                          isFav ? 'fill-[#6A1413] text-[#6A1413]' : 'text-[#003F2F]/75'
+                        }`}
+                      />
+                    </BouncyButton>
+                  </div>
+
+                  {/* Card Text + Price + Quick Add */}
+                  <div className="px-1 flex-1 flex flex-col justify-between gap-2">
+                    <div>
+                      <h3 className="text-[14px] font-bold text-[#003F2F] leading-snug line-clamp-2">
+                        {item.name}
+                      </h3>
+                      <p className="text-[11px] text-[#66706B] line-clamp-1 mt-0.5">{subtitle}</p>
+                    </div>
+
+                    <div className="flex items-center justify-between gap-1 pt-0.5">
+                      <span className="text-[14px] sm:text-[15px] font-extrabold text-[#003F2F]">
+                        {formatDT(item.price, store.currency)}
+                      </span>
+
+                      {qty > 0 ? (
+                        <div
+                          onClick={(e) => e.stopPropagation()}
+                          className="flex items-center gap-1 rounded-full bg-[#003F2F]/8 p-0.5"
+                        >
+                          <BouncyButton
+                            onClick={() => onQuickDecrement(item.id)}
+                            className="w-7 h-7 rounded-full bg-white text-[#003F2F] flex items-center justify-center shadow-xs"
+                            aria-label="Retirer"
+                          >
+                            <Minus className="w-3.5 h-3.5" />
+                          </BouncyButton>
+                          <span className="text-xs font-extrabold text-[#003F2F] min-w-4 text-center">
+                            {qty}
+                          </span>
+                          <BouncyButton
+                            onClick={() => onQuickAdd(item)}
+                            className="w-7 h-7 rounded-full bg-[#003F2F] text-[#DFAF71] flex items-center justify-center shadow-xs"
+                            aria-label="Ajouter"
+                          >
+                            <Plus className="w-3.5 h-3.5" />
+                          </BouncyButton>
+                        </div>
+                      ) : (
+                        <BouncyButton
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            onQuickAdd(item);
+                          }}
+                          className="w-8.5 h-8.5 rounded-full bg-[#003F2F] text-[#DFAF71] flex items-center justify-center shadow-md shadow-[#003F2F]/25"
+                          aria-label={`Ajouter ${item.name}`}
+                        >
+                          <Plus className="w-4.5 h-4.5 stroke-[2.5]" />
+                        </BouncyButton>
+                      )}
+                    </div>
+                  </div>
+                </motion.div>
+              );
+            })}
+          </div>
+        )}
+      </main>
+    </motion.div>
+  );
+};
