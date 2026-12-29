@@ -1,6 +1,7 @@
 import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
+import zlib from 'node:zlib';
 import express from 'express';
 import * as webpush from 'web-push';
 import nodemailer from 'nodemailer';
@@ -152,28 +153,73 @@ function getEmailProviderInfo() {
 }
 
 function buildBrandedEmailHtml({ memberName, cardNumber, stamps, stampsRequired, points, title, body, ctaLabel = 'Ouvrir ma carte Fidélité' }) {
-  return `
-  <div style="margin:0;padding:24px;background:#F6F5F0;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,sans-serif;color:#121715;">
-    <div style="max-width:520px;margin:0 auto;background:#FFFFFF;border-radius:24px;overflow:hidden;border:1px solid rgba(0,63,47,0.1);box-shadow:0 12px 32px rgba(0,63,47,0.08);">
-      <div style="background:linear-gradient(135deg,#003F2F 0%,#0E5942 100%);padding:26px 28px;color:#FAF8F3;">
-        <div style="font-size:11px;letter-spacing:0.18em;text-transform:uppercase;color:#DFAF71;font-weight:700;">CLICK’AIROUAN CLUB · KAIROUAN</div>
-        <h1 style="margin:8px 0 0;font-size:24px;line-height:1.25;font-weight:700;">${title}</h1>
-      </div>
-      <div style="padding:26px 28px;">
-        <p style="margin:0 0 14px;font-size:15px;line-height:1.6;color:#27312D;">Bonjour <strong>${memberName || 'cher membre'}</strong>,</p>
-        <p style="margin:0 0 20px;font-size:15px;line-height:1.65;color:#27312D;">${body}</p>
-        <div style="background:#F8F5EE;border:1px solid rgba(188,126,52,0.28);border-radius:18px;padding:16px 18px;margin-bottom:22px;">
-          <div style="font-size:11px;text-transform:uppercase;letter-spacing:0.12em;color:#BC7E34;font-weight:700;">VOTRE CARTE FIDÉLITÉ</div>
-          <div style="margin-top:6px;font-size:17px;font-weight:800;color:#003F2F;font-family:ui-monospace,monospace;">${cardNumber || '4821'}</div>
-          <div style="margin-top:8px;font-size:13px;color:#3D5A40;font-weight:600;">${stamps || 0} / ${stampsRequired || 10} tampons · ${points || 0} points</div>
-        </div>
-        <a href="${PUBLIC_APP_URL}" style="display:inline-block;background:#003F2F;color:#DFAF71;text-decoration:none;font-weight:700;font-size:14px;padding:14px 26px;border-radius:999px;">${ctaLabel}</a>
-      </div>
-      <div style="padding:16px 28px;border-top:1px solid rgba(0,63,47,0.08);font-size:11px;color:#66706B;">
-        Rue De La Kasbah, Kairouan · Click’airouan Café & Artisanat
-      </div>
-    </div>
-  </div>`;
+  const safeTitle = String(title || "Click’airouan Club").trim();
+  return `<!doctype html>
+<html lang="fr" xmlns="http://www.w3.org/1999/xhtml">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <meta name="color-scheme" content="light only" />
+  <meta name="supported-color-schemes" content="light only" />
+  <style>
+    :root { color-scheme: light only; supported-color-schemes: light only; }
+    u + .body-wrap .header-cell { background-color: #003F2F !important; }
+  </style>
+</head>
+<body class="body-wrap" style="margin:0;padding:0;background-color:#F5F3EC;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,sans-serif;color:#14211C;">
+  <table role="presentation" width="100%" cellspacing="0" cellpadding="0" border="0" bgcolor="#F5F3EC" style="background-color:#F5F3EC;">
+    <tr>
+      <td align="center" style="padding:20px 14px;">
+        <table role="presentation" width="100%" cellspacing="0" cellpadding="0" border="0" bgcolor="#FFFFFF" style="max-width:520px;background-color:#FFFFFF;border-radius:22px;overflow:hidden;border:1px solid #DCE3DF;">
+          <tr>
+            <td class="header-cell" bgcolor="#003F2F" style="background-color:#003F2F;padding:22px 24px;color:#FFFFFF;">
+              <table role="presentation" cellspacing="0" cellpadding="0" border="0">
+                <tr>
+                  <td width="40" valign="middle">
+                    <img src="${PUBLIC_APP_URL}/images/brand/clickairouan-icon.png" width="38" height="38" alt="Click'airouan" style="display:block;width:38px;height:38px;border-radius:10px;border:1px solid #DFAF71;background-color:#003F2F;" />
+                  </td>
+                  <td valign="middle" style="padding-left:12px;">
+                    <div style="font-size:11px;letter-spacing:0.16em;text-transform:uppercase;color:#DFAF71;font-weight:700;line-height:1.2;">CLICK’AIROUAN CLUB</div>
+                    <div style="font-size:12px;color:#FFFFFF;margin-top:2px;line-height:1.2;">Rue De La Kasbah · Kairouan</div>
+                  </td>
+                </tr>
+              </table>
+              <h1 style="margin:14px 0 0;font-size:21px;line-height:1.28;font-weight:700;color:#FFFFFF;">${safeTitle}</h1>
+            </td>
+          </tr>
+          <tr>
+            <td bgcolor="#FFFFFF" style="background-color:#FFFFFF;padding:24px;">
+              <p style="margin:0 0 12px;font-size:15px;line-height:1.6;color:#14211C;">Bonjour <strong>${memberName || 'cher membre'}</strong>,</p>
+              <p style="margin:0 0 20px;font-size:15px;line-height:1.62;color:#2E3A35;">${body}</p>
+              <table role="presentation" width="100%" cellspacing="0" cellpadding="0" border="0" style="margin-bottom:22px;">
+                <tr>
+                  <td bgcolor="#003024" style="background-color:#003024;border:1px solid #DFAF71;border-radius:16px;padding:16px 18px;color:#FFFFFF;">
+                    <div style="font-size:10px;text-transform:uppercase;letter-spacing:0.14em;color:#DFAF71;font-weight:700;">VOTRE CARTE VIP</div>
+                    <div style="margin-top:6px;font-size:18px;font-weight:800;color:#FFFFFF;font-family:ui-monospace,SFMono-Regular,Menlo,monospace;letter-spacing:0.06em;">${cardNumber || '4821'}</div>
+                    <div style="margin-top:8px;font-size:13px;color:#DFAF71;font-weight:700;">${stamps || 0} / ${stampsRequired || 10} tampons &middot; ${points || 0} points</div>
+                  </td>
+                </tr>
+              </table>
+              <table role="presentation" cellspacing="0" cellpadding="0" border="0">
+                <tr>
+                  <td bgcolor="#003F2F" style="background-color:#003F2F;border-radius:999px;">
+                    <a href="${PUBLIC_APP_URL}" style="display:inline-block;padding:13px 26px;font-size:14px;font-weight:700;color:#FFFFFF;text-decoration:none;border-radius:999px;">${ctaLabel}</a>
+                  </td>
+                </tr>
+              </table>
+            </td>
+          </tr>
+          <tr>
+            <td bgcolor="#F8F7F2" style="background-color:#F8F7F2;padding:15px 24px;border-top:1px solid #E6EAE7;font-size:11px;color:#5A6661;">
+              Click’airouan Café &amp; Artisanat · Rue De La Kasbah, Kairouan
+            </td>
+          </tr>
+        </table>
+      </td>
+    </tr>
+  </table>
+</body>
+</html>`;
 }
 
 async function sendMarketingEmail({ to, subject, html, text }) {
@@ -538,6 +584,213 @@ export function isAppleWalletConfigured(env = process.env) {
   return hasIds && (hasP12 || hasPemPair);
 }
 
+const PNG_CRC_TABLE = (() => {
+  const table = new Uint32Array(256);
+  for (let n = 0; n < 256; n += 1) {
+    let c = n;
+    for (let k = 0; k < 8; k += 1) {
+      c = c & 1 ? 0xedb88320 ^ (c >>> 1) : c >>> 1;
+    }
+    table[n] = c >>> 0;
+  }
+  return table;
+})();
+
+function crc32(buf) {
+  let c = 0xffffffff;
+  for (let i = 0; i < buf.length; i += 1) {
+    c = PNG_CRC_TABLE[(c ^ buf[i]) & 0xff] ^ (c >>> 8);
+  }
+  return (c ^ 0xffffffff) >>> 0;
+}
+
+function makePngChunk(type, data) {
+  const typeBuf = Buffer.from(type, 'ascii');
+  const lenBuf = Buffer.allocUnsafe(4);
+  lenBuf.writeUInt32BE(data.length, 0);
+  const crcInput = Buffer.concat([typeBuf, data]);
+  const crcBuf = Buffer.allocUnsafe(4);
+  crcBuf.writeUInt32BE(crc32(crcInput), 0);
+  return Buffer.concat([lenBuf, typeBuf, data, crcBuf]);
+}
+
+function encodeRgbaPng(width, height, rgba) {
+  const rowBytes = width * 4;
+  const raw = Buffer.allocUnsafe(height * (1 + rowBytes));
+  for (let y = 0; y < height; y += 1) {
+    const dst = y * (1 + rowBytes);
+    raw[dst] = 0;
+    rgba.copy(raw, dst + 1, y * rowBytes, (y + 1) * rowBytes);
+  }
+  const ihdr = Buffer.allocUnsafe(13);
+  ihdr.writeUInt32BE(width, 0);
+  ihdr.writeUInt32BE(height, 4);
+  ihdr[8] = 8;
+  ihdr[9] = 6;
+  ihdr[10] = 0;
+  ihdr[11] = 0;
+  ihdr[12] = 0;
+  const idat = zlib.deflateSync(raw, { level: 6 });
+  const sig = Buffer.from([137, 80, 78, 71, 13, 10, 26, 10]);
+  return Buffer.concat([
+    sig,
+    makePngChunk('IHDR', ihdr),
+    makePngChunk('IDAT', idat),
+    makePngChunk('IEND', Buffer.alloc(0)),
+  ]);
+}
+
+function clamp01(v) {
+  return v < 0 ? 0 : v > 1 ? 1 : v;
+}
+
+function roundedRectSdf(px, py, x0, y0, x1, y1, radius) {
+  const cx = (x0 + x1) * 0.5;
+  const cy = (y0 + y1) * 0.5;
+  const hx = (x1 - x0) * 0.5 - radius;
+  const hy = (y1 - y0) * 0.5 - radius;
+  const dx = Math.max(Math.abs(px - cx) - hx, 0);
+  const dy = Math.max(Math.abs(py - cy) - hy, 0);
+  return Math.hypot(dx, dy) - radius;
+}
+
+export function renderAppleWalletStripPng(stamps, stampsReq, width, height) {
+  const s = width / 375;
+  const rgba = Buffer.allocUnsafe(width * height * 4);
+  const req = Math.max(1, Number(stampsReq) || 10);
+  const rawStamps = Math.max(0, Number(stamps) || 0);
+  const totalSlots = Math.min(10, Math.max(5, req));
+  let filled = Math.round((rawStamps / req) * totalSlots);
+  if (rawStamps > 0 && filled === 0) filled = 1;
+  if (rawStamps < req && filled >= totalSlots) filled = totalSlots - 1;
+  filled = Math.max(0, Math.min(totalSlots, filled));
+
+  const cols = totalSlots <= 6 ? 3 : totalSlots <= 8 ? 4 : 5;
+  const rows = Math.ceil(totalSlots / cols);
+  const trayX0 = 166 * s;
+  const trayX1 = 359 * s;
+  const trayY0 = 15 * s;
+  const trayY1 = 108 * s;
+  const trayR = 14 * s;
+
+  const padX = 22 * s;
+  const padY = 23 * s;
+  const stepX = cols > 1 ? (trayX1 - trayX0 - padX * 2) / (cols - 1) : 0;
+  const stepY = rows > 1 ? (trayY1 - trayY0 - padY * 2) / (rows - 1) : 0;
+  const dotR = (cols <= 4 ? 12.2 : 10.8) * s;
+
+  const dots = [];
+  for (let i = 0; i < totalSlots; i += 1) {
+    const col = i % cols;
+    const row = Math.floor(i / cols);
+    dots.push({
+      cx: trayX0 + padX + col * stepX,
+      cy: trayY0 + padY + row * stepY,
+      filled: i < filled,
+    });
+  }
+
+  for (let y = 0; y < height; y += 1) {
+    const ny = y / height;
+    const isHairline = y < 1.3 * s || y >= height - 1.3 * s;
+    for (let x = 0; x < width; x += 1) {
+      const nx = x / width;
+      const gMix = clamp01(nx * 0.65 + ny * 0.35);
+      let r = 0 + 8 * gMix;
+      let g = 34 + 34 * gMix;
+      let b = 25 + 26 * gMix;
+
+      const gdx = (nx - 0.75) * 1.4;
+      const gdy = ny - 0.5;
+      const glow = clamp01(1 - Math.hypot(gdx, gdy) * 1.45);
+      r += glow * glow * 16;
+      g += glow * glow * 12;
+      b += glow * glow * 4;
+
+      if (isHairline) {
+        r = r * 0.62 + 223 * 0.38;
+        g = g * 0.62 + 175 * 0.38;
+        b = b * 0.62 + 113 * 0.38;
+      }
+
+      if (x >= trayX0 - 4 * s && x <= trayX1 + 4 * s && y >= trayY0 - 4 * s && y <= trayY1 + 4 * s) {
+        const tsdf = roundedRectSdf(x, y, trayX0, trayY0, trayX1, trayY1, trayR);
+        const insideTray = clamp01(0.5 - tsdf);
+        if (insideTray > 0) {
+          const borderAlpha = clamp01(1 - Math.abs(tsdf + 0.6 * s) / (1.15 * s));
+          r = r * (1 - 0.48 * insideTray) + 0 * (0.48 * insideTray);
+          g = g * (1 - 0.48 * insideTray) + 21 * (0.48 * insideTray);
+          b = b * (1 - 0.48 * insideTray) + 15 * (0.48 * insideTray);
+
+          const ba = borderAlpha * 0.42;
+          r = r * (1 - ba) + 223 * ba;
+          g = g * (1 - ba) + 175 * ba;
+          b = b * (1 - ba) + 113 * ba;
+        }
+
+        for (let d = 0; d < dots.length; d += 1) {
+          const dot = dots[d];
+          const dx = x - dot.cx;
+          const dy = y - dot.cy;
+          if (Math.abs(dx) > dotR + 4 * s || Math.abs(dy) > dotR + 4 * s) continue;
+          const dist = Math.hypot(dx, dy);
+
+          if (dot.filled) {
+            if (dist >= dotR - 0.5 * s && dist < dotR + 3.2 * s) {
+              const halo = clamp01(1 - (dist - dotR) / (3.2 * s)) * 0.25;
+              r = r * (1 - halo) + 223 * halo;
+              g = g * (1 - halo) + 175 * halo;
+              b = b * (1 - halo) + 113 * halo;
+            }
+            const cov = clamp01(dotR + 0.6 - dist);
+            if (cov > 0) {
+              const shine = clamp01((-dx - dy) / (dotR * 1.8) + 0.45);
+              let fr = 212 + 34 * shine;
+              let fg = 162 + 46 * shine;
+              let fb = 96 + 44 * shine;
+              const ringDist = Math.abs(dist - dotR * 0.58);
+              const ringCov = clamp01(1.1 * s - ringDist);
+              if (ringCov > 0) {
+                fr = fr * (1 - ringCov * 0.8) + 0 * ringCov * 0.8;
+                fg = fg * (1 - ringCov * 0.8) + 48 * ringCov * 0.8;
+                fb = fb * (1 - ringCov * 0.8) + 36 * ringCov * 0.8;
+              }
+              const coreCov = clamp01(dotR * 0.24 + 0.5 - dist);
+              if (coreCov > 0) {
+                fr = fr * (1 - coreCov) + 255 * coreCov;
+                fg = fg * (1 - coreCov) + 250 * coreCov;
+                fb = fb * (1 - coreCov) + 236 * coreCov;
+              }
+              r = r * (1 - cov) + fr * cov;
+              g = g * (1 - cov) + fg * cov;
+              b = b * (1 - cov) + fb * cov;
+            }
+          } else {
+            const innerCov = clamp01(dotR + 0.5 - dist);
+            if (innerCov > 0) {
+              const ringStroke = clamp01(1.35 * s - Math.abs(dist - (dotR - 0.7 * s)));
+              const er = ringStroke * 223 + (1 - ringStroke) * 2;
+              const eg = ringStroke * 175 + (1 - ringStroke) * 28;
+              const eb = ringStroke * 113 + (1 - ringStroke) * 21;
+              const alpha = innerCov * (0.45 + 0.1 * ringStroke);
+              r = r * (1 - alpha) + er * alpha;
+              g = g * (1 - alpha) + eg * alpha;
+              b = b * (1 - alpha) + eb * alpha;
+            }
+          }
+        }
+      }
+
+      const idx = (y * width + x) * 4;
+      rgba[idx] = Math.max(0, Math.min(255, Math.round(r)));
+      rgba[idx + 1] = Math.max(0, Math.min(255, Math.round(g)));
+      rgba[idx + 2] = Math.max(0, Math.min(255, Math.round(b)));
+      rgba[idx + 3] = 255;
+    }
+  }
+  return encodeRgbaPng(width, height, rgba);
+}
+
 export async function buildApplePkpassBuffer(member, cfg, store, env = process.env) {
   if (!isAppleWalletConfigured(env)) return null;
 
@@ -573,6 +826,9 @@ export async function buildApplePkpassBuffer(member, cfg, store, env = process.e
   ]);
 
   const stampsReq = Number(cfg?.stampsRequired || 10);
+  const strip1x = renderAppleWalletStripPng(member.stamps || 0, stampsReq, 375, 123);
+  const strip2x = renderAppleWalletStripPng(member.stamps || 0, stampsReq, 750, 246);
+
   const passJson = {
     formatVersion: 1,
     passTypeIdentifier: String(env.APPLE_PASS_TYPE_ID).trim(),
@@ -580,9 +836,8 @@ export async function buildApplePkpassBuffer(member, cfg, store, env = process.e
     serialNumber: String(member.id),
     organizationName: store?.name || "Click'airouan",
     description: cfg?.cardTitle || "Carte Fidélité Click'airouan",
-    logoText: store?.name || "Click'airouan",
     foregroundColor: 'rgb(255, 255, 255)',
-    backgroundColor: 'rgb(0, 63, 47)',
+    backgroundColor: 'rgb(0, 48, 36)',
     labelColor: 'rgb(223, 175, 113)',
     storeCard: {
       headerFields: [
@@ -606,19 +861,17 @@ export async function buildApplePkpassBuffer(member, cfg, store, env = process.e
           value: member.name || 'Membre Club',
         },
         {
-          key: 'card',
-          label: 'CARTE',
-          value: member.cardNumber || '4821',
-        },
-      ],
-      auxiliaryFields: [
-        {
           key: 'reward',
           label: 'RÉCOMPENSE',
           value: cfg?.rewardTitle || 'Café Offert',
         },
       ],
       backFields: [
+        {
+          key: 'cardNumber',
+          label: 'Numéro de carte',
+          value: member.cardNumber || '4821',
+        },
         {
           key: 'visits',
           label: 'Visites cumulées',
@@ -653,6 +906,8 @@ export async function buildApplePkpassBuffer(member, cfg, store, env = process.e
       'icon@2x.png': iconBuf,
       'logo.png': logoBuf,
       'logo@2x.png': logoBuf,
+      'strip.png': strip1x,
+      'strip@2x.png': strip2x,
     },
     {
       wwdr,
@@ -1273,7 +1528,7 @@ export function createApiApp({ loadDb, saveDb, handleUpload, storageMode = 'pers
       const cfg = db.loyaltyConfig;
       sendMarketingEmail({
         to: member.email,
-        subject: `Bienvenue au Club Click’airouan — Carte #${member.cardNumber}`,
+        subject: `Bienvenue chez Click’airouan — Carte #${member.cardNumber}`,
         text: `Bienvenue ${member.name} ! Votre carte ${member.cardNumber} est active avec ${member.points} points offerts.`,
         html: buildBrandedEmailHtml({
           memberName: member.name,
@@ -1281,7 +1536,7 @@ export function createApiApp({ loadDb, saveDb, handleUpload, storageMode = 'pers
           stamps: member.stamps,
           stampsRequired: cfg.stampsRequired,
           points: member.points,
-          title: 'Bienvenue au Click’airouan Club',
+          title: 'Bienvenue au Club',
           body: `Votre carte fidélité digitale est activée avec <strong>+${member.points} points</strong> de bienvenue. À chaque commande sur place, collectez des tampons pour obtenir : <strong>${cfg.rewardTitle}</strong>.`,
         }),
       }).catch(() => {});
@@ -1447,7 +1702,7 @@ export function createApiApp({ loadDb, saveDb, handleUpload, storageMode = 'pers
     if (unlockedReward && member.email && member.notificationsEnabled !== false) {
       sendMarketingEmail({
         to: member.email,
-        subject: `Carte complète ! ${db.loyaltyConfig.rewardTitle} vous attend — Click’airouan`,
+        subject: `Carte complète : ${db.loyaltyConfig.rewardTitle}`,
         text: `Félicitations ${member.name} ! Vous avez débloqué : ${db.loyaltyConfig.rewardTitle}. Présentez votre code QR au comptoir.`,
         html: buildBrandedEmailHtml({
           memberName: member.name,
@@ -1455,7 +1710,7 @@ export function createApiApp({ loadDb, saveDb, handleUpload, storageMode = 'pers
           stamps: member.stamps,
           stampsRequired: stampsReq,
           points: member.points,
-          title: 'Félicitations ! Boisson Offerte Débloquée',
+          title: 'Boisson Offerte Débloquée',
           body: `Votre fidélité est récompensée : vous venez de débloquer <strong>${db.loyaltyConfig.rewardTitle}</strong>. Présentez votre QR code Click’airouan au comptoir lors de votre prochaine visite.`,
         }),
       }).catch(() => {});
@@ -1579,23 +1834,23 @@ export function createApiApp({ loadDb, saveDb, handleUpload, storageMode = 'pers
       if (bday.isBirthdayNear) {
         flowType = 'birthday';
         flowTitle = bday.isBirthdayToday
-          ? `Joyeux Anniversaire ${m.name.split(' ')[0]} — Votre cadeau VIP vous attend`
-          : `Votre Anniversaire approche : cadeau VIP réservé chez Click’airouan`;
+          ? `Joyeux Anniversaire ${m.name.split(' ')[0]} !`
+          : `Votre Cadeau Anniversaire`;
         flowBody = `Pour fêter votre anniversaire${
           bday.isBirthdayToday ? ' aujourd’hui' : ` dans ${bday.daysUntil} jour(s)`
         }, profitez de : ${cfg.birthdayGiftTitle} sur présentation de votre carte QR au comptoir.`;
       } else if (seg.isNearReward && (m.stamps || 0) < stampsReq) {
         const left = stampsReq - (m.stamps || 0);
         flowType = 'streak';
-        flowTitle = `Plus que ${left} tampon${left > 1 ? 's' : ''} pour votre boisson offerte`;
+        flowTitle = `Plus que ${left} tampon${left > 1 ? 's' : ''}`;
         flowBody = `Vous êtes tout près de débloquer : ${cfg.rewardTitle}. Passez prendre un café ou une crêpe cette semaine !`;
       } else if (seg.isCold) {
         flowType = 'offer';
-        flowTitle = `On vous attend chez Click’airouan`;
+        flowTitle = `On vous attend au café`;
         flowBody = `Cela fait ${seg.daysSince} jours depuis votre dernière visite. Vos ${m.points || 0} points et ${m.stamps || 0}/${stampsReq} tampons vous attendent toujours !`;
       } else if (daysSinceAuto >= 7 || force) {
         flowType = 'offer';
-        flowTitle = `Nouvelle sélection barista & crêpes cette semaine`;
+        flowTitle = `Sélection Barista de la semaine`;
         flowBody = `Continuez votre série fidélité (${m.stamps || 0}/${stampsReq} tampons) et cumulez vos points à chaque pause.`;
       }
 
@@ -1685,12 +1940,12 @@ export function createApiApp({ loadDb, saveDb, handleUpload, storageMode = 'pers
         stamps: 5,
         stampsRequired: db.loyaltyConfig.stampsRequired || 10,
         points: 120,
-        title: "Test E-mail Marketing Click'airouan",
+        title: "Test E-mail Click'airouan",
         body: 'Votre passerelle E-mail fonctionne en production et est prête pour vos campagnes clients.',
       });
       const out = await sendMarketingEmail({
         to: testEmail,
-        subject: `Click'airouan — Test E-mail (${emailProvider.provider.toUpperCase()})`,
+        subject: `Test E-mail Click'airouan (${emailProvider.provider.toUpperCase()})`,
         html,
         text: "Test E-mail Marketing Click'airouan : connexion réussie.",
       });

@@ -29,19 +29,19 @@ export const FloatingDock: React.FC<FloatingDockProps> = ({
 
   return (
     <div className="fixed bottom-4 left-0 right-0 z-40 flex flex-col items-center pointer-events-none px-4 safe-pb">
-      {/* Normalized hourglass / liquid-droplet pinch clipPath for translucent backdrop blur */}
+      {/* Normalized hourglass / liquid-droplet pinch clipPath with true circular semicircle left/right pill ends */}
       <svg width="0" height="0" className="absolute pointer-events-none" aria-hidden="true">
         <defs>
           <clipPath id="ck-hourglass-dock-clip" clipPathUnits="objectBoundingBox">
-            <path d="M 0.127 0 L 0.263 0 C 0.347 0, 0.381 0.367, 0.5 0.367 C 0.619 0.367, 0.653 0, 0.737 0 L 0.873 0 A 0.127 0.5 0 0 1 0.873 1 L 0.737 1 C 0.653 1, 0.619 0.700, 0.5 0.700 C 0.381 0.700, 0.347 1, 0.263 1 L 0.127 1 A 0.127 0.5 0 0 1 0.127 0 Z" />
+            <path d="M 0.127 0 L 0.279 0 C 0.357 0, 0.389 0.339, 0.5 0.339 C 0.611 0.339, 0.643 0, 0.721 0 L 0.873 0 A 0.127 0.5 0 0 1 0.873 1 L 0.721 1 C 0.643 1, 0.611 0.661, 0.5 0.661 C 0.389 0.661, 0.357 1, 0.279 1 L 0.127 1 A 0.127 0.5 0 0 1 0.127 0 Z" />
           </clipPath>
         </defs>
       </svg>
 
-      {/* Hourglass-pinched light frosted floating dock with standout elevated center action orb */}
+      {/* Hourglass-pinched light frosted floating dock with ultra-round circular left/right pill caps */}
       <nav
         aria-label="Navigation principale"
-        className="pointer-events-auto relative rounded-full px-4 py-2.5 flex items-center justify-between gap-2 w-auto min-w-[230px] max-w-[246px] overflow-visible drop-shadow-[0_18px_36px_rgba(0,40,30,0.18)]"
+        className="pointer-events-auto relative rounded-full px-4 py-2.5 h-[62px] flex items-center justify-between gap-2 w-[244px] overflow-visible drop-shadow-[0_18px_36px_rgba(0,40,30,0.18)]"
       >
         {/* Clipped frosted glass surface pinched inward under the + orb like a sand-timer / dot of water */}
         <div
@@ -54,13 +54,13 @@ export const FloatingDock: React.FC<FloatingDockProps> = ({
         />
         <svg
           aria-hidden="true"
-          viewBox="0 0 236 60"
+          viewBox="0 0 244 62"
           preserveAspectRatio="none"
           className="absolute inset-0 w-full h-full pointer-events-none"
         >
           <path
-            d="M 30 1 L 62 1 C 82 1, 90 22, 118 22 C 146 22, 154 1, 174 1 L 206 1 A 29 29 0 0 1 206 59 L 174 59 C 154 59, 146 42, 118 42 C 90 42, 82 59, 62 59 L 30 59 A 29 29 0 0 1 30 1 Z"
-            fill="rgba(255, 255, 255, 0.28)"
+            d="M 31 1 L 68 1 C 87 1, 95 21, 122 21 C 149 21, 157 1, 176 1 L 213 1 A 30 30 0 0 1 213 61 L 176 61 C 157 61, 149 41, 122 41 C 95 41, 87 61, 68 61 L 31 61 A 30 30 0 0 1 31 1 Z"
+            fill="rgba(255, 255, 255, 0.30)"
             stroke="rgba(255, 255, 255, 0.96)"
             strokeWidth="1.6"
           />
@@ -69,7 +69,7 @@ export const FloatingDock: React.FC<FloatingDockProps> = ({
         {/* Left Slot: Menu (Zap) */}
         <BouncyButton
           onClick={() => onNavigate('home')}
-          className={`relative z-10 flex flex-col items-center justify-center gap-0.5 min-w-[48px] py-0.5 rounded-full transition-colors ${
+          className={`relative z-10 flex flex-col items-center justify-center gap-0.5 min-w-[50px] py-0.5 rounded-full transition-colors ${
             currentView === 'home' ? 'text-[#003F2F]' : 'text-[#66706B]'
           }`}
           aria-label={t.navMenu}
@@ -85,7 +85,7 @@ export const FloatingDock: React.FC<FloatingDockProps> = ({
         </BouncyButton>
 
         {/* Center Slot: Prominent Circular "+" Orb elevated gracefully over pinched waist */}
-        <div className="relative flex items-center justify-center -mt-6 -mb-1 -translate-y-1.5 shrink-0">
+        <div className="relative flex items-center justify-center -mt-6 -mb-1 -translate-y-2 shrink-0">
           <AnimatePresence mode="popLayout">
             <motion.div
               key={previewThumb + ':' + totalCount}
