@@ -220,11 +220,29 @@ export async function updateMenuItem(id: string, patch: Partial<MenuItem>): Prom
   return saved;
 }
 
+async function postBulkDelete(endpoint: string, ids: string[], errMsg: string): Promise<number> {
+  const res = await fetch(endpoint, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ ids }),
+  });
+  const data = await assertOkJson<{ ok: boolean; removedCount?: number }>(res, errMsg);
+  return data.removedCount ?? ids.length;
+}
+
 export async function deleteMenuItem(id: string): Promise<void> {
   const res = await fetch(`/api/items/${encodeURIComponent(id)}`, { method: 'DELETE' });
   await assertOkJson<{ ok: boolean }>(res, 'Échec de suppression de l’article');
   const local = getLocalMenu() || getSeedMenu();
   setLocalMenu({ ...local, items: local.items.filter((it) => it.id !== id) }, true);
+}
+
+export async function bulkDeleteMenuItems(ids: string[]): Promise<number> {
+  const removed = await postBulkDelete('/api/items/bulk-delete', ids, 'Échec de suppression multiple');
+  const idSet = new Set(ids);
+  const local = getLocalMenu() || getSeedMenu();
+  setLocalMenu({ ...local, items: local.items.filter((it) => !idSet.has(it.id)) }, true);
+  return removed;
 }
 
 export async function reorderMenuItems(orderedIds: string[]): Promise<void> {
@@ -282,6 +300,14 @@ export async function deleteCategory(id: string): Promise<void> {
   await assertOkJson<{ ok: boolean }>(res, 'Échec de suppression de catégorie');
   const local = getLocalMenu() || getSeedMenu();
   setLocalMenu({ ...local, categories: local.categories.filter((c) => c.id !== id) }, true);
+}
+
+export async function bulkDeleteCategories(ids: string[]): Promise<number> {
+  const removed = await postBulkDelete('/api/categories/bulk-delete', ids, 'Échec de suppression multiple');
+  const idSet = new Set(ids);
+  const local = getLocalMenu() || getSeedMenu();
+  setLocalMenu({ ...local, categories: local.categories.filter((c) => !idSet.has(c.id)) }, true);
+  return removed;
 }
 
 export async function reorderCategories(orderedIds: string[]): Promise<void> {
@@ -372,10 +398,41 @@ export async function submitOrder(payload: {
   return fallbackOrder;
 }
 
+const TUNIS_OFFSET_MS = 3600 * 1000;
+
+export function getDailyShiftCutoffMs(nowMs = Date.now()): number {
+  const tunisNow = new Date(nowMs + TUNIS_OFFSET_MS);
+  let cutoffUtcMs = Date.UTC(
+    tunisNow.getUTCFullYear(),
+    tunisNow.getUTCMonth(),
+    tunisNow.getUTCDate(),
+    3, // 04:30 AM Africa/Tunis (UTC+1)
+    30,
+    0,
+    0
+  );
+  if (nowMs < cutoffUtcMs) cutoffUtcMs -= 86400000;
+  return cutoffUtcMs;
+}
+
+export function getMsUntilNextDailyReset(nowMs = Date.now()): number {
+  return Math.max(1000, getDailyShiftCutoffMs(nowMs) + 86400000 - nowMs);
+}
+
+function filterActiveShiftEntries<T extends { createdAt?: string }>(list: T[]): T[] {
+  const cutoff = getDailyShiftCutoffMs();
+  return list.filter((x) => {
+    const ts = new Date(x?.createdAt || 0).getTime();
+    return Number.isFinite(ts) && ts >= cutoff;
+  });
+}
+
 export async function fetchOrders(): Promise<OrderRecord[]> {
   let localOrders: OrderRecord[] = [];
   try {
-    localOrders = JSON.parse(localStorage.getItem(LS_ORDERS_KEY) || '[]');
+    localOrders = filterActiveShiftEntries(
+      JSON.parse(localStorage.getItem(LS_ORDERS_KEY) || '[]') as OrderRecord[]
+    );
   } catch {
     localOrders = [];
   }
@@ -383,9 +440,14 @@ export async function fetchOrders(): Promise<OrderRecord[]> {
     const res = await fetch('/api/orders', { cache: 'no-store' });
     if (isJsonResponse(res)) {
       const storageMode = res.headers.get('x-storage-mode') || 'persistent';
-      const remote = (await res.json()) as OrderRecord[];
+      const remote = filterActiveShiftEntries((await res.json()) as OrderRecord[]);
       if (storageMode === 'ephemeral' && remote.length === 0 && localOrders.length > 0) {
         return localOrders;
+      }
+      try {
+        localStorage.setItem(LS_ORDERS_KEY, JSON.stringify(remote.slice(0, 50)));
+      } catch {
+        // ignore storage errors
       }
       return remote;
     }
@@ -428,6 +490,35 @@ export async function updateOrderStatus(id: string, status: OrderRecord['status'
   } catch {
     // ignore local cache
   }
+}
+
+export async function deleteOrder(id: string): Promise<void> {
+  const res = await fetch(`/api/orders/${encodeURIComponent(id)}`, { method: 'DELETE' });
+  await assertOkJson<{ ok: boolean }>(res, 'Échec de suppression commande');
+  try {
+    const localOrders: OrderRecord[] = JSON.parse(localStorage.getItem(LS_ORDERS_KEY) || '[]');
+    localStorage.setItem(
+      LS_ORDERS_KEY,
+      JSON.stringify(localOrders.filter((o) => o.id !== id))
+    );
+  } catch {
+    // ignore
+  }
+}
+
+export async function bulkDeleteOrders(ids: string[]): Promise<number> {
+  const removed = await postBulkDelete('/api/orders/bulk-delete', ids, 'Échec suppression commandes');
+  const idSet = new Set(ids);
+  try {
+    const localOrders: OrderRecord[] = JSON.parse(localStorage.getItem(LS_ORDERS_KEY) || '[]');
+    localStorage.setItem(
+      LS_ORDERS_KEY,
+      JSON.stringify(localOrders.filter((o) => !idSet.has(o.id)))
+    );
+  } catch {
+    // ignore
+  }
+  return removed;
 }
 
 // --- Waiter Calls ---
@@ -508,12 +599,22 @@ export async function createWaiterCall(payload: {
 export async function fetchWaiterCalls(): Promise<WaiterCall[]> {
   try {
     const res = await fetch('/api/waiter-calls', { cache: 'no-store' });
-    if (isJsonResponse(res)) return (await res.json()) as WaiterCall[];
+    if (isJsonResponse(res)) {
+      const remote = filterActiveShiftEntries((await res.json()) as WaiterCall[]);
+      try {
+        localStorage.setItem(LS_WAITER_CALLS_KEY, JSON.stringify(remote.slice(0, 100)));
+      } catch {
+        // ignore
+      }
+      return remote;
+    }
   } catch {
     // fallback
   }
   try {
-    return JSON.parse(localStorage.getItem(LS_WAITER_CALLS_KEY) || '[]');
+    return filterActiveShiftEntries(
+      JSON.parse(localStorage.getItem(LS_WAITER_CALLS_KEY) || '[]') as WaiterCall[]
+    );
   } catch {
     return [];
   }
@@ -534,6 +635,10 @@ export async function updateWaiterCallStatus(
 export async function deleteWaiterCall(id: string): Promise<void> {
   const res = await fetch(`/api/waiter-calls/${encodeURIComponent(id)}`, { method: 'DELETE' });
   await assertOkJson<{ ok: boolean }>(res, 'Échec de suppression appel serveur');
+}
+
+export async function bulkDeleteWaiterCalls(ids: string[]): Promise<number> {
+  return postBulkDelete('/api/waiter-calls/bulk-delete', ids, 'Échec de suppression des appels');
 }
 
 // --- Loyalty & Smart Wallet ---
@@ -756,10 +861,26 @@ export async function awardLoyaltyStamp(payload: {
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify(payload),
   });
-  if (!isJsonResponse(res)) {
-    throw new Error('Stamp update failed');
-  }
-  return (await res.json()) as { member: LoyaltyMember; unlockedReward: boolean };
+  return assertOkJson<{ member: LoyaltyMember; unlockedReward: boolean }>(res, 'Échec tampon fidélité');
+}
+
+export async function scanLoyaltyCard(payload: {
+  code: string;
+  action?: 'lookup' | 'stamp' | 'redeem';
+  addStamps?: number;
+  addPoints?: number;
+  reason?: string;
+}): Promise<{ member: LoyaltyMember; loyaltyConfig?: LoyaltyConfig; unlockedReward: boolean }> {
+  const res = await fetch('/api/loyalty/scan', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(payload),
+  });
+  return assertOkJson<{
+    member: LoyaltyMember;
+    loyaltyConfig?: LoyaltyConfig;
+    unlockedReward: boolean;
+  }>(res, 'Carte fidélité introuvable ou invalide');
 }
 
 export async function sendLoyaltyNotification(payload: {

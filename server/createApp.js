@@ -133,6 +133,59 @@ function normalizeWeeklyCheckIns(member) {
   }
 }
 
+// Cafe night-shift closes at 04:30 AM Africa/Tunis (permanent UTC+1, no DST)
+const TUNIS_UTC_OFFSET_MS = 3600 * 1000;
+
+export function getLatestDailyResetCutoffMs(nowMs = Date.now()) {
+  const tunisNow = new Date(nowMs + TUNIS_UTC_OFFSET_MS);
+  let cutoffUtcMs = Date.UTC(
+    tunisNow.getUTCFullYear(),
+    tunisNow.getUTCMonth(),
+    tunisNow.getUTCDate(),
+    3, // 04:30 UTC+1 == 03:30 UTC
+    30,
+    0,
+    0
+  );
+  if (nowMs < cutoffUtcMs) {
+    cutoffUtcMs -= 86400000;
+  }
+  return cutoffUtcMs;
+}
+
+export function applyDailyShiftReset(db, nowMs = Date.now()) {
+  const cutoffMs = getLatestDailyResetCutoffMs(nowMs);
+  const prevOrders = Array.isArray(db.orders) ? db.orders : [];
+  const prevCalls = Array.isArray(db.waiterCalls) ? db.waiterCalls : [];
+
+  const nextOrders = prevOrders.filter((o) => {
+    const ts = new Date(o?.createdAt || 0).getTime();
+    return Number.isFinite(ts) && ts >= cutoffMs;
+  });
+  const nextCalls = prevCalls.filter((c) => {
+    const ts = new Date(c?.createdAt || 0).getTime();
+    return Number.isFinite(ts) && ts >= cutoffMs;
+  });
+
+  const removedOrders = prevOrders.length - nextOrders.length;
+  const removedCalls = prevCalls.length - nextCalls.length;
+  if (removedOrders > 0 || removedCalls > 0) {
+    db.orders = nextOrders;
+    db.waiterCalls = nextCalls;
+  }
+  const cutoffIso = new Date(cutoffMs).toISOString();
+  const markerChanged = db.lastShiftResetCutoff !== cutoffIso;
+  if (markerChanged) {
+    db.lastShiftResetCutoff = cutoffIso;
+  }
+  return {
+    changed: removedOrders > 0 || removedCalls > 0 || markerChanged,
+    removedOrders,
+    removedCalls,
+    cutoffIso,
+  };
+}
+
 async function sendWebPushBatch(subscriptions, payload) {
   if (!VAPID_PUBLIC_KEY || !VAPID_PRIVATE_KEY || !subscriptions.length) return 0;
   const body = JSON.stringify(payload);
@@ -603,6 +656,7 @@ function normalizeDb(raw = {}) {
     loyaltyMembers: Array.isArray(raw.loyaltyMembers) ? raw.loyaltyMembers : [],
     loyaltyNotifications: Array.isArray(raw.loyaltyNotifications) ? raw.loyaltyNotifications : [],
     pushSubscriptions: Array.isArray(raw.pushSubscriptions) ? raw.pushSubscriptions : [],
+    lastShiftResetCutoff: raw.lastShiftResetCutoff || null,
   };
 }
 
@@ -1279,6 +1333,50 @@ export function createApiApp({ loadDb, saveDb, handleUpload, storageMode = 'pers
   app.use(express.json({ limit: '15mb' }));
   const resolveStorageMode = () => (typeof storageMode === 'function' ? storageMode() : storageMode);
 
+  const loadDbWithDailyReset = async () => {
+    const db = normalizeDb(await loadDb());
+    const resetInfo = applyDailyShiftReset(db);
+    if (resetInfo.changed) {
+      await saveDb(db);
+    }
+    return { db, resetInfo };
+  };
+
+  async function bulkDeleteFromCollection(res, collectionKey, rawIds) {
+    const ids = Array.isArray(rawIds)
+      ? new Set(rawIds.map((id) => String(id).trim()).filter(Boolean))
+      : new Set();
+    const db = normalizeDb(await loadDb());
+    const before = Array.isArray(db[collectionKey]) ? db[collectionKey].length : 0;
+    db[collectionKey] = (db[collectionKey] || []).filter((entry) => !ids.has(String(entry.id)));
+    const removedCount = before - db[collectionKey].length;
+    if (removedCount > 0) {
+      await saveDb(db);
+    }
+    return res.json({ ok: true, removedCount });
+  }
+
+  function findMemberIndexByScanCode(members, rawCode) {
+    const code = String(rawCode || '').trim();
+    if (!code) return -1;
+    let parsedId = '';
+    let parsedCard = code;
+    if (code.toUpperCase().startsWith('CLICKAIROUAN:')) {
+      const parts = code.split(':');
+      parsedId = (parts[1] || '').trim();
+      parsedCard = (parts[2] || '').trim();
+    }
+    const cleanDigits = parsedCard.replace(/\D/g, '');
+    const lowerCode = code.toLowerCase();
+    return members.findIndex((m) => {
+      if (parsedId && m.id === parsedId) return true;
+      if (m.id === code) return true;
+      if (m.email && m.email.toLowerCase() === lowerCode) return true;
+      const memberDigits = String(m.cardNumber || '').replace(/\D/g, '');
+      return Boolean(cleanDigits.length >= 6 && memberDigits === cleanDigits);
+    });
+  }
+
   app.use((req, res, next) => {
     res.header('Access-Control-Allow-Origin', '*');
     res.header('Access-Control-Allow-Methods', 'GET,POST,PUT,PATCH,DELETE,OPTIONS');
@@ -1382,6 +1480,10 @@ export function createApiApp({ loadDb, saveDb, handleUpload, storageMode = 'pers
     res.json({ ok: true });
   });
 
+  app.post('/api/categories/bulk-delete', async (req, res) =>
+    bulkDeleteFromCollection(res, 'categories', req.body?.ids)
+  );
+
   app.post('/api/items', async (req, res) => {
     const db = await loadDb();
     const maxOrder = db.items.reduce((m, it) => Math.max(m, it.order || 0), 0);
@@ -1445,6 +1547,10 @@ export function createApiApp({ loadDb, saveDb, handleUpload, storageMode = 'pers
     res.json({ ok: true });
   });
 
+  app.post('/api/items/bulk-delete', async (req, res) =>
+    bulkDeleteFromCollection(res, 'items', req.body?.ids)
+  );
+
   app.post('/api/upload', async (req, res) => {
     try {
       const { dataUrl, filename } = req.body || {};
@@ -1459,7 +1565,7 @@ export function createApiApp({ loadDb, saveDb, handleUpload, storageMode = 'pers
   });
 
   app.get('/api/orders', async (_req, res) => {
-    const db = normalizeDb(await loadDb());
+    const { db } = await loadDbWithDailyReset();
     res.json(
       [...(db.orders || [])].sort(
         (a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime()
@@ -1468,15 +1574,16 @@ export function createApiApp({ loadDb, saveDb, handleUpload, storageMode = 'pers
   });
 
   app.get('/api/orders/:id', async (req, res) => {
-    const db = normalizeDb(await loadDb());
+    const { db } = await loadDbWithDailyReset();
     const found = (db.orders || []).find((o) => o.id === req.params.id);
     if (!found) return res.status(404).json({ error: 'Order not found' });
     res.json(found);
   });
 
   app.post('/api/orders', async (req, res) => {
-    const db = normalizeDb(await loadDb());
-    const nextNum = 434 + db.orders.length;
+    const { db } = await loadDbWithDailyReset();
+    const maxOrderNum = db.orders.reduce((m, o) => Math.max(m, Number(o?.orderNumber) || 433), 433);
+    const nextNum = maxOrderNum + 1;
     const memberId = req.body.memberId ? String(req.body.memberId).trim() : undefined;
     const order = {
       id: `ord_${Date.now()}`,
@@ -1576,7 +1683,7 @@ export function createApiApp({ loadDb, saveDb, handleUpload, storageMode = 'pers
   });
 
   app.patch('/api/orders/:id', async (req, res) => {
-    const db = normalizeDb(await loadDb());
+    const { db } = await loadDbWithDailyReset();
     const idx = (db.orders || []).findIndex((o) => o.id === req.params.id);
     if (idx === -1) return res.status(404).json({ error: 'Order not found' });
     db.orders[idx] = { ...db.orders[idx], ...req.body };
@@ -1584,11 +1691,22 @@ export function createApiApp({ loadDb, saveDb, handleUpload, storageMode = 'pers
     res.json(db.orders[idx]);
   });
 
+  app.delete('/api/orders/:id', async (req, res) => {
+    const db = normalizeDb(await loadDb());
+    db.orders = (db.orders || []).filter((o) => o.id !== req.params.id);
+    await saveDb(db);
+    res.json({ ok: true });
+  });
+
+  app.post('/api/orders/bulk-delete', async (req, res) =>
+    bulkDeleteFromCollection(res, 'orders', req.body?.ids)
+  );
+
   // --- Waiter Calls ---
   const normalizeWaiterTable = (val) => String(val || '04').trim().toUpperCase();
 
   app.get('/api/waiter-calls', async (_req, res) => {
-    const db = normalizeDb(await loadDb());
+    const { db } = await loadDbWithDailyReset();
     res.json(
       [...db.waiterCalls].sort(
         (a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime()
@@ -1597,7 +1715,7 @@ export function createApiApp({ loadDb, saveDb, handleUpload, storageMode = 'pers
   });
 
   app.get('/api/waiter-calls/table/:tableNumber', async (req, res) => {
-    const db = normalizeDb(await loadDb());
+    const { db } = await loadDbWithDailyReset();
     const targetTable = normalizeWaiterTable(req.params.tableNumber);
     const activeCall =
       [...db.waiterCalls]
@@ -1612,7 +1730,7 @@ export function createApiApp({ loadDb, saveDb, handleUpload, storageMode = 'pers
   });
 
   app.post('/api/waiter-calls', async (req, res) => {
-    const db = normalizeDb(await loadDb());
+    const { db } = await loadDbWithDailyReset();
     const rawTable = String(req.body.tableNumber || '04').trim();
     const normTable = normalizeWaiterTable(rawTable);
     const existingPending = db.waiterCalls.find(
@@ -1651,7 +1769,7 @@ export function createApiApp({ loadDb, saveDb, handleUpload, storageMode = 'pers
   });
 
   app.patch('/api/waiter-calls/:id', async (req, res) => {
-    const db = normalizeDb(await loadDb());
+    const { db } = await loadDbWithDailyReset();
     const idx = db.waiterCalls.findIndex((c) => c.id === req.params.id);
     if (idx === -1) return res.status(404).json({ error: 'Waiter call not found' });
     db.waiterCalls[idx] = { ...db.waiterCalls[idx], ...req.body };
@@ -1665,6 +1783,10 @@ export function createApiApp({ loadDb, saveDb, handleUpload, storageMode = 'pers
     await saveDb(db);
     res.json({ ok: true });
   });
+
+  app.post('/api/waiter-calls/bulk-delete', async (req, res) =>
+    bulkDeleteFromCollection(res, 'waiterCalls', req.body?.ids)
+  );
 
   // --- Web Push Subscriptions ---
   app.get('/api/push/vapid-public-key', (_req, res) => {
@@ -1971,17 +2093,13 @@ export function createApiApp({ loadDb, saveDb, handleUpload, storageMode = 'pers
     res.json(db.loyaltyConfig);
   });
 
-  app.post('/api/loyalty/stamp', async (req, res) => {
-    const db = normalizeDb(await loadDb());
-    const idx = db.loyaltyMembers.findIndex((m) => m.id === req.body.memberId);
-    if (idx === -1) return res.status(404).json({ error: 'Member not found' });
-
+  async function applyLoyaltyStampAndSave(db, idx, opts = {}) {
     const member = { ...db.loyaltyMembers[idx] };
     normalizeWeeklyCheckIns(member);
     const stampsReq = Number(db.loyaltyConfig.stampsRequired || 10);
-    const addStamps = Number(req.body.addStamps ?? 1);
-    const addPoints = Number(req.body.addPoints ?? 20);
-    const redeemFreeReward = Boolean(req.body.redeemFreeReward);
+    const addStamps = Number(opts.addStamps ?? 1);
+    const addPoints = Number(opts.addPoints ?? 20);
+    const redeemFreeReward = Boolean(opts.redeemFreeReward);
 
     let unlockedReward = false;
     if (redeemFreeReward && (member.freeRewardsAvailable || 0) > 0) {
@@ -2021,7 +2139,7 @@ export function createApiApp({ loadDb, saveDb, handleUpload, storageMode = 'pers
           ? 'Carte complète : Récompense prête'
           : `+${addStamps} tampon et +${addPoints} pts validés`,
         message:
-          String(req.body.reason || '').trim() ||
+          String(opts.reason || '').trim() ||
           `Solde actuel : ${member.stamps}/${stampsReq} tampons · ${member.points} pts.`,
         read: false,
         createdAt: new Date().toISOString(),
@@ -2062,7 +2180,42 @@ export function createApiApp({ loadDb, saveDb, handleUpload, storageMode = 'pers
       }).catch(() => {});
     }
 
-    res.json({ member: sanitizeMember(member), unlockedReward });
+    return { member: sanitizeMember(member), loyaltyConfig: db.loyaltyConfig, unlockedReward };
+  }
+
+  app.post('/api/loyalty/stamp', async (req, res) => {
+    const db = normalizeDb(await loadDb());
+    const idx = db.loyaltyMembers.findIndex((m) => m.id === req.body.memberId);
+    if (idx === -1) return res.status(404).json({ error: 'Member not found' });
+    const result = await applyLoyaltyStampAndSave(db, idx, req.body || {});
+    res.json(result);
+  });
+
+  app.post('/api/loyalty/scan', async (req, res) => {
+    const db = normalizeDb(await loadDb());
+    const code = String(req.body?.code || req.body?.memberId || '').trim();
+    if (!code) {
+      return res.status(400).json({ error: 'Code QR ou numéro de carte requis.' });
+    }
+    const idx = findMemberIndexByScanCode(db.loyaltyMembers, code);
+    if (idx === -1) {
+      return res.status(404).json({ error: 'Carte fidélité introuvable pour ce code.' });
+    }
+    const action = String(req.body?.action || 'lookup');
+    if (action === 'lookup') {
+      return res.json({
+        member: sanitizeMember(db.loyaltyMembers[idx]),
+        loyaltyConfig: db.loyaltyConfig,
+        unlockedReward: false,
+      });
+    }
+    const result = await applyLoyaltyStampAndSave(db, idx, {
+      addStamps: req.body?.addStamps,
+      addPoints: req.body?.addPoints,
+      redeemFreeReward: action === 'redeem' || Boolean(req.body?.redeemFreeReward),
+      reason: req.body?.reason,
+    });
+    res.json(result);
   });
 
   app.post('/api/loyalty/notify', async (req, res) => {
@@ -2243,7 +2396,13 @@ export function createApiApp({ loadDb, saveDb, handleUpload, storageMode = 'pers
     };
   };
 
+  app.get('/api/cron/daily-reset', async (_req, res) => {
+    const { resetInfo } = await loadDbWithDailyReset();
+    res.json({ ok: true, ...resetInfo });
+  });
+
   app.get('/api/cron/retention', async (req, res) => {
+    await loadDbWithDailyReset();
     const templateKey = req.query?.template ? String(req.query.template) : 'auto';
     const force = req.query?.force === '1' || req.query?.force === 'true';
     const summary = await executeRetentionFlows({ force, templateKey });

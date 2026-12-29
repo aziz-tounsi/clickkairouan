@@ -69,6 +69,7 @@ import {
   prettifyCategoryName,
 } from './Bouncy';
 import { AdminSkeleton } from './Skeletons';
+import { LoyaltyQrScannerModal } from './LoyaltyQrScannerModal';
 import * as api from '../services/menuApi';
 
 interface AdminDashboardProps {
@@ -362,12 +363,117 @@ async function triggerSonarPulse(
   return ctxPlayed || elPlayed;
 }
 
+const RowSelectCheckbox: React.FC<{
+  checked: boolean;
+  onToggle: () => void;
+  label: string;
+}> = ({ checked, onToggle, label }) => (
+  <button
+    type="button"
+    role="checkbox"
+    aria-checked={checked}
+    aria-label={`Sélectionner ${label}`}
+    onPointerDown={(e) => e.stopPropagation()}
+    onClick={(e) => {
+      e.stopPropagation();
+      onToggle();
+    }}
+    className={`w-6 h-6 rounded-lg border-2 flex items-center justify-center shrink-0 transition-all cursor-pointer active:scale-90 ${
+      checked
+        ? 'bg-[#003F2F] border-[#003F2F] text-[#DFAF71] shadow-xs'
+        : 'bg-white/90 border-[#003F2F]/25 text-transparent hover:border-[#003F2F]/50'
+    }`}
+  >
+    <Check className="w-3.5 h-3.5 stroke-[3]" />
+  </button>
+);
+
+const BulkSelectionBar: React.FC<{
+  totalCount: number;
+  selectedCount: number;
+  allSelected: boolean;
+  onToggleAll: () => void;
+  onClear: () => void;
+  onDeleteSelected: () => void;
+  entityPlural: string;
+  testId?: string;
+}> = ({
+  totalCount,
+  selectedCount,
+  allSelected,
+  onToggleAll,
+  onClear,
+  onDeleteSelected,
+  entityPlural,
+  testId,
+}) => {
+  if (totalCount === 0) return null;
+  return (
+    <div
+      data-testid={testId}
+      className="glass-card rounded-full px-3.5 py-2 border border-[#003F2F]/14 flex items-center justify-between gap-2 flex-wrap"
+    >
+      <button
+        type="button"
+        onClick={onToggleAll}
+        className="flex items-center gap-2.5 text-xs font-bold text-[#003F2F] cursor-pointer py-0.5"
+        aria-label={`Tout cocher ${entityPlural}`}
+      >
+        <span
+          className={`w-5.5 h-5.5 rounded-lg border-2 flex items-center justify-center transition-colors ${
+            allSelected
+              ? 'bg-[#003F2F] border-[#003F2F] text-[#DFAF71]'
+              : selectedCount > 0
+              ? 'bg-[#003F2F]/15 border-[#003F2F] text-[#003F2F]'
+              : 'bg-white border-[#003F2F]/28 text-transparent'
+          }`}
+        >
+          <Check className="w-3 h-3 stroke-[3]" />
+        </span>
+        <span>
+          {allSelected
+            ? `Tout décocher (${totalCount})`
+            : `Tout cocher (${totalCount})`}
+        </span>
+      </button>
+
+      {selectedCount > 0 ? (
+        <div className="flex items-center gap-1.5 shrink-0">
+          <button
+            type="button"
+            onClick={onClear}
+            className="px-2.5 py-1.5 rounded-full bg-[#003F2F]/8 text-[#003F2F] text-[11px] font-bold hover:bg-[#003F2F]/14 cursor-pointer"
+          >
+            Annuler
+          </button>
+          <BouncyButton
+            type="button"
+            onClick={onDeleteSelected}
+            className="px-3.5 py-1.5 rounded-full bg-[#6A1413] text-white text-[11px] font-extrabold flex items-center gap-1.5 shadow-sm"
+          >
+            <Trash2 className="w-3.5 h-3.5" />
+            <span>
+              Supprimer ({selectedCount})
+            </span>
+          </BouncyButton>
+        </div>
+      ) : (
+        <span className="text-[11px] text-[#66706B] font-medium">
+          Cochez pour supprimer plusieurs
+        </span>
+      )}
+    </div>
+  );
+};
+
 interface SortableSwipeArticleRowProps {
   item: MenuItem;
   catName: string;
   currency: string;
   canDragReorder: boolean;
   sortMode: ItemSortMode;
+  selected?: boolean;
+  onToggleSelect?: () => void;
   isMenuOpen?: boolean;
   isAnyOtherDragging?: boolean;
   onDragStateChange?: (dragging: boolean) => void;
@@ -388,6 +494,8 @@ const ArticleSwipeSurface: React.FC<
     | 'currency'
     | 'canDragReorder'
     | 'sortMode'
+    | 'selected'
+    | 'onToggleSelect'
     | 'onToggleAvailable'
     | 'onOpenOptions'
     | 'onEdit'
@@ -401,6 +509,8 @@ const ArticleSwipeSurface: React.FC<
   currency,
   canDragReorder,
   sortMode,
+  selected = false,
+  onToggleSelect,
   onToggleAvailable,
   onOpenOptions,
   onEdit,
@@ -447,10 +557,16 @@ const ArticleSwipeSurface: React.FC<
           }
         }}
         style={{ touchAction: 'pan-y' }}
-        className={`relative z-10 glass-card rounded-[24px] p-3 flex items-center gap-2.5 bg-[#FAF9F5] transition-opacity ${
+        className={`relative z-10 glass-card rounded-[24px] p-3 flex items-center gap-2.5 bg-[#FAF9F5] transition-all ${
           !item.available ? 'opacity-70' : ''
-        } ${swiping ? 'cursor-grabbing shadow-xl' : ''}`}
+        } ${selected ? 'ring-2 ring-[#003F2F]/60 bg-[#003F2F]/[0.03]' : ''} ${
+          swiping ? 'cursor-grabbing shadow-xl' : ''
+        }`}
       >
+        {onToggleSelect && (
+          <RowSelectCheckbox checked={selected} onToggle={onToggleSelect} label={item.name} />
+        )}
+
         {/* Hold-and-Move Reorder Handle (shown when Ordre manuel is active) */}
         {canDragReorder && onStartVerticalDrag && (
           <motion.button
@@ -713,6 +829,8 @@ const SortableArticleRow: React.FC<SortableSwipeArticleRowProps> = (props) => {
 const SortableCategoryRow: React.FC<{
   cat: Category;
   count: number;
+  selected?: boolean;
+  onToggleSelect?: () => void;
   isMenuOpen?: boolean;
   isAnyOtherDragging?: boolean;
   onDragStateChange?: (dragging: boolean) => void;
@@ -725,6 +843,8 @@ const SortableCategoryRow: React.FC<{
 }> = ({
   cat,
   count,
+  selected = false,
+  onToggleSelect,
   isMenuOpen,
   isAnyOtherDragging,
   onDragStateChange,
@@ -762,10 +882,14 @@ const SortableCategoryRow: React.FC<{
           opacity: !isDragging && isAnyOtherDragging ? 0.56 : 1,
         }}
         transition={{ duration: 0.16 }}
-        className={`glass-card rounded-[24px] p-3 flex items-center gap-2.5 bg-[#FAF9F5] ${
+        className={`glass-card rounded-[24px] p-3 flex items-center gap-2.5 bg-[#FAF9F5] transition-all ${
           !cat.visible ? 'opacity-65' : ''
-        }`}
+        } ${selected ? 'ring-2 ring-[#003F2F]/60 bg-[#003F2F]/[0.03]' : ''}`}
       >
+        {onToggleSelect && (
+          <RowSelectCheckbox checked={selected} onToggle={onToggleSelect} label={cat.name} />
+        )}
+
         <motion.button
           type="button"
           whileHover={{ scale: 1.06 }}
@@ -1020,13 +1144,31 @@ const TableQrStudioPanel: React.FC<{
     };
   }, [count, clientBase]);
 
+  const allLinksText = Array.from({ length: count }, (_, idx) => {
+    const num = String(idx + 1).padStart(2, '0');
+    return `Table ${num}: ${clientBase}/?table=${num}`;
+  }).join('\n');
+
   return (
     <div className="space-y-3">
-      <div className="rounded-2xl bg-[#003F2F]/[0.04] border border-[#003F2F]/10 p-3 text-[11px] text-[#003F2F] space-y-1">
-        <div className="font-bold">Chaque table possède son lien unique :</div>
-        <div className="font-mono-receipt text-[10px] text-[#BC7E34] break-all">
-          {clientBase}/?table=01 · ?table=02 · … · ?table={String(count).padStart(2, '0')}
+      <div className="rounded-2xl bg-[#003F2F]/[0.04] border border-[#003F2F]/12 p-3 text-[11px] text-[#003F2F] flex flex-col sm:flex-row sm:items-center justify-between gap-2.5">
+        <div className="space-y-0.5 min-w-0">
+          <div className="font-bold">Chaque table possède son lien unique :</div>
+          <div className="font-mono-receipt text-[10px] text-[#BC7E34] break-all">
+            {clientBase}/?table=01 · ?table=02 · … · ?table={String(count).padStart(2, '0')}
+          </div>
         </div>
+        <BouncyButton
+          type="button"
+          onClick={() => {
+            navigator.clipboard?.writeText(allLinksText).catch(() => {});
+            onCopied(`Tous les ${count} liens de tables copiés !`);
+          }}
+          className="px-3.5 py-2 rounded-full bg-[#003F2F] text-[#DFAF71] text-[11px] font-bold flex items-center justify-center gap-1.5 shrink-0 shadow-xs"
+        >
+          <Copy className="w-3.5 h-3.5" />
+          <span>Copier tous les liens ({count})</span>
+        </BouncyButton>
       </div>
 
       <div className="grid grid-cols-2 sm:grid-cols-3 gap-2.5">
@@ -1051,6 +1193,9 @@ const TableQrStudioPanel: React.FC<{
               ) : (
                 <div className="w-28 h-28 rounded-xl bg-[#FAF9F5] animate-pulse" />
               )}
+              <div className="w-full text-[9px] font-mono-receipt text-[#66706B] truncate px-1">
+                /?table={num}
+              </div>
               <div className="flex items-center gap-1.5 w-full">
                 {imgSrc && (
                   <a
@@ -1230,6 +1375,15 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
   const [openLoyaltySection, setOpenLoyaltySection] = useState<
     'members' | 'funnel' | 'campaign' | 'rules' | null
   >(null);
+  const [selectedItemIds, setSelectedItemIds] = useState<Set<string>>(() => new Set());
+  const [selectedCategoryIds, setSelectedCategoryIds] = useState<Set<string>>(() => new Set());
+  const [selectedOrderIds, setSelectedOrderIds] = useState<Set<string>>(() => new Set());
+  const [scannerOpen, setScannerOpen] = useState(false);
+  const [confirmBulkDelete, setConfirmBulkDelete] = useState<{
+    kind: 'items' | 'categories' | 'orders' | 'resolvedCalls';
+    ids: string[];
+    title: string;
+  } | null>(null);
   const [pwdCurrent, setPwdCurrent] = useState('');
   const [pwdNew, setPwdNew] = useState('');
   const [pwdConfirm, setPwdConfirm] = useState('');
@@ -1558,11 +1712,25 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
     const iv = setInterval(() => {
       void loadOrders(true);
     }, 1800);
+
+    let dailyResetTimer: ReturnType<typeof setTimeout> | null = null;
+    const scheduleNextDailyReset = () => {
+      const waitMs = Math.min(86400000, api.getMsUntilNextDailyReset() + 1500);
+      dailyResetTimer = setTimeout(() => {
+        if (!active) return;
+        setSelectedOrderIds(new Set());
+        void loadOrders(true);
+        scheduleNextDailyReset();
+      }, waitMs);
+    };
+    scheduleNextDailyReset();
+
     return () => {
       active = false;
       window.removeEventListener('focus', onWake);
       document.removeEventListener('visibilitychange', onWake);
       clearInterval(iv);
+      if (dailyResetTimer) clearTimeout(dailyResetTimer);
     };
   }, [unlocked, loadOrders]);
 
@@ -2020,6 +2188,88 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
     });
   };
 
+  const toggleSelectionId = (
+    setter: React.Dispatch<React.SetStateAction<Set<string>>>,
+    id: string
+  ) => {
+    setter((prev) => {
+      const next = new Set(prev);
+      if (next.has(id)) next.delete(id);
+      else next.add(id);
+      return next;
+    });
+  };
+
+  const handleConfirmBulkDelete = () => {
+    if (!confirmBulkDelete) return;
+    const { kind, ids } = confirmBulkDelete;
+    const idSet = new Set(ids);
+    setConfirmBulkDelete(null);
+
+    if (kind === 'items') {
+      const prevItems = optItems;
+      runOptimistic({
+        apply: () => {
+          setOptItems((cur) => cur.filter((x) => !idSet.has(x.id)));
+          setSelectedItemIds(new Set());
+        },
+        rollback: () => setOptItems(prevItems),
+        work: () => api.bulkDeleteMenuItems(ids),
+        okMsg: `${ids.length} article(s) supprimé(s)`,
+        errPrefix: 'Suppression articles',
+        refreshAfter: true,
+      });
+    } else if (kind === 'categories') {
+      const prevCats = optCategories;
+      runOptimistic({
+        apply: () => {
+          setOptCategories((cur) => cur.filter((x) => !idSet.has(x.id)));
+          setSelectedCategoryIds(new Set());
+        },
+        rollback: () => setOptCategories(prevCats),
+        work: () => api.bulkDeleteCategories(ids),
+        okMsg: `${ids.length} catégorie(s) supprimée(s)`,
+        errPrefix: 'Suppression catégories',
+        refreshAfter: true,
+      });
+    } else if (kind === 'orders') {
+      const prevOrders = orders;
+      ids.forEach((id) => inFlightOrderIdsRef.current.add(id));
+      runOptimistic({
+        apply: () => {
+          setOrders((cur) => cur.filter((o) => !idSet.has(o.id)));
+          setSelectedOrderIds(new Set());
+        },
+        rollback: () => setOrders(prevOrders),
+        work: async () => {
+          try {
+            await api.bulkDeleteOrders(ids);
+          } finally {
+            ids.forEach((id) => inFlightOrderIdsRef.current.delete(id));
+          }
+        },
+        okMsg: `${ids.length} commande(s) supprimée(s)`,
+        errPrefix: 'Suppression commandes',
+      });
+    } else {
+      const prevCalls = waiterCalls;
+      ids.forEach((id) => inFlightWaiterIdsRef.current.add(id));
+      runOptimistic({
+        apply: () => setWaiterCalls((cur) => cur.filter((c) => !idSet.has(c.id))),
+        rollback: () => setWaiterCalls(prevCalls),
+        work: async () => {
+          try {
+            await api.bulkDeleteWaiterCalls(ids);
+          } finally {
+            ids.forEach((id) => inFlightWaiterIdsRef.current.delete(id));
+          }
+        },
+        okMsg: `Historique effacé (${ids.length})`,
+        errPrefix: 'Effacement historique appels',
+      });
+    }
+  };
+
   const handleSaveSettings = (e: React.FormEvent) => {
     e.preventDefault();
     const prevStore = store;
@@ -2379,7 +2629,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
               key={tab}
               initial={{ opacity: 0, y: 12, filter: 'blur(3px)' }}
               animate={{ opacity: 1, y: 0, filter: 'blur(0px)' }}
-              exit={{ opacity: 0, y: -8, filter: 'blur(3px)' }}
+              exit={{ opacity: 0, y: -6, transition: { duration: 0.14 } }}
               transition={SPRING_SMOOTH}
             >
           {/* TAB 1: ARTICLES (SORTING + HOLD & MOVE DRAG + SLIDE TO DELETE) */}
@@ -2591,6 +2841,38 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                   : 'Glissez un article à gauche pour supprimer · Passez sur « Ordre manuel » pour réordonner.'}
               </p>
 
+              <BulkSelectionBar
+                totalCount={filteredItems.length}
+                selectedCount={filteredItems.filter((it) => selectedItemIds.has(it.id)).length}
+                allSelected={
+                  filteredItems.length > 0 &&
+                  filteredItems.every((it) => selectedItemIds.has(it.id))
+                }
+                onToggleAll={() => {
+                  const allChecked = filteredItems.every((it) => selectedItemIds.has(it.id));
+                  setSelectedItemIds((prev) => {
+                    const next = new Set(prev);
+                    filteredItems.forEach((it) => {
+                      if (allChecked) next.delete(it.id);
+                      else next.add(it.id);
+                    });
+                    return next;
+                  });
+                }}
+                onClear={() => setSelectedItemIds(new Set())}
+                onDeleteSelected={() =>
+                  setConfirmBulkDelete({
+                    kind: 'items',
+                    ids: filteredItems
+                      .filter((it) => selectedItemIds.has(it.id))
+                      .map((it) => it.id),
+                    title: 'Supprimer articles cochés',
+                  })
+                }
+                entityPlural="articles"
+                testId="items-bulk-bar"
+              />
+
               {/* Articles List (Hold-and-Move Reorder OR Filtered View, Swipe Left -> Confirm Delete) */}
               {canDragReorder ? (
                 <Reorder.Group
@@ -2607,6 +2889,8 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                       currency={store.currency}
                       canDragReorder
                       sortMode={itemSort}
+                      selected={selectedItemIds.has(item.id)}
+                      onToggleSelect={() => toggleSelectionId(setSelectedItemIds, item.id)}
                       isMenuOpen={articleMenuItem?.id === item.id}
                       isAnyOtherDragging={Boolean(
                         draggingArticleId && draggingArticleId !== item.id
@@ -2639,6 +2923,8 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                       currency={store.currency}
                       canDragReorder={false}
                       sortMode={itemSort}
+                      selected={selectedItemIds.has(item.id)}
+                      onToggleSelect={() => toggleSelectionId(setSelectedItemIds, item.id)}
                       isMenuOpen={articleMenuItem?.id === item.id}
                       onToggleAvailable={handleToggleAvailable}
                       onOpenOptions={(it) =>
@@ -2682,6 +2968,37 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                 Maintenez la poignée à gauche pour réordonner · Touchez ··· pour modifier ou supprimer.
               </p>
 
+              <BulkSelectionBar
+                totalCount={sortedCategories.length}
+                selectedCount={
+                  sortedCategories.filter((c) => selectedCategoryIds.has(c.id)).length
+                }
+                allSelected={
+                  sortedCategories.length > 0 &&
+                  sortedCategories.every((c) => selectedCategoryIds.has(c.id))
+                }
+                onToggleAll={() => {
+                  const allChecked = sortedCategories.every((c) =>
+                    selectedCategoryIds.has(c.id)
+                  );
+                  setSelectedCategoryIds(
+                    allChecked ? new Set() : new Set(sortedCategories.map((c) => c.id))
+                  );
+                }}
+                onClear={() => setSelectedCategoryIds(new Set())}
+                onDeleteSelected={() =>
+                  setConfirmBulkDelete({
+                    kind: 'categories',
+                    ids: sortedCategories
+                      .filter((c) => selectedCategoryIds.has(c.id))
+                      .map((c) => c.id),
+                    title: 'Supprimer catégories cochées',
+                  })
+                }
+                entityPlural="catégories"
+                testId="categories-bulk-bar"
+              />
+
               <Reorder.Group
                 axis="y"
                 values={sortedCategories}
@@ -2693,6 +3010,8 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                     key={cat.id}
                     cat={cat}
                     count={optItems.filter((i) => i.categoryId === cat.id).length}
+                    selected={selectedCategoryIds.has(cat.id)}
+                    onToggleSelect={() => toggleSelectionId(setSelectedCategoryIds, cat.id)}
                     isMenuOpen={catMenuCat?.id === cat.id}
                     isAnyOtherDragging={Boolean(
                       draggingCategoryId && draggingCategoryId !== cat.id
@@ -2719,18 +3038,44 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
 
           {/* TAB 3: LIVE DINE-IN ORDERS + WAITER CALLS */}
           {tab === 'orders' && (
-            <div className="space-y-5">
-              <div className="flex items-center justify-between">
+            <div className="space-y-4">
+              <div className="flex flex-wrap items-center justify-between gap-2">
                 <h2 className="text-lg font-bold text-[#003F2F]">
-                  Service en Salle & Commandes (<RollingNumber value={orders.length} />)
+                  Service en Salle &amp; Commandes (<RollingNumber value={orders.length} />)
                 </h2>
-                <BouncyButton
-                  onClick={() => loadOrders(false)}
-                  className="px-4 py-2 rounded-full glass-card border border-[#003F2F]/18 text-xs font-bold text-[#003F2F] flex items-center gap-1.5"
-                >
-                  <RefreshCw className={`w-3.5 h-3.5 ${loadingOrders ? 'animate-spin' : ''}`} />
-                  Actualiser
-                </BouncyButton>
+                <div className="flex flex-wrap items-center gap-1.5">
+                  <BouncyButton
+                    type="button"
+                    onClick={() => setScannerOpen(true)}
+                    className="px-3 py-2 rounded-full bg-[#003F2F] text-[#DFAF71] text-xs font-extrabold flex items-center gap-1.5 shadow-sm"
+                  >
+                    <QrCode className="w-3.5 h-3.5" />
+                    Scanner Fidélité
+                  </BouncyButton>
+                  <BouncyButton
+                    type="button"
+                    onClick={() => {
+                      setTab('settings');
+                      setOpenSettingSection('qr');
+                    }}
+                    className="px-3 py-2 rounded-full glass-card border border-[#003F2F]/18 text-xs font-bold text-[#003F2F] flex items-center gap-1.5"
+                  >
+                    <QrCode className="w-3.5 h-3.5 text-[#BC7E34]" />
+                    QR Tables
+                  </BouncyButton>
+                  <BouncyButton
+                    onClick={() => loadOrders(false)}
+                    className="px-3.5 py-2 rounded-full glass-card border border-[#003F2F]/18 text-xs font-bold text-[#003F2F] flex items-center gap-1.5"
+                  >
+                    <RefreshCw className={`w-3.5 h-3.5 ${loadingOrders ? 'animate-spin' : ''}`} />
+                    Actualiser
+                  </BouncyButton>
+                </div>
+              </div>
+
+              <div className="rounded-full bg-[#003F2F]/[0.05] border border-[#003F2F]/10 px-3.5 py-1.5 text-[11px] font-semibold text-[#003F2F]/80 flex items-center gap-2 w-fit">
+                <Clock className="w-3.5 h-3.5 text-[#BC7E34] shrink-0" />
+                <span>Effacement automatique quotidien à 04h30 (commandes et historique d’appels)</span>
               </div>
 
               {loadingOrders && orders.length === 0 && waiterCalls.length === 0 ? (
@@ -2812,8 +3157,24 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                             onToggle={() => setShowResolvedWaiters((v) => !v)}
                             icon={<Bell className="w-4 h-4" />}
                             title={`Historique Appels Résolus (${resolvedCalls.length})`}
-                            subtitle="Touchez pour consulter ou nettoyer l’historique"
+                            subtitle="Effacé automatiquement à 04h30 · Touchez pour consulter ou vider"
                           >
+                            <div className="flex items-center justify-end">
+                              <BouncyButton
+                                type="button"
+                                onClick={() =>
+                                  setConfirmBulkDelete({
+                                    kind: 'resolvedCalls',
+                                    ids: resolvedCalls.map((c) => c.id),
+                                    title: 'Historique d’appels résolus',
+                                  })
+                                }
+                                className="px-3 py-1.5 rounded-full bg-[#6A1413]/10 text-[#6A1413] text-[11px] font-extrabold flex items-center gap-1.5"
+                              >
+                                <Trash2 className="w-3.5 h-3.5" />
+                                Tout effacer ({resolvedCalls.length})
+                              </BouncyButton>
+                            </div>
                             <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
                               {resolvedCalls.map(renderCallCard)}
                             </div>
@@ -2827,77 +3188,129 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                     <div className="glass-card rounded-[26px] p-10 text-center space-y-2">
                       <ClipboardList className="w-8 h-8 mx-auto text-[#BC7E34]" />
                       <p className="text-sm font-bold text-[#003F2F]">
-                        Aucune commande enregistrée pour l’instant
+                        Aucune commande enregistrée pour ce service
                       </p>
                       <p className="text-xs text-[#66706B]">
                         Dès qu’un client valide son panier sur sa table, son ticket apparaît ici en direct.
                       </p>
                     </div>
                   ) : (
-                    <div className="grid grid-cols-1 md:grid-cols-2 gap-3.5">
-                      {orders.map((ord) => (
-                        <div key={ord.id} className="glass-card rounded-[24px] p-4 space-y-3">
-                          <div className="flex items-center justify-between">
-                            <div>
-                              <span className="text-xs font-extrabold uppercase tracking-wider text-[#BC7E34]">
-                                Ticket #{ord.orderNumber} ·{' '}
-                                {ord.serviceMode === 'counter'
-                                  ? 'Comptoir'
-                                  : `Table ${ord.tableNumber}`}
-                              </span>
-                              <div className="text-[11px] text-[#66706B]">
-                                {new Date(ord.createdAt).toLocaleString('fr-FR')}
-                              </div>
-                            </div>
-                            <span className="text-lg font-extrabold text-[#003F2F]">
-                              {formatDT(ord.total, store.currency)}
-                            </span>
-                          </div>
+                    <>
+                      <BulkSelectionBar
+                        totalCount={orders.length}
+                        selectedCount={
+                          orders.filter((o) => selectedOrderIds.has(o.id)).length
+                        }
+                        allSelected={
+                          orders.length > 0 &&
+                          orders.every((o) => selectedOrderIds.has(o.id))
+                        }
+                        onToggleAll={() => {
+                          const allChecked = orders.every((o) => selectedOrderIds.has(o.id));
+                          setSelectedOrderIds(
+                            allChecked ? new Set() : new Set(orders.map((o) => o.id))
+                          );
+                        }}
+                        onClear={() => setSelectedOrderIds(new Set())}
+                        onDeleteSelected={() =>
+                          setConfirmBulkDelete({
+                            kind: 'orders',
+                            ids: orders
+                              .filter((o) => selectedOrderIds.has(o.id))
+                              .map((o) => o.id),
+                            title: 'Supprimer commandes cochées',
+                          })
+                        }
+                        entityPlural="commandes"
+                        testId="orders-bulk-bar"
+                      />
 
-                          <div className="space-y-1 text-xs text-[#003F2F]/90 bg-[#003F2F]/4 rounded-2xl p-3">
-                            {ord.items.map((it, idx) => (
-                              <div key={it.cartKey || `${ord.id}-${idx}`} className="flex justify-between">
-                                <span>
-                                  {it.quantity} × {it.name}
-                                  {Array.isArray(it.extras) && it.extras.length > 0
-                                    ? ` (+${it.extras.map((e) => e.name).join(', ')})`
-                                    : ''}
+                      <div className="grid grid-cols-1 md:grid-cols-2 gap-3.5">
+                        {orders.map((ord) => {
+                          const checked = selectedOrderIds.has(ord.id);
+                          return (
+                            <div
+                              key={ord.id}
+                              data-testid="order-admin-card"
+                              className={`glass-card rounded-[24px] p-4 space-y-3 transition-all ${
+                                checked ? 'ring-2 ring-[#003F2F]/65 bg-[#003F2F]/[0.03]' : ''
+                              }`}
+                            >
+                              <div className="flex items-start justify-between gap-2">
+                                <div className="flex items-start gap-2.5 min-w-0">
+                                  <div className="pt-0.5">
+                                    <RowSelectCheckbox
+                                      checked={checked}
+                                      onToggle={() => toggleSelectionId(setSelectedOrderIds, ord.id)}
+                                      label={`Ticket #${ord.orderNumber}`}
+                                    />
+                                  </div>
+                                  <div className="min-w-0">
+                                    <span className="text-xs font-extrabold uppercase tracking-wider text-[#BC7E34]">
+                                      Ticket #{ord.orderNumber} ·{' '}
+                                      {ord.serviceMode === 'counter'
+                                        ? 'Comptoir'
+                                        : `Table ${ord.tableNumber}`}
+                                    </span>
+                                    <div className="text-[11px] text-[#66706B]">
+                                      {new Date(ord.createdAt).toLocaleString('fr-FR')}
+                                    </div>
+                                  </div>
+                                </div>
+                                <span className="text-lg font-extrabold text-[#003F2F] shrink-0">
+                                  {formatDT(ord.total, store.currency)}
                                 </span>
                               </div>
-                            ))}
-                            {ord.note && (
-                              <div className="pt-1 text-[11px] italic text-[#6A1413]">
-                                Note : {ord.note}
-                              </div>
-                            )}
-                          </div>
 
-                          <div className="grid grid-cols-3 gap-2 pt-1">
-                            {(
-                              [
-                                ['pending', 'Reçue'],
-                                ['preparing', 'En prép.'],
-                                ['served', 'Servie'],
-                              ] as const
-                            ).map(([st, label]) => (
-                              <BouncyButton
-                                key={st}
-                                onClick={() => handleOrderStatus(ord, st)}
-                                className={`py-2 px-2.5 rounded-full text-xs font-bold transition-colors ${
-                                  ord.status === st
-                                    ? st === 'served'
-                                      ? 'bg-[#61CE70] text-[#003F2F] shadow-sm'
-                                      : 'bg-[#003F2F] text-[#DFAF71] shadow-sm'
-                                    : 'bg-[#003F2F]/6 text-[#66706B] hover:bg-[#003F2F]/12'
-                                }`}
-                              >
-                                {label}
-                              </BouncyButton>
-                            ))}
-                          </div>
-                        </div>
-                      ))}
-                    </div>
+                              <div className="space-y-1 text-xs text-[#003F2F]/90 bg-[#003F2F]/4 rounded-2xl p-3">
+                                {ord.items.map((it, idx) => (
+                                  <div
+                                    key={it.cartKey || `${ord.id}-${idx}`}
+                                    className="flex justify-between"
+                                  >
+                                    <span>
+                                      {it.quantity} × {it.name}
+                                      {Array.isArray(it.extras) && it.extras.length > 0
+                                        ? ` (+${it.extras.map((e) => e.name).join(', ')})`
+                                        : ''}
+                                    </span>
+                                  </div>
+                                ))}
+                                {ord.note && (
+                                  <div className="pt-1 text-[11px] italic text-[#6A1413]">
+                                    Note : {ord.note}
+                                  </div>
+                                )}
+                              </div>
+
+                              <div className="grid grid-cols-3 gap-2 pt-1">
+                                {(
+                                  [
+                                    ['pending', 'Reçue'],
+                                    ['preparing', 'En prép.'],
+                                    ['served', 'Servie'],
+                                  ] as const
+                                ).map(([st, label]) => (
+                                  <BouncyButton
+                                    key={st}
+                                    onClick={() => handleOrderStatus(ord, st)}
+                                    className={`py-2 px-2.5 rounded-full text-xs font-bold transition-colors ${
+                                      ord.status === st
+                                        ? st === 'served'
+                                          ? 'bg-[#61CE70] text-[#003F2F] shadow-sm'
+                                          : 'bg-[#003F2F] text-[#DFAF71] shadow-sm'
+                                        : 'bg-[#003F2F]/6 text-[#66706B] hover:bg-[#003F2F]/12'
+                                    }`}
+                                  >
+                                    {label}
+                                  </BouncyButton>
+                                ))}
+                              </div>
+                            </div>
+                          );
+                        })}
+                      </div>
+                    </>
                   )}
                 </>
               )}
@@ -2907,22 +3320,32 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
           {/* TAB 4: LOYALTY CARDS, FUNNEL & CLIENT ENGAGEMENT */}
           {tab === 'loyalty' && (
             <div className="space-y-4 max-w-2xl mx-auto">
-              <div className="flex items-center justify-between gap-2">
+              <div className="flex flex-wrap items-center justify-between gap-2">
                 <div>
                   <h2 className="text-lg font-bold text-[#003F2F]">
                     Club Fidélité & Clients ({loyaltyMembers.length})
                   </h2>
                   <p className="text-xs text-[#66706B]">
-                    Touchez une section ci-dessous pour gérer tampons, campagnes et règles.
+                    Scannez la carte client ou gérez tampons, campagnes et règles.
                   </p>
                 </div>
-                <BouncyButton
-                  onClick={loadLoyalty}
-                  className="px-4 py-2 rounded-full glass-card border border-[#003F2F]/18 text-xs font-bold text-[#003F2F] flex items-center gap-1.5 shrink-0"
-                >
-                  <RefreshCw className={`w-3.5 h-3.5 ${loadingLoyalty ? 'animate-spin' : ''}`} />
-                  Actualiser
-                </BouncyButton>
+                <div className="flex items-center gap-2 shrink-0">
+                  <BouncyButton
+                    type="button"
+                    onClick={() => setScannerOpen(true)}
+                    className="px-4 py-2 rounded-full bg-[#003F2F] text-[#DFAF71] text-xs font-extrabold flex items-center gap-1.5 shadow-md"
+                  >
+                    <QrCode className="w-3.5 h-3.5" />
+                    Scanner Carte QR
+                  </BouncyButton>
+                  <BouncyButton
+                    onClick={loadLoyalty}
+                    className="px-3.5 py-2 rounded-full glass-card border border-[#003F2F]/18 text-xs font-bold text-[#003F2F] flex items-center gap-1.5"
+                  >
+                    <RefreshCw className={`w-3.5 h-3.5 ${loadingLoyalty ? 'animate-spin' : ''}`} />
+                    Actualiser
+                  </BouncyButton>
+                </div>
               </div>
 
               {loadingLoyalty && loyaltyMembers.length === 0 ? <AdminSkeleton /> : null}
@@ -2972,17 +3395,27 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                   }
                   icon={<Users className="w-4 h-4" />}
                   title={`1. Membres & Tampons en Caisse (${loyaltyMembers.length})`}
-                  subtitle="Rechercher un client, ajouter un tampon ou valider un cadeau"
+                  subtitle="Scanner le QR client, ajouter un tampon ou valider un cadeau"
                 >
-                  <div className="relative flex items-center">
-                    <Search className="w-4 h-4 text-[#66706B] absolute left-4 pointer-events-none" />
-                    <input
-                      type="text"
-                      value={memberSearch}
-                      onChange={(e) => setMemberSearch(e.target.value)}
-                      placeholder="Rechercher membre par nom, e-mail ou N° carte..."
-                      className="w-full h-11 pl-10 pr-4 rounded-full glass-panel border border-[#003F2F]/22 text-sm text-[#003F2F] focus:outline-none focus:border-[#003F2F]/60"
-                    />
+                  <div className="flex flex-col sm:flex-row gap-2">
+                    <div className="relative flex-1 flex items-center">
+                      <Search className="w-4 h-4 text-[#66706B] absolute left-4 pointer-events-none" />
+                      <input
+                        type="text"
+                        value={memberSearch}
+                        onChange={(e) => setMemberSearch(e.target.value)}
+                        placeholder="Rechercher membre par nom, e-mail ou N° carte..."
+                        className="w-full h-11 pl-10 pr-4 rounded-full glass-panel border border-[#003F2F]/22 text-sm text-[#003F2F] focus:outline-none focus:border-[#003F2F]/60"
+                      />
+                    </div>
+                    <BouncyButton
+                      type="button"
+                      onClick={() => setScannerOpen(true)}
+                      className="h-11 px-4 rounded-full bg-[#003F2F] text-[#DFAF71] text-xs font-extrabold flex items-center justify-center gap-1.5 shadow-sm shrink-0"
+                    >
+                      <QrCode className="w-4 h-4" />
+                      Scanner Carte QR
+                    </BouncyButton>
                   </div>
 
                   {loyaltyMembers.length === 0 ? (
@@ -3577,6 +4010,36 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
           {/* TAB 5: CLEAN MODULAR SETTINGS ACCORDION + ADMIN PASSWORD + MOBILE TIMETABLE */}
           {tab === 'settings' && (
             <div className="space-y-3.5 max-w-2xl mx-auto">
+              <BouncyButton
+                type="button"
+                onClick={() => {
+                  setOpenSettingSection('qr');
+                  requestAnimationFrame(() => {
+                    document
+                      .querySelector('[data-testid="table-qr-section-card"]')
+                      ?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+                  });
+                }}
+                className="w-full rounded-[24px] bg-[#003F2F] text-white p-3.5 flex items-center justify-between gap-3 shadow-md border border-[#DFAF71]/25"
+              >
+                <div className="flex items-center gap-3 min-w-0 text-start">
+                  <div className="w-9 h-9 rounded-full bg-[#DFAF71] text-[#003F2F] flex items-center justify-center shrink-0">
+                    <QrCode className="w-4.5 h-4.5" />
+                  </div>
+                  <div className="min-w-0">
+                    <div className="text-xs font-extrabold text-[#DFAF71] truncate">
+                      QR Codes &amp; Liens des Tables (01 → {String(storeDraft.tableCount || 20).padStart(2, '0')})
+                    </div>
+                    <div className="text-[11px] text-white/80 truncate">
+                      Touchez ici pour ouvrir / copier les liens ?table=01… et télécharger les QR
+                    </div>
+                  </div>
+                </div>
+                <span className="px-3 py-1 rounded-full bg-white/15 text-[10px] font-extrabold text-[#DFAF71] shrink-0">
+                  Ouvrir
+                </span>
+              </BouncyButton>
+
               <form onSubmit={handleSaveSettings} className="space-y-3">
                 {/* SECTION 1: Identity */}
                 <div className="glass-card rounded-[28px] overflow-hidden border border-[#003F2F]/12">
@@ -4182,20 +4645,22 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
               </div>
 
               {/* SECTION 6: Table-Specific QR Codes (01 -> N) */}
-              <AdminSectionToggleCard
-                open={openSettingSection === 'qr'}
-                onToggle={() =>
-                  setOpenSettingSection(openSettingSection === 'qr' ? null : 'qr')
-                }
-                icon={<QrCode className="w-4 h-4" />}
-                title={`6. QR Codes des Tables (01 → ${String(storeDraft.tableCount || 20).padStart(2, '0')})`}
-                subtitle="Téléchargez un QR unique par table (ouvre directement le menu sur sa table)"
-              >
-                <TableQrStudioPanel
-                  tableCount={storeDraft.tableCount}
-                  onCopied={(msg) => showToast(msg)}
-                />
-              </AdminSectionToggleCard>
+              <div data-testid="table-qr-section-card">
+                <AdminSectionToggleCard
+                  open={openSettingSection === 'qr'}
+                  onToggle={() =>
+                    setOpenSettingSection(openSettingSection === 'qr' ? null : 'qr')
+                  }
+                  icon={<QrCode className="w-4 h-4" />}
+                  title={`6. QR Codes des Tables (01 → ${String(storeDraft.tableCount || 20).padStart(2, '0')})`}
+                  subtitle="Téléchargez un QR unique par table (ouvre directement le menu sur sa table)"
+                >
+                  <TableQrStudioPanel
+                    tableCount={storeDraft.tableCount}
+                    onCopied={(msg) => showToast(msg)}
+                  />
+                </AdminSectionToggleCard>
+              </div>
             </div>
           )}
             </motion.div>
@@ -4374,6 +4839,79 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
           </motion.div>
         )}
       </AnimatePresence>
+
+      {/* SHARED MULTI-DELETE CONFIRMATION MODAL */}
+      <AnimatePresence>
+        {confirmBulkDelete && (
+          <motion.div
+            initial={{ opacity: 0 }}
+            animate={{ opacity: 1 }}
+            exit={{ opacity: 0, transition: { duration: 0.16 } }}
+            onClick={() => setConfirmBulkDelete(null)}
+            className="fixed inset-0 z-[82] bg-black/60 backdrop-blur-sm flex items-center justify-center p-4"
+          >
+            <motion.div
+              initial={{ scale: 0.9, y: 14 }}
+              animate={{ scale: 1, y: 0 }}
+              exit={{ scale: 0.9, y: 14, transition: { duration: 0.16 } }}
+              transition={SPRING_BOUNCY}
+              onClick={(e) => e.stopPropagation()}
+              data-testid="bulk-delete-confirm-modal"
+              className="w-full max-w-sm rounded-[28px] bg-[#FAF9F5] border border-[#6A1413]/25 p-5 shadow-2xl space-y-4"
+            >
+              <div className="flex items-center gap-3">
+                <div className="w-12 h-12 rounded-2xl bg-[#6A1413]/12 text-[#6A1413] flex items-center justify-center shrink-0">
+                  <Trash2 className="w-5 h-5" />
+                </div>
+                <div className="min-w-0">
+                  <span className="text-[10px] font-extrabold uppercase tracking-wider text-[#6A1413]">
+                    Suppression multiple
+                  </span>
+                  <h3 className="text-base font-extrabold text-[#003F2F] truncate">
+                    {confirmBulkDelete.title}
+                  </h3>
+                </div>
+              </div>
+
+              <p className="text-xs text-[#66706B] leading-relaxed">
+                Confirmez-vous la suppression définitive de {confirmBulkDelete.ids.length} élément(s) sélectionné(s) ?
+              </p>
+
+              <div className="grid grid-cols-2 gap-2.5 pt-1">
+                <BouncyButton
+                  onClick={() => setConfirmBulkDelete(null)}
+                  className="py-3 rounded-full glass-card border border-[#003F2F]/15 text-xs font-bold text-[#003F2F]"
+                >
+                  Annuler
+                </BouncyButton>
+                <BouncyButton
+                  onClick={handleConfirmBulkDelete}
+                  className="py-3 rounded-full bg-[#6A1413] text-white text-xs font-extrabold shadow-md"
+                >
+                  Confirmer ({confirmBulkDelete.ids.length})
+                </BouncyButton>
+              </div>
+            </motion.div>
+          </motion.div>
+        )}
+      </AnimatePresence>
+
+      {/* CLIENT LOYALTY QR & CARD SCANNER TERMINAL */}
+      <LoyaltyQrScannerModal
+        open={scannerOpen}
+        loyaltyConfig={loyaltyCfg}
+        onClose={() => setScannerOpen(false)}
+        onMemberUpdated={(updatedMember, unlockedReward, msg) => {
+          setLoyaltyMembers((cur) => {
+            const exists = cur.some((m) => m.id === updatedMember.id);
+            return exists
+              ? cur.map((m) => (m.id === updatedMember.id ? updatedMember : m))
+              : [updatedMember, ...cur];
+          });
+          if (unlockedReward) void fireSonarNow();
+          showToast(msg);
+        }}
+      />
 
       {/* MOBILE-FIRST ITEM EDITOR SHEET */}
       <AnimatePresence>
