@@ -187,6 +187,25 @@ function buildBrandedEmailHtml({
 }) {
   const safeTitle = String(title || 'Click’airouan Club').trim();
   const safeTag = String(badgeTag || 'CLICK’AIROUAN CLUB').trim();
+  const req = Math.max(1, Number(stampsRequired || 10));
+  const curStamps = Math.max(0, Number(stamps || 0));
+  const progressPct = Math.min(100, Math.round((curStamps / req) * 100));
+  const totalSlots = Math.min(10, Math.max(5, req));
+  let filledCoins = Math.round((curStamps / req) * totalSlots);
+  if (curStamps > 0 && filledCoins === 0) filledCoins = 1;
+  if (curStamps < req && filledCoins >= totalSlots) filledCoins = totalSlots - 1;
+  filledCoins = Math.max(0, Math.min(totalSlots, filledCoins));
+
+  const coinCells = Array.from({ length: totalSlots }, (_, idx) => {
+    const active = idx < filledCoins;
+    const bg = active ? '#DFAF71' : '#084735';
+    const border = active ? '#FFF1D2' : '#2E725D';
+    const txt = active ? '#002B20' : '#7AA896';
+    const mark = active ? '&#9733;' : String(idx + 1);
+    return `<td align="center" style="padding:0 2px;"><div style="width:22px;height:22px;line-height:22px;border-radius:50%;background-color:${bg};border:1px solid ${border};color:${txt};font-size:10px;font-weight:800;text-align:center;">${mark}</div></td>`;
+  }).join('');
+
+  const patternUrl = `${PUBLIC_APP_URL}/api/brand/email-pattern.png`;
   const orgSchema = JSON.stringify({
     '@context': 'http://schema.org',
     '@type': 'Organization',
@@ -194,6 +213,7 @@ function buildBrandedEmailHtml({
     url: PUBLIC_APP_URL,
     logo: `${PUBLIC_APP_URL}/images/brand/clickairouan-icon.png`,
   });
+
   return `<!doctype html>
 <html lang="fr" xmlns="http://www.w3.org/1999/xhtml">
 <head>
@@ -207,51 +227,67 @@ function buildBrandedEmailHtml({
     u + .body-wrap .header-cell { background-color: #003F2F !important; }
   </style>
 </head>
-<body class="body-wrap" style="margin:0;padding:0;background-color:#F5F3EC;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,sans-serif;color:#14211C;">
-  <table role="presentation" width="100%" cellspacing="0" cellpadding="0" border="0" bgcolor="#F5F3EC" style="background-color:#F5F3EC;">
+<body class="body-wrap" style="margin:0;padding:0;background-color:#F2EDE2;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,sans-serif;color:#14211C;">
+  <table role="presentation" width="100%" cellspacing="0" cellpadding="0" border="0" bgcolor="#F2EDE2" style="background-color:#F2EDE2;">
     <tr>
-      <td align="center" style="padding:20px 14px;">
-        <table role="presentation" width="100%" cellspacing="0" cellpadding="0" border="0" bgcolor="#FFFFFF" style="max-width:520px;background-color:#FFFFFF;border-radius:22px;overflow:hidden;border:1px solid #DCE3DF;">
+      <td align="center" style="padding:22px 12px;">
+        <table role="presentation" width="100%" cellspacing="0" cellpadding="0" border="0" bgcolor="#FAF7F0" style="max-width:520px;background-color:#FAF7F0;border-radius:24px;overflow:hidden;border:1px solid #D5CEC0;">
           <tr>
-            <td class="header-cell" bgcolor="#003F2F" style="background-color:#003F2F;padding:22px 24px;color:#FFFFFF;">
-              <table role="presentation" cellspacing="0" cellpadding="0" border="0">
+            <td class="header-cell" bgcolor="#003F2F" background="${patternUrl}" style="background-color:#003F2F;background-image:url('${patternUrl}');background-repeat:repeat;padding:24px 24px 20px;color:#FFFFFF;border-bottom:2px solid #DFAF71;">
+              <table role="presentation" width="100%" cellspacing="0" cellpadding="0" border="0">
                 <tr>
-                  <td width="40" valign="middle">
-                    <img src="${PUBLIC_APP_URL}/images/brand/clickairouan-icon.png" width="38" height="38" alt="Click'airouan" style="display:block;width:38px;height:38px;border-radius:10px;border:1px solid #DFAF71;background-color:#003F2F;" />
+                  <td width="42" valign="middle">
+                    <img src="${PUBLIC_APP_URL}/images/brand/clickairouan-icon.png" width="40" height="40" alt="Click'airouan" style="display:block;width:40px;height:40px;border-radius:11px;border:1px solid #DFAF71;background-color:#003F2F;" />
                   </td>
                   <td valign="middle" style="padding-left:12px;">
-                    <div style="font-size:11px;letter-spacing:0.16em;text-transform:uppercase;color:#DFAF71;font-weight:700;line-height:1.2;">${safeTag}</div>
-                    <div style="font-size:12px;color:#FFFFFF;margin-top:2px;line-height:1.2;">Click’airouan · Kairouan</div>
+                    <div style="font-size:10px;letter-spacing:0.18em;text-transform:uppercase;color:#DFAF71;font-weight:700;line-height:1.2;">${safeTag}</div>
+                    <div style="font-size:12px;color:#FFFFFF;margin-top:2px;line-height:1.2;">Click’airouan · Rue De La Kasbah</div>
+                  </td>
+                  <td align="right" valign="middle">
+                    <span style="display:inline-block;padding:4px 10px;border-radius:999px;background-color:#002B20;border:1px solid #DFAF71;color:#DFAF71;font-size:11px;font-weight:800;">${progressPct}%</span>
                   </td>
                 </tr>
               </table>
-              <h1 style="margin:14px 0 0;font-size:21px;line-height:1.28;font-weight:700;color:#FFFFFF;">${safeTitle}</h1>
+              <h1 style="margin:16px 0 0;font-family:Georgia,'Times New Roman',serif;font-size:23px;line-height:1.24;font-weight:700;color:#FFFFFF;letter-spacing:-0.01em;">${safeTitle}</h1>
             </td>
           </tr>
           <tr>
-            <td bgcolor="#FFFFFF" style="background-color:#FFFFFF;padding:24px;">
+            <td bgcolor="#FFFFFF" style="background-color:#FFFFFF;padding:26px 24px;">
               <p style="margin:0 0 12px;font-size:15px;line-height:1.6;color:#14211C;">Bonjour <strong>${memberName || 'cher membre'}</strong>,</p>
-              <p style="margin:0 0 20px;font-size:15px;line-height:1.62;color:#2E3A35;">${body}</p>
-              <table role="presentation" width="100%" cellspacing="0" cellpadding="0" border="0" style="margin-bottom:22px;">
+              <p style="margin:0 0 22px;font-size:15px;line-height:1.65;color:#2E3A35;">${body}</p>
+              <table role="presentation" width="100%" cellspacing="0" cellpadding="0" border="0" style="margin-bottom:24px;">
                 <tr>
-                  <td bgcolor="#003024" style="background-color:#003024;border:1px solid #DFAF71;border-radius:16px;padding:16px 18px;color:#FFFFFF;">
-                    <div style="font-size:10px;text-transform:uppercase;letter-spacing:0.14em;color:#DFAF71;font-weight:700;">VOTRE CARTE VIP</div>
-                    <div style="margin-top:6px;font-size:18px;font-weight:800;color:#FFFFFF;font-family:ui-monospace,SFMono-Regular,Menlo,monospace;letter-spacing:0.06em;">${cardNumber || '4821'}</div>
-                    <div style="margin-top:8px;font-size:13px;color:#DFAF71;font-weight:700;">${stamps || 0} / ${stampsRequired || 10} tampons &middot; ${points || 0} points</div>
+                  <td bgcolor="#002B20" background="${patternUrl}" style="background-color:#002B20;background-image:url('${patternUrl}');background-repeat:repeat;border:1.5px solid #DFAF71;border-radius:18px;padding:18px;color:#FFFFFF;">
+                    <table role="presentation" width="100%" cellspacing="0" cellpadding="0" border="0">
+                      <tr>
+                        <td style="font-size:10px;text-transform:uppercase;letter-spacing:0.15em;color:#DFAF71;font-weight:700;">VOTRE PROGRESSION VIP</td>
+                        <td align="right" style="font-size:12px;font-weight:800;color:#FFFFFF;">${curStamps} / ${req} tampons</td>
+                      </tr>
+                    </table>
+                    <table role="presentation" cellspacing="0" cellpadding="0" border="0" style="margin:12px 0 12px;">
+                      <tr>${coinCells}</tr>
+                    </table>
+                    <table role="presentation" width="100%" cellspacing="0" cellpadding="0" border="0" style="border-top:1px solid #1C5B49;padding-top:10px;">
+                      <tr>
+                        <td style="font-size:15px;font-weight:800;color:#FFFFFF;font-family:ui-monospace,SFMono-Regular,Menlo,monospace;letter-spacing:0.06em;">${cardNumber || '4821'}</td>
+                        <td align="right" style="font-size:13px;color:#DFAF71;font-weight:700;">${points || 0} points actifs</td>
+                      </tr>
+                    </table>
                   </td>
                 </tr>
               </table>
               <table role="presentation" cellspacing="0" cellpadding="0" border="0">
                 <tr>
-                  <td bgcolor="#003F2F" style="background-color:#003F2F;border-radius:999px;">
-                    <a href="${PUBLIC_APP_URL}" style="display:inline-block;padding:13px 26px;font-size:14px;font-weight:700;color:#FFFFFF;text-decoration:none;border-radius:999px;">${ctaLabel}</a>
+                  <td bgcolor="#003F2F" style="background-color:#003F2F;border-radius:999px;border:1px solid #DFAF71;">
+                    <a href="${PUBLIC_APP_URL}" style="display:inline-block;padding:13px 28px;font-size:14px;font-weight:700;color:#FFFFFF;text-decoration:none;border-radius:999px;">${ctaLabel}</a>
                   </td>
                 </tr>
               </table>
+              <p style="margin:18px 0 0;font-size:12px;color:#66706B;">À très vite au salon — mentionnez simplement votre nom au comptoir.</p>
             </td>
           </tr>
           <tr>
-            <td bgcolor="#F8F7F2" style="background-color:#F8F7F2;padding:15px 24px;border-top:1px solid #E6EAE7;font-size:11px;color:#5A6661;">
+            <td bgcolor="#F7F4EC" style="background-color:#F7F4EC;padding:14px 24px;border-top:1px solid #E2DDD0;font-size:11px;color:#5A6661;">
               Click’airouan Café &amp; Artisanat · Rue De La Kasbah, Kairouan
             </td>
           </tr>
@@ -414,98 +450,111 @@ function pickAutoTemplateKey(member, cfg, clock = getKairouanClock()) {
   return next || pool[0] || 'morning_espresso';
 }
 
-function composeCampaignMessage(templateKey, member, cfg, _store, clock = getKairouanClock()) {
-  const stampsReq = Number(cfg?.stampsRequired || 10);
+function composeCampaignMessage(
+  templateKey,
+  member,
+  cfg,
+  _store,
+  clock = getKairouanClock(),
+  items = []
+) {
+  const stampsReq = Math.max(1, Number(cfg?.stampsRequired || 10));
   const stamps = Number(member.stamps || 0);
   const points = Number(member.points || 0);
   const left = Math.max(1, stampsReq - stamps);
+  const pct = Math.min(100, Math.round((stamps / stampsReq) * 100));
   const firstName = String(member.name || 'cher membre').split(' ')[0];
   const bday = getBirthdayStatus(member.birthday, cfg?.birthdayWindowDays);
   const seg = classifyMemberSegment(member, cfg);
   const rewardTitle = cfg?.rewardTitle || '1 Boisson Barista Offerte';
+  const favItem =
+    Array.isArray(items) && Array.isArray(member.favorites)
+      ? items.find((it) => member.favorites.includes(it.id))
+      : null;
+  const habitDrink = favItem ? `votre ${favItem.name} habituel` : 'votre boisson barista habituelle';
 
   const builders = {
     morning_espresso: () => ({
       flowType: 'offer',
-      badgeTag: 'MATIN BARISTA',
-      title: 'Votre Espresso du Matin',
-      subject: `Espresso frais & croissant — Click’airouan`,
-      body: `Commencez la journée du bon pied avec un espresso de spécialité ou un cappuccino crémeux. Chaque passage valide <strong>+1 tampon</strong> (${stamps}/${stampsReq}).`,
-      ctaLabel: 'Voir le menu du matin',
+      badgeTag: `STATUT HABITUÉ · ${points} PTS`,
+      title: 'Pas pour tout le monde',
+      subject: `Pas pour tout le monde — Click’airouan`,
+      body: `La nouvelle sélection de torréfaction est prête pour le salon. Mais avec vos <strong>${points} points</strong>, vous faites partie des premiers servis ce matin avant l’affluence. Demandez <strong>${habitDrink}</strong> et mentionnez simplement <strong>${firstName}</strong> au comptoir.`,
+      ctaLabel: 'Afficher ma carte VIP',
     }),
     afternoon_matcha: () => ({
       flowType: 'offer',
-      badgeTag: 'GOÛTER & MATCHA',
-      title: 'Pause Matcha & Crêpes',
-      subject: `Pause gourmande chez Click’airouan`,
-      body: `L’heure parfaite pour un Iced Matcha Latte ou une crêpe artisanale rue De La Kasbah. Vous avez déjà <strong>${points} points</strong> disponibles sur votre carte.`,
-      ctaLabel: 'Découvrir les douceurs',
+      badgeTag: `CERCLE MATCHA · ${pct}%`,
+      title: `Vous êtes à ${pct}% du chemin`,
+      subject: `${pct}% déjà sur votre carte — ${firstName}`,
+      body: `<strong>${stamps} tampons remplis</strong>, ${left} à compléter. L’après-midi est calme rue De La Kasbah — passez déguster notre Matcha cérémoniel ou une crêpe chaude. Votre prochaine boisson vous appartient presque déjà.`,
+      ctaLabel: 'Voir ma progression',
     }),
     evening_lounge: () => ({
       flowType: 'offer',
-      badgeTag: 'SOIRÉE KASBAH',
-      title: 'Votre Soirée au Salon',
-      subject: `Ambiance lounge ce soir — Click’airouan`,
-      body: `Installez-vous dans notre salon ce soir pour nos boissons signatures et desserts maison. Encore <strong>${left} tampon${left > 1 ? 's' : ''}</strong> avant votre boisson offerte.`,
+      badgeTag: `SALON PRIVÉ · ${points} PTS`,
+      title: 'On vous garde la machine chaude',
+      subject: `Votre table ce soir, ${firstName}`,
+      body: `Vos <strong>${stamps}/${stampsReq} tampons</strong> et <strong>${points} points</strong> gardent votre statut d’habitué intact. Ce soir au salon, aucune promo bruyante — juste votre place réservée et ${habitDrink}. Mentionnez votre nom au bar.`,
       ctaLabel: 'Ouvrir ma carte VIP',
     }),
     weekend_brunch: () => ({
       flowType: 'offer',
-      badgeTag: 'BRUNCH WEEK-END',
-      title: 'Brunch Signature Week-end',
-      subject: `Petit-déjeuner & Brunch du week-end`,
-      body: `Profitez du week-end autour de nos formules Breakfast, jus frais pressés et viennoiseries chaudes avec vos proches.`,
-      ctaLabel: 'Explorer le brunch',
+      badgeTag: `RITUEL WEEK-END · ${points} PTS`,
+      title: 'Réservé aux habitués',
+      subject: `Votre rituel week-end vous attend`,
+      body: `Nos membres réguliers savent que leur statut compte avant même de commander. Passez savourer un Breakfast ou jus frais pressé ce week-end — vos <strong>${stamps} tampons</strong> continuent d’avancer vers <strong>${rewardTitle}</strong>.`,
+      ctaLabel: 'Voir ma carte Fidélité',
     }),
     streak_near: () => ({
       flowType: 'streak',
-      badgeTag: 'DERNIER EFFORT VIP',
-      title: `Plus que ${left} tampon${left > 1 ? 's' : ''}`,
-      subject: `Plus que ${left} tampon${left > 1 ? 's' : ''} pour votre cadeau`,
-      body: `Vous êtes tout près de débloquer <strong>${rewardTitle}</strong> ! Scannez votre code QR lors de votre prochaine pause au comptoir.`,
-      ctaLabel: 'Afficher mon QR Code',
+      badgeTag: `${pct}% ACCOMPLIS · GOAL VIP`,
+      title: `Vous avez ${pct}% du chemin`,
+      subject: `Vous avez ${pct}% du chemin — ${firstName}`,
+      body: `<strong>${stamps} tampons remplis</strong>. ${left} vide${left > 1 ? 's' : ''}. La plupart des clients s’arrêtent juste avant la ligne d’arrivée, et la boisson gratuite reste théorique. Ne soyez pas la majorité : votre <strong>${rewardTitle}</strong> vous appartient déjà, en quelque sorte. Aucune date limite.`,
+      ctaLabel: 'Réclamer ma récompense',
     }),
     reward_ready: () => ({
       flowType: 'offer',
-      badgeTag: 'CADEAU DISPONIBLE',
-      title: 'Boisson Offerte Prête',
-      subject: `Votre boisson offerte vous attend !`,
-      body: `Bonne nouvelle : vous avez <strong>${Math.max(1, member.freeRewardsAvailable || 1)} récompense(s)</strong> active(s) (<em>${rewardTitle}</em>). Présentez votre QR au comptoir.`,
-      ctaLabel: 'Utiliser mon cadeau',
+      badgeTag: 'CADEAU ACQUIS',
+      title: 'Elle vous appartient déjà',
+      subject: `Votre boisson est à vous — ${firstName}`,
+      body: `Vous avez validé tous vos tampons — votre <strong>${rewardTitle}</strong> est désormais acquise et ne bouge plus. Passez quand vous voulez rue De La Kasbah et citez simplement <strong>${firstName}</strong> au comptoir.`,
+      ctaLabel: 'Présenter mon QR',
     }),
     birthday_vip: () => ({
       flowType: 'birthday',
-      badgeTag: 'PRIVILÈGE ANNIVERSAIRE',
-      title: bday.isBirthdayToday ? `Joyeux Anniversaire ${firstName} !` : 'Votre Cadeau Anniversaire',
-      subject: `Cadeau d’anniversaire réservé — Click’airouan`,
-      body: `Pour célébrer votre anniversaire, Click’airouan vous invite : <strong>${cfg?.birthdayGiftTitle || 'Crêpe ou Latte Offert'}</strong> sur simple présentation de votre carte.`,
+      badgeTag: 'FAMILLE CLICK’AIROUAN',
+      title: bday.isBirthdayToday ? `Pour votre journée, ${firstName}` : 'Votre cadeau vous attend',
+      subject: `Pour votre journée, ${firstName}`,
+      body: `Votre fidélité fait vivre le salon. Pour marquer votre semaine d’anniversaire, <strong>${cfg?.birthdayGiftTitle || 'Crêpe ou Latte Offert'}</strong> vous est offert simplement parce que vous êtes des nôtres. Mentionnez votre prénom au barista.`,
       ctaLabel: 'Récupérer mon cadeau',
     }),
     winback_cold: () => ({
       flowType: 'offer',
-      badgeTag: 'ON VOUS ATTEND',
-      title: 'Vous nous manquez au café',
-      subject: `Votre table & vos ${points} pts vous attendent`,
-      body: `Cela fait ${Math.max(1, seg.daysSince)} jours depuis votre dernière pause. Vos <strong>${stamps}/${stampsReq} tampons</strong> et <strong>${points} points</strong> sont toujours prêts !`,
-      ctaLabel: 'Revenir au salon',
+      badgeTag: `STATUT VIP · ${points} PTS`,
+      title: `Vos ${points} points dorment`,
+      subject: `Vos ${points} points n’ont pas disparu`,
+      body: `Vos <strong>${points} points</strong> sont toujours sur votre carte (${stamps}/${stampsReq} tampons · ${seg.daysSince}j). Ils n’expirent pas — mais ils dorment. Passez cette semaine pour <strong>${habitDrink}</strong>. Pas une promotion : juste le café que vous preniez avant. Si vous ne venez pas, aucun problème — vos points restent là.`,
+      ctaLabel: 'Ouvrir ma carte VIP',
     }),
     geofence_nearby: () => {
       const slotHint =
         clock.hour < 12
-          ? 'un espresso ou petit-déjeuner chaud'
+          ? habitDrink
           : clock.hour < 18
-          ? 'un matcha glacé ou une crêpe artisanale'
-          : 'une pause café ou un dessert maison';
+          ? 'un matcha glacé ou une crêpe chaude'
+          : habitDrink;
       const rewardLine =
         (member.freeRewardsAvailable || 0) > 0
-          ? `Votre cadeau <strong>${rewardTitle}</strong> est prêt à être offert dès maintenant !`
-          : `Il ne vous manque que <strong>${left} tampon${left > 1 ? 's' : ''}</strong> pour débloquer : <strong>${rewardTitle}</strong>.`;
+          ? `Votre <strong>${rewardTitle}</strong> vous appartient déjà — mentionnez simplement <strong>${firstName}</strong> au bar.`
+          : `Vous avez déjà fait <strong>${pct}% du chemin</strong> (${stamps}/${stampsReq} tampons). Passez si l’envie vous prend — aucune date limite.`;
       return {
         flowType: 'offer',
-        badgeTag: 'À PROXIMITÉ DU CAFÉ',
-        title: 'Vous passez tout près ?',
-        subject: `Vous êtes à deux pas de Click’airouan !`,
-        body: `Vous approchez de la rue De La Kasbah — entrez savourer ${slotHint}. ${rewardLine}`,
+        badgeTag: `À PROXIMITÉ · ${pct}%`,
+        title: `${pct}% déjà sur votre carte`,
+        subject: `Vous passez tout près, ${firstName}`,
+        body: `Vous approchez de la rue De La Kasbah — on vous garde la machine chaude pour <strong>${slotHint}</strong>. ${rewardLine}`,
         ctaLabel: 'Présenter ma carte',
       };
     },
@@ -985,14 +1034,52 @@ export function renderAppleWalletStripPng(stamps, stampsReq, width, height) {
         }
       }
 
+      // Subtle luxury linen grain & diagonal brushed weave texture
+      const weave = ((x + y) % 6 === 0 ? 1.8 : 0) + (((x * 37 + y * 17) & 7) - 3.5) * 0.75;
       const idx = (y * width + x) * 4;
+      rgba[idx] = Math.max(0, Math.min(255, Math.round(r + weave * 0.5)));
+      rgba[idx + 1] = Math.max(0, Math.min(255, Math.round(g + weave)));
+      rgba[idx + 2] = Math.max(0, Math.min(255, Math.round(b + weave * 0.7)));
+      rgba[idx + 3] = 255;
+    }
+  }
+  return encodeRgbaPng(width, height, rgba);
+}
+
+let cachedEmailSilkTile = null;
+export function renderEmailSilkPatternPng() {
+  if (cachedEmailSilkTile) return cachedEmailSilkTile;
+  const w = 64;
+  const h = 64;
+  const rgba = Buffer.allocUnsafe(w * h * 4);
+  for (let y = 0; y < h; y += 1) {
+    for (let x = 0; x < w; x += 1) {
+      const diag1 = (x + y) % 16 === 0;
+      const diag2 = (x - y + w) % 16 === 0;
+      const dot = x % 32 === 16 && y % 32 === 16;
+      const grain = (((x * 73 + y * 41) & 7) - 3.5) * 0.9;
+      let r = 0 + grain * 0.4;
+      let g = 58 + grain;
+      let b = 43 + grain * 0.75;
+      if (diag1 || diag2) {
+        r += 5;
+        g += 8;
+        b += 6;
+      }
+      if (dot) {
+        r = 128;
+        g = 112;
+        b = 76;
+      }
+      const idx = (y * w + x) * 4;
       rgba[idx] = Math.max(0, Math.min(255, Math.round(r)));
       rgba[idx + 1] = Math.max(0, Math.min(255, Math.round(g)));
       rgba[idx + 2] = Math.max(0, Math.min(255, Math.round(b)));
       rgba[idx + 3] = 255;
     }
   }
-  return encodeRgbaPng(width, height, rgba);
+  cachedEmailSilkTile = encodeRgbaPng(w, h, rgba);
+  return cachedEmailSilkTile;
 }
 
 export async function buildApplePkpassBuffer(member, cfg, store, env = process.env) {
@@ -2049,7 +2136,7 @@ export function createApiApp({ loadDb, saveDb, handleUpload, storageMode = 'pers
         templateKey && templateKey !== 'auto'
           ? String(templateKey)
           : pickAutoTemplateKey(m, cfg, clock);
-      const composed = composeCampaignMessage(chosenKey, m, cfg, db.store, clock);
+      const composed = composeCampaignMessage(chosenKey, m, cfg, db.store, clock, db.items);
 
       processed += 1;
       dispatchedTemplates.push(chosenKey);
@@ -2191,7 +2278,14 @@ export function createApiApp({ loadDb, saveDb, handleUpload, storageMode = 'pers
 
     const cfg = db.loyaltyConfig;
     const stampsReq = Number(cfg.stampsRequired || 10);
-    const composed = composeCampaignMessage('geofence_nearby', member, cfg, db.store, getKairouanClock());
+    const composed = composeCampaignMessage(
+      'geofence_nearby',
+      member,
+      cfg,
+      db.store,
+      getKairouanClock(),
+      db.items
+    );
     const plainBody = composed.body.replace(/<[^>]+>/g, '');
 
     member.lastProximityAt = new Date().toISOString();
@@ -2253,6 +2347,13 @@ export function createApiApp({ loadDb, saveDb, handleUpload, storageMode = 'pers
       title: composed.title,
       message: plainBody,
     });
+  });
+
+  app.get('/api/brand/email-pattern.png', (_req, res) => {
+    const png = renderEmailSilkPatternPng();
+    res.setHeader('Content-Type', 'image/png');
+    res.setHeader('Cache-Control', 'public, max-age=86400');
+    res.status(200).send(png);
   });
 
   app.post('/api/loyalty/test-channels', async (req, res) => {

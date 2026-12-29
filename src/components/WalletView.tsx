@@ -787,11 +787,15 @@ export const WalletView: React.FC<WalletViewProps> = ({
                   style={{
                     zIndex: isFocused ? 30 : 10 + deckIdx,
                     transformOrigin: '50% 18%',
-                    background: 'linear-gradient(135deg, #6A1413 0%, #8C1D1B 58%, #BC7E34 100%)',
+                    background: 'linear-gradient(135deg, #560F0E 0%, #7B1918 52%, #B5752C 100%)',
                   }}
-                  className="wallet-glint rounded-[28px] text-white cursor-pointer select-none shadow-[0_22px_48px_rgba(106,20,19,0.28)] border border-white/25 p-5 min-h-[405px] flex flex-col justify-between overflow-hidden"
+                  className="wallet-glint wallet-texture-noise wallet-card-bezel rounded-[28px] text-white cursor-pointer select-none shadow-[0_22px_48px_rgba(106,20,19,0.34)] border border-[#DFAF71]/35 p-5 min-h-[405px] flex flex-col justify-between overflow-hidden"
                 >
-                  <div className="flex items-center justify-between gap-3">
+                  <div
+                    aria-hidden="true"
+                    className="absolute inset-0 pointer-events-none wallet-texture-lattice opacity-65"
+                  />
+                  <div className="relative z-10 flex items-center justify-between gap-3">
                     <div className="flex items-center gap-3 min-w-0">
                       <div className="w-9 h-9 rounded-full bg-white/15 border border-white/25 flex items-center justify-center shrink-0">
                         <Bell className="w-4.5 h-4.5 text-[#DFAF71]" />
@@ -888,11 +892,15 @@ export const WalletView: React.FC<WalletViewProps> = ({
                   style={{
                     zIndex: isFocused ? 30 : 10 + deckIdx,
                     transformOrigin: '50% 18%',
-                    background: 'linear-gradient(145deg, #F5BE42 0%, #DFAF71 48%, #BC7E34 100%)',
+                    background: 'linear-gradient(145deg, #F6C54D 0%, #DFAF71 50%, #B7772C 100%)',
                   }}
-                  className="wallet-glint rounded-[28px] text-[#1A1612] cursor-pointer select-none shadow-[0_22px_48px_rgba(188,126,52,0.28)] border border-white/40 p-5 min-h-[405px] flex flex-col justify-between overflow-hidden"
+                  className="wallet-glint wallet-texture-noise wallet-card-bezel rounded-[28px] text-[#1A1612] cursor-pointer select-none shadow-[0_22px_48px_rgba(188,126,52,0.34)] border border-white/45 p-5 min-h-[405px] flex flex-col justify-between overflow-hidden"
                 >
-                  <div className="flex items-center justify-between gap-3">
+                  <div
+                    aria-hidden="true"
+                    className="absolute inset-0 pointer-events-none wallet-texture-lattice opacity-45"
+                  />
+                  <div className="relative z-10 flex items-center justify-between gap-3">
                     <div className="flex items-center gap-3 min-w-0">
                       <div className="w-9 h-9 rounded-full bg-[#1A1612]/12 border border-[#1A1612]/15 flex items-center justify-center shrink-0">
                         <Flame className="w-4.5 h-4.5 text-[#1A1612]" />
@@ -995,13 +1003,25 @@ export const WalletView: React.FC<WalletViewProps> = ({
                   zIndex: isFocused ? 30 : 10 + deckIdx,
                   transformOrigin: '50% 18%',
                   background:
-                    'linear-gradient(140deg, #003F2F 0%, #1C2D24 45%, #4A2D1E 82%, #633D29 100%)',
+                    'linear-gradient(142deg, #003829 0%, #093024 45%, #3C2417 85%, #5C3723 100%)',
                 }}
-                className="wallet-glint rounded-[28px] text-[#FAF8F3] cursor-pointer select-none shadow-[0_24px_50px_rgba(0,40,30,0.34)] border border-white/20 p-5 min-h-[405px] flex flex-col justify-between overflow-hidden"
+                className="wallet-glint wallet-texture-noise wallet-card-bezel rounded-[28px] text-[#FAF8F3] cursor-pointer select-none shadow-[0_24px_50px_rgba(0,40,30,0.38)] border border-[#DFAF71]/35 p-5 min-h-[405px] flex flex-col justify-between overflow-hidden"
               >
-                <div className="flex items-center justify-between gap-3">
+                <div
+                  aria-hidden="true"
+                  className="absolute inset-0 pointer-events-none wallet-texture-lattice opacity-75"
+                />
+                <div
+                  aria-hidden="true"
+                  className="absolute -right-12 -top-12 w-44 h-44 rounded-full border border-[#DFAF71]/18 pointer-events-none"
+                />
+                <div
+                  aria-hidden="true"
+                  className="absolute -right-6 -top-6 w-32 h-32 rounded-full border border-dashed border-[#DFAF71]/15 pointer-events-none"
+                />
+                <div className="relative z-10 flex items-center justify-between gap-3">
                   <div className="flex items-center gap-3 min-w-0">
-                    <div className="w-9 h-9 rounded-full bg-[#DFAF71]/25 border border-[#DFAF71]/40 flex items-center justify-center shrink-0">
+                    <div className="w-9 h-9 rounded-full bg-[#DFAF71]/25 border border-[#DFAF71]/45 flex items-center justify-center shrink-0">
                       <Coffee className="w-4.5 h-4.5 text-[#DFAF71]" />
                     </div>
                     <div className="min-w-0">
@@ -1024,13 +1044,21 @@ export const WalletView: React.FC<WalletViewProps> = ({
                   </div>
                 </div>
 
-                <div className="pt-3 space-y-3.5" onClick={(e) => e.stopPropagation()}>
+                <div className="relative z-10 pt-3 space-y-3.5" onClick={(e) => e.stopPropagation()}>
                   <div className="flex items-center justify-between text-[10px] font-bold uppercase tracking-[0.18em] text-[#DFAF71]/90">
                     <span>{t.walletStampsLabel}</span>
-                    <span dir="ltr" className="font-mono-receipt text-xs text-white/90 inline-flex items-center gap-1">
-                      <RollingNumber value={currentStamps} />
-                      <span>/ {stampsRequired}</span>
-                    </span>
+                    <div className="flex items-center gap-2">
+                      <span
+                        dir="ltr"
+                        className="px-2 py-0.5 rounded-full bg-[#DFAF71]/20 border border-[#DFAF71]/35 text-[10px] font-extrabold text-[#DFAF71]"
+                      >
+                        {Math.min(100, Math.round((currentStamps / Math.max(1, stampsRequired)) * 100))}%
+                      </span>
+                      <span dir="ltr" className="font-mono-receipt text-xs text-white/90 inline-flex items-center gap-1">
+                        <RollingNumber value={currentStamps} />
+                        <span>/ {stampsRequired}</span>
+                      </span>
+                    </div>
                   </div>
 
                   <div className="grid grid-cols-5 gap-2.5">
