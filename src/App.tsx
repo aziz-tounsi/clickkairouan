@@ -39,7 +39,6 @@ const LS_LANG_KEY = 'clickairouan_lang_v1';
 
 const APP_MODE: 'client' | 'admin' =
   import.meta.env.VITE_APP_MODE === 'admin' ? 'admin' : 'client';
-const CLIENT_URL = import.meta.env.VITE_CLIENT_URL || 'https://clickkairouan.vercel.app';
 
 function readInitialView(): AppView {
   if (APP_MODE === 'admin') return 'admin';
@@ -551,7 +550,6 @@ export function App() {
             items={items}
             onRefreshMenu={refreshMenu}
             onUpdateStoreLocal={setStore}
-            onExitAdmin={() => window.open(CLIENT_URL, '_blank', 'noopener,noreferrer')}
             onViewOrderReceipt={(ord) => {
               setLatestOrder(ord);
               navigateTo('receipt');

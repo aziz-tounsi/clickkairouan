@@ -1,6 +1,7 @@
-import React, { useEffect, useMemo, useRef, useState } from 'react';
-import { AnimatePresence, motion } from 'framer-motion';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { AnimatePresence, Reorder, motion, useDragControls } from 'framer-motion';
 import {
+  AlertTriangle,
   ArrowDown,
   ArrowLeft,
   ArrowUp,
@@ -8,15 +9,17 @@ import {
   BellRing,
   Cake,
   Check,
+  ChevronDown,
   ClipboardList,
+  Clock,
   Copy,
   CreditCard,
   Download,
-  ExternalLink,
   Eye,
   EyeOff,
   FolderKanban,
   Gift,
+  GripVertical,
   ImagePlus,
   KeyRound,
   Layers,
@@ -66,11 +69,12 @@ interface AdminDashboardProps {
   items: MenuItem[];
   onRefreshMenu: () => Promise<void>;
   onUpdateStoreLocal: (s: StoreConfig) => void;
-  onExitAdmin: () => void;
   onViewOrderReceipt: (order: OrderRecord) => void;
 }
 
 type AdminTab = 'items' | 'categories' | 'orders' | 'loyalty' | 'settings';
+type ItemSortMode = 'manual' | 'created-desc' | 'edited-desc' | 'name-asc' | 'price-asc';
+type SettingSectionId = 'identity' | 'hours' | 'wifi' | 'receipt' | 'security';
 
 const DEFAULT_WEEKLY_HOURS: WeeklyDayHour[] = [
   { key: 'mon', open: '08h00', close: '23h00', closed: false },
@@ -92,45 +96,267 @@ const DAY_LABELS_FR: Record<WeeklyDayHour['key'], string> = {
   sun: 'Dim',
 };
 
-// Crisp two-tone cafe service bell synthesized with Web Audio API
-function playWaiterBellChime() {
+function getTimestampScore(val?: string, fallbackId?: string): number {
+  if (val) {
+    const ms = new Date(val).getTime();
+    if (Number.isFinite(ms) && ms > 0) return ms;
+  }
+  if (fallbackId) {
+    const m = fallbackId.match(/(\d{10,13})/);
+    if (m) return Number(m[1]);
+  }
+  return 0;
+}
+
+function createSharedAudioCtx(): AudioContext | null {
   try {
-    const AudioCtx = window.AudioContext || (window as unknown as { webkitAudioContext: typeof AudioContext }).webkitAudioContext;
-    if (!AudioCtx) return;
-    const ctx = new AudioCtx();
-    const now = ctx.currentTime;
-
-    const ring = (freq: number, start: number, duration: number, peak = 0.24) => {
-      const osc = ctx.createOscillator();
-      const harm = ctx.createOscillator();
-      const gain = ctx.createGain();
-      osc.type = 'sine';
-      harm.type = 'triangle';
-      osc.frequency.setValueAtTime(freq, start);
-      harm.frequency.setValueAtTime(freq * 2, start);
-
-      gain.gain.setValueAtTime(0.0001, start);
-      gain.gain.exponentialRampToValueAtTime(peak, start + 0.015);
-      gain.gain.exponentialRampToValueAtTime(0.0001, start + duration);
-
-      osc.connect(gain);
-      harm.connect(gain);
-      gain.connect(ctx.destination);
-      osc.start(start);
-      harm.start(start);
-      osc.stop(start + duration);
-      harm.stop(start + duration);
-    };
-
-    ring(880, now, 0.55, 0.26);
-    ring(1174.66, now + 0.14, 0.75, 0.3);
-    setTimeout(() => {
-      ctx.close().catch(() => {});
-    }, 1200);
+    const AudioCtx =
+      window.AudioContext ||
+      (window as unknown as { webkitAudioContext: typeof AudioContext }).webkitAudioContext;
+    return AudioCtx ? new AudioCtx() : null;
   } catch {
-    // Ignore audio context autoplay restrictions until user interacts
+    return null;
   }
 }
+
+function triggerSonarPulse(ctx: AudioContext | null) {
+  if (!ctx) return;
+  try {
+    if (ctx.state === 'suspended') {
+      ctx.resume().catch(() => {});
+    }
+    const now = ctx.currentTime;
+    const tones = [
+      { freq: 987.77, delay: 0, dur: 0.24 }, // B5
+      { freq: 1318.51, delay: 0.14, dur: 0.36 }, // E6
+      { freq: 987.77, delay: 0.42, dur: 0.22 }, // B5 repeat ping
+    ];
+    tones.forEach(({ freq, delay, dur }) => {
+      const osc = ctx.createOscillator();
+      const gain = ctx.createGain();
+      osc.type = 'triangle';
+      osc.frequency.setValueAtTime(freq, now + delay);
+      gain.gain.setValueAtTime(0.0001, now + delay);
+      gain.gain.exponentialRampToValueAtTime(0.24, now + delay + 0.02);
+      gain.gain.exponentialRampToValueAtTime(0.0001, now + delay + dur);
+      osc.connect(gain);
+      gain.connect(ctx.destination);
+      osc.start(now + delay);
+      osc.stop(now + delay + dur + 0.02);
+    });
+  } catch {
+    // Audio playback waits for user gesture if blocked by browser policy
+  }
+}
+
+interface SortableSwipeArticleRowProps {
+  item: MenuItem;
+  catName: string;
+  currency: string;
+  canDragReorder: boolean;
+  sortMode: ItemSortMode;
+  onToggleBestseller: (item: MenuItem) => void;
+  onToggleAvailable: (item: MenuItem) => void;
+  onEdit: (item: MenuItem) => void;
+  onDuplicate: (item: MenuItem) => void;
+  onRequestDelete: (item: MenuItem) => void;
+}
+
+const ArticleSwipeSurface: React.FC<
+  SortableSwipeArticleRowProps & {
+    onStartVerticalDrag?: (e: React.PointerEvent) => void;
+  }
+> = ({
+  item,
+  catName,
+  currency,
+  canDragReorder,
+  sortMode,
+  onToggleBestseller,
+  onToggleAvailable,
+  onEdit,
+  onDuplicate,
+  onRequestDelete,
+  onStartVerticalDrag,
+}) => {
+  const [swiping, setSwiping] = useState(false);
+
+  const dateHint = useMemo(() => {
+    if (sortMode === 'created-desc' && item.createdAt) {
+      return `Créé ${new Date(item.createdAt).toLocaleDateString('fr-FR')}`;
+    }
+    if (sortMode === 'edited-desc' && item.updatedAt) {
+      return `Modifié ${new Date(item.updatedAt).toLocaleDateString('fr-FR')}`;
+    }
+    return null;
+  }, [sortMode, item.createdAt, item.updatedAt]);
+
+  return (
+    <div
+      data-testid="article-swipe-card"
+      className="relative rounded-[22px] overflow-hidden select-none bg-[#6A1413]"
+    >
+      {/* Revealed Delete Layer underneath slide-left gesture */}
+      <div className="absolute inset-0 flex items-center justify-end px-6 text-white pointer-events-none">
+        <div className="flex items-center gap-2 text-xs font-extrabold tracking-wide uppercase">
+          <Trash2 className="w-4 h-4 text-[#DFAF71]" />
+          <span>Supprimer</span>
+        </div>
+      </div>
+
+      {/* Foreground Draggable Card Surface (Slide left to delete) */}
+      <motion.div
+        drag="x"
+        dragDirectionLock
+        dragConstraints={{ left: -140, right: 0 }}
+        dragElastic={{ left: 0.12, right: 0 }}
+        dragSnapToOrigin
+        onDragStart={() => setSwiping(true)}
+        onDragEnd={(_e, info) => {
+          setSwiping(false);
+          if (info.offset.x <= -74 || info.velocity.x <= -340) {
+            onRequestDelete(item);
+          }
+        }}
+        style={{ touchAction: 'pan-y' }}
+        className={`relative z-10 glass-card rounded-[22px] p-3 flex items-center gap-2.5 bg-[#FAF9F5] transition-opacity ${
+          !item.available ? 'opacity-70' : ''
+        } ${swiping ? 'cursor-grabbing shadow-xl' : ''}`}
+      >
+        {/* Hold-and-Move Reorder Handle (shown when Ordre manuel is active) */}
+        {canDragReorder && onStartVerticalDrag && (
+          <button
+            type="button"
+            onPointerDown={(e) => {
+              e.stopPropagation();
+              onStartVerticalDrag(e);
+            }}
+            className="w-7 h-12 rounded-xl bg-[#003F2F]/6 hover:bg-[#003F2F]/12 text-[#003F2F]/70 flex items-center justify-center shrink-0 touch-none cursor-grab active:cursor-grabbing"
+            title="Maintenir et glisser pour réordonner"
+            aria-label={`Déplacer ${item.name}`}
+          >
+            <GripVertical className="w-4 h-4" />
+          </button>
+        )}
+
+        <div className="w-14 h-14 rounded-[15px] overflow-hidden bg-[#EFECE4] shrink-0 relative">
+          {item.image ? (
+            <img
+              src={item.image}
+              alt={item.name}
+              className="w-full h-full object-cover pointer-events-none"
+              loading="lazy"
+            />
+          ) : (
+            <div className="w-full h-full flex items-center justify-center text-[10px] text-[#66706B]">
+              Photo
+            </div>
+          )}
+          {!item.available && (
+            <span className="absolute inset-0 bg-black/55 text-white text-[8px] font-bold flex items-center justify-center uppercase">
+              Épuisé
+            </span>
+          )}
+        </div>
+
+        <div className="flex-1 min-w-0">
+          <div className="flex items-center gap-1.5 flex-wrap">
+            <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-[#003F2F]/8 text-[#003F2F] truncate max-w-[115px]">
+              {catName}
+            </span>
+            <span className="text-xs font-extrabold text-[#BC7E34]">
+              {formatDT(item.price, currency)}
+            </span>
+            {dateHint && (
+              <span className="text-[10px] font-medium text-[#66706B] flex items-center gap-0.5">
+                <Clock className="w-2.5 h-2.5" />
+                {dateHint}
+              </span>
+            )}
+          </div>
+          <h3 className="text-sm font-bold text-[#003F2F] truncate mt-0.5">{item.name}</h3>
+          <p className="text-[11px] text-[#66706B] truncate">
+            {item.ingredient || item.description || 'Glisser à gauche pour supprimer'}
+          </p>
+        </div>
+
+        {/* Instant Action Strip (No Delete Button — slide left to delete!) */}
+        <div className="flex flex-col items-end gap-1.5 shrink-0">
+          <div className="flex items-center gap-1">
+            <BouncyButton
+              onClick={() => onToggleBestseller(item)}
+              className={`w-8 h-8 rounded-full flex items-center justify-center ${
+                item.isBestseller
+                  ? 'bg-[#DFAF71]/40 text-[#003F2F]'
+                  : 'bg-[#003F2F]/6 text-[#66706B]'
+              }`}
+              title="Best-seller"
+              aria-label={`Best-seller ${item.name}`}
+            >
+              <Star
+                className={`w-3.5 h-3.5 ${
+                  item.isBestseller ? 'fill-[#BC7E34] text-[#BC7E34]' : ''
+                }`}
+              />
+            </BouncyButton>
+
+            <BouncyButton
+              onClick={() => onToggleAvailable(item)}
+              className={`w-8 h-8 rounded-full flex items-center justify-center ${
+                item.available
+                  ? 'bg-[#61CE70]/25 text-[#003F2F]'
+                  : 'bg-[#6A1413]/15 text-[#6A1413]'
+              }`}
+              title={item.available ? 'Disponible' : 'Épuisé'}
+              aria-label={`Disponibilité ${item.name}`}
+            >
+              {item.available ? <Eye className="w-3.5 h-3.5" /> : <EyeOff className="w-3.5 h-3.5" />}
+            </BouncyButton>
+          </div>
+
+          <div className="flex items-center gap-1">
+            <BouncyButton
+              onClick={() => onDuplicate(item)}
+              className="w-7.5 h-7.5 rounded-full bg-[#003F2F]/6 text-[#003F2F] flex items-center justify-center"
+              title="Dupliquer"
+              aria-label={`Dupliquer ${item.name}`}
+            >
+              <Copy className="w-3 h-3" />
+            </BouncyButton>
+
+            <BouncyButton
+              onClick={() => onEdit(item)}
+              className="w-7.5 h-7.5 rounded-full bg-[#003F2F] text-[#DFAF71] flex items-center justify-center shadow-sm"
+              title="Modifier"
+              aria-label={`Modifier ${item.name}`}
+            >
+              <Pencil className="w-3 h-3" />
+            </BouncyButton>
+          </div>
+        </div>
+      </motion.div>
+    </div>
+  );
+};
+
+const SortableArticleRow: React.FC<SortableSwipeArticleRowProps> = (props) => {
+  const dragControls = useDragControls();
+  return (
+    <Reorder.Item
+      value={props.item}
+      id={props.item.id}
+      dragListener={false}
+      dragControls={dragControls}
+      whileDrag={{ scale: 1.02, zIndex: 40, boxShadow: '0 18px 36px rgba(0,63,47,0.18)' }}
+      className="list-none"
+    >
+      <ArticleSwipeSurface
+        {...props}
+        onStartVerticalDrag={(e) => dragControls.start(e)}
+      />
+    </Reorder.Item>
+  );
+};
 
 export const AdminDashboard: React.FC<AdminDashboardProps> = ({
   store,
@@ -138,7 +364,6 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
   items,
   onRefreshMenu,
   onUpdateStoreLocal,
-  onExitAdmin,
   onViewOrderReceipt,
 }) => {
   const [unlocked, setUnlocked] = useState<boolean>(() => {
@@ -153,9 +378,29 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
 
   const [tab, setTab] = useState<AdminTab>('items');
   const [toast, setToast] = useState<string | null>(null);
+  const [errorAlert, setErrorAlert] = useState<string | null>(null);
+  const [syncCount, setSyncCount] = useState(0);
   const [bootLoading, setBootLoading] = useState(true);
 
-  // Sound & push alert state for waiter calls and live orders
+  // Local optimistic mirrors so EVERY click responds immediately in 0ms
+  const [optItems, setOptItems] = useState<MenuItem[]>(items);
+  const [optCategories, setOptCategories] = useState<Category[]>(categories);
+  const pendingMutationsRef = useRef(0);
+
+  useEffect(() => {
+    if (pendingMutationsRef.current === 0) {
+      setOptItems(items);
+    }
+  }, [items]);
+
+  useEffect(() => {
+    if (pendingMutationsRef.current === 0) {
+      setOptCategories(categories);
+    }
+  }, [categories]);
+
+  // Web Audio & Push Alerts
+  const audioCtxRef = useRef<AudioContext | null>(null);
   const [soundEnabled, setSoundEnabled] = useState<boolean>(() => {
     try {
       return localStorage.getItem('ck_admin_sound') !== '0';
@@ -164,17 +409,17 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
     }
   });
   const [pushSubscribed, setPushSubscribed] = useState(false);
-  const seenWaiterIdsRef = useRef<Set<string>>(new Set());
-  const seenOrderIdsRef = useRef<Set<string>>(new Set());
-  const initializedAlertsRef = useRef(false);
+  const inFlightWaiterIdsRef = useRef<Set<string>>(new Set());
+  const inFlightOrderIdsRef = useRef<Set<string>>(new Set());
 
-  // Items state
+  // Articles filter & sort & swipe-delete confirmation modal
   const [search, setSearch] = useState('');
   const [filterCat, setFilterCat] = useState('ALL');
   const [stockFilter, setStockFilter] = useState<'all' | 'unavailable' | 'bestsellers'>('all');
+  const [itemSort, setItemSort] = useState<ItemSortMode>('manual');
   const [editingItem, setEditingItem] = useState<Partial<MenuItem> | null>(null);
   const [isNewItem, setIsNewItem] = useState(false);
-  const [savingItem, setSavingItem] = useState(false);
+  const [confirmDeleteItem, setConfirmDeleteItem] = useState<MenuItem | null>(null);
 
   // Categories state
   const [editingCat, setEditingCat] = useState<Partial<Category> | null>(null);
@@ -185,7 +430,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
   const [waiterCalls, setWaiterCalls] = useState<WaiterCall[]>([]);
   const [loadingOrders, setLoadingOrders] = useState(false);
 
-  // Loyalty / Fidelity Card & Email/Push Retention Funnel Admin state
+  // Loyalty / Fidelity Card & Funnel state
   const [loyaltyCfg, setLoyaltyCfg] = useState<LoyaltyConfig>(api.DEFAULT_LOYALTY_CONFIG);
   const [loyaltyMembers, setLoyaltyMembers] = useState<LoyaltyMember[]>([]);
   const [loyaltyNotifications, setLoyaltyNotifications] = useState<LoyaltyNotification[]>([]);
@@ -209,8 +454,14 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
   const [notifMessage, setNotifMessage] = useState('');
   const [sendNotifEmail, setSendNotifEmail] = useState(true);
 
-  // Settings draft
+  // Clean Collapsible Settings Accordion + Password Change State
   const [storeDraft, setStoreDraft] = useState<StoreConfig>(store);
+  const [openSettingSection, setOpenSettingSection] = useState<SettingSectionId>('identity');
+  const [pwdCurrent, setPwdCurrent] = useState('');
+  const [pwdNew, setPwdNew] = useState('');
+  const [pwdConfirm, setPwdConfirm] = useState('');
+  const [pwdError, setPwdError] = useState<string | null>(null);
+  const [pwdSaving, setPwdSaving] = useState(false);
 
   useEffect(() => {
     setStoreDraft({
@@ -222,12 +473,86 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
     });
   }, [store]);
 
-  const showToast = (msg: string) => {
+  const showToast = useCallback((msg: string) => {
     setToast(msg);
-    setTimeout(() => setToast(null), 2600);
-  };
+    setTimeout(() => {
+      setToast((prev) => (prev === msg ? null : prev));
+    }, 2400);
+  }, []);
+
+  const showFailure = useCallback((msg: string) => {
+    setToast(null);
+    setErrorAlert(msg);
+    setTimeout(() => {
+      setErrorAlert((prev) => (prev === msg ? null : prev));
+    }, 6500);
+  }, []);
+
+  // Unlock browser AudioContext cleanly on any user interaction in Admin Studio
+  useEffect(() => {
+    const unlockAudio = () => {
+      if (!audioCtxRef.current) {
+        audioCtxRef.current = createSharedAudioCtx();
+      }
+      if (audioCtxRef.current?.state === 'suspended') {
+        audioCtxRef.current.resume().catch(() => {});
+      }
+    };
+    window.addEventListener('pointerdown', unlockAudio, { passive: true });
+    window.addEventListener('keydown', unlockAudio, { passive: true });
+    return () => {
+      window.removeEventListener('pointerdown', unlockAudio);
+      window.removeEventListener('keydown', unlockAudio);
+    };
+  }, []);
+
+  /**
+   * Optimistic Execution Engine:
+   * - Applies UI updates synchronously at 0ms
+   * - Syncs with backend asynchronously
+   * - Rolls back & notifies clearly if backend fails
+   */
+  const runOptimistic = useCallback(
+    async ({
+      apply,
+      rollback,
+      work,
+      okMsg,
+      errPrefix,
+      refreshAfter = false,
+    }: {
+      apply: () => void;
+      rollback: () => void;
+      work: () => Promise<unknown>;
+      okMsg?: string;
+      errPrefix: string;
+      refreshAfter?: boolean;
+    }) => {
+      apply();
+      if (okMsg) showToast(okMsg);
+      pendingMutationsRef.current += 1;
+      setSyncCount((c) => c + 1);
+      try {
+        await work();
+        if (refreshAfter) {
+          onRefreshMenu().catch(() => {});
+        }
+      } catch (err) {
+        rollback();
+        const reason = err instanceof Error ? err.message : 'Erreur réseau ou serveur';
+        showFailure(`${errPrefix} : ${reason}`);
+      } finally {
+        pendingMutationsRef.current = Math.max(0, pendingMutationsRef.current - 1);
+        setSyncCount((c) => Math.max(0, c - 1));
+      }
+    },
+    [onRefreshMenu, showFailure, showToast]
+  );
 
   const toggleSound = () => {
+    if (!audioCtxRef.current) {
+      audioCtxRef.current = createSharedAudioCtx();
+    }
     setSoundEnabled((prev) => {
       const next = !prev;
       try {
@@ -235,70 +560,51 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
       } catch {
         // ignore
       }
-      if (next) playWaiterBellChime();
+      if (next) triggerSonarPulse(audioCtxRef.current);
       return next;
     });
   };
 
   const enableAdminPush = async () => {
-    const res = await api.subscribeWebPush('admin_staff');
-    if (res.permission === 'granted') {
-      setPushSubscribed(true);
-      playWaiterBellChime();
-      showToast(
-        res.vapidConfigured
-          ? 'Alertes Push & sonnerie activées'
-          : 'Alertes navigateur & sonnerie activées'
-      );
-    } else {
-      playWaiterBellChime();
-      showToast('Alerte sonore active dans Admin Studio');
+    if (!audioCtxRef.current) {
+      audioCtxRef.current = createSharedAudioCtx();
     }
+    triggerSonarPulse(audioCtxRef.current);
+    const res = await api.subscribeWebPush('admin_staff');
+    setPushSubscribed(res.permission === 'granted');
+    showToast(
+      res.permission === 'granted'
+        ? 'Alertes Web Push activées sur cet appareil'
+        : 'Autorisez les notifications dans les réglages navigateur'
+    );
   };
 
-  const loadOrders = async (silent = false) => {
+  const loadOrders = useCallback(async (silent = false) => {
     if (!silent) setLoadingOrders(true);
     try {
       const [list, calls] = await Promise.all([api.fetchOrders(), api.fetchWaiterCalls()]);
-      setOrders(list);
-      setWaiterCalls(calls);
-
-      if (!initializedAlertsRef.current) {
-        calls.forEach((c) => seenWaiterIdsRef.current.add(c.id));
-        list.forEach((o) => seenOrderIdsRef.current.add(o.id));
-        initializedAlertsRef.current = true;
-      } else {
-        const freshCalls = calls.filter(
-          (c) => c.status === 'pending' && !seenWaiterIdsRef.current.has(c.id)
+      setOrders((prev) => {
+        if (inFlightOrderIdsRef.current.size === 0) return list;
+        const prevMap = new Map(prev.map((o) => [o.id, o]));
+        return list.map((o) =>
+          inFlightOrderIdsRef.current.has(o.id) && prevMap.has(o.id) ? prevMap.get(o.id)! : o
         );
-        const freshOrders = list.filter((o) => !seenOrderIdsRef.current.has(o.id));
-
-        freshCalls.forEach((c) => seenWaiterIdsRef.current.add(c.id));
-        freshOrders.forEach((o) => seenOrderIdsRef.current.add(o.id));
-
-        if (freshCalls.length > 0 || freshOrders.length > 0) {
-          if (soundEnabled) playWaiterBellChime();
-          if (freshCalls.length > 0) {
-            const latestCall = freshCalls[0];
-            showToast(`Appel Table ${latestCall.tableNumber} : ${latestCall.reason}`);
-            if (typeof Notification !== 'undefined' && Notification.permission === 'granted') {
-              new Notification(`Table ${latestCall.tableNumber} - Serveur demandé`, {
-                body: latestCall.reason,
-                icon: '/images/brand/clickairouan-icon.png',
-              });
-            }
-          } else if (freshOrders.length > 0) {
-            const latestOrder = freshOrders[0];
-            showToast(`Nouvelle commande #${latestOrder.orderNumber}`);
-          }
-        }
-      }
+      });
+      setWaiterCalls((prev) => {
+        if (inFlightWaiterIdsRef.current.size === 0) return calls;
+        const prevMap = new Map(prev.map((c) => [c.id, c]));
+        return calls.map((c) =>
+          inFlightWaiterIdsRef.current.has(c.id) && prevMap.has(c.id) ? prevMap.get(c.id)! : c
+        );
+      });
+    } catch {
+      // silent poll errors do not overwrite UI
     } finally {
       if (!silent) setLoadingOrders(false);
     }
-  };
+  }, []);
 
-  const loadLoyalty = async () => {
+  const loadLoyalty = useCallback(async () => {
     setLoadingLoyalty(true);
     try {
       const data = await api.fetchLoyaltyAdminData();
@@ -310,10 +616,12 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
       if (typeof data.pushSubscriberCount === 'number') {
         setPushSubscriberCount(data.pushSubscriberCount);
       }
+    } catch (err) {
+      showFailure(err instanceof Error ? err.message : 'Erreur chargement fidélité');
     } finally {
       setLoadingLoyalty(false);
     }
-  };
+  }, [showFailure]);
 
   useEffect(() => {
     if (!unlocked) return;
@@ -327,26 +635,47 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
 
     const iv = setInterval(() => {
       loadOrders(true);
-    }, 5000);
+    }, 4000);
     return () => {
       active = false;
       clearInterval(iv);
     };
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [unlocked, soundEnabled]);
+  }, [unlocked, loadOrders]);
 
   useEffect(() => {
     if (!unlocked) return;
     if (tab === 'loyalty') {
       loadLoyalty();
     }
-  }, [unlocked, tab]);
+  }, [unlocked, tab, loadLoyalty]);
+
+  // Looping Waiter Sonar: rings repeatedly while ANY waiter call has status === 'pending'
+  const pendingWaiterCalls = useMemo(
+    () => waiterCalls.filter((c) => c.status === 'pending'),
+    [waiterCalls]
+  );
+  const hasPendingWaiter = pendingWaiterCalls.length > 0;
+
+  useEffect(() => {
+    if (!unlocked || !hasPendingWaiter || !soundEnabled) return;
+    if (!audioCtxRef.current) {
+      audioCtxRef.current = createSharedAudioCtx();
+    }
+    triggerSonarPulse(audioCtxRef.current);
+    const sonarTimer = setInterval(() => {
+      triggerSonarPulse(audioCtxRef.current);
+    }, 2100);
+    return () => clearInterval(sonarTimer);
+  }, [unlocked, hasPendingWaiter, soundEnabled]);
 
   const tryUnlock = async (code: string) => {
     const ok = await api.verifyAdminPin(code);
     if (ok) {
       setUnlocked(true);
       setPinError(false);
+      if (!audioCtxRef.current) {
+        audioCtxRef.current = createSharedAudioCtx();
+      }
       try {
         sessionStorage.setItem('ck_admin_unlocked', '1');
       } catch {
@@ -359,161 +688,452 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
   };
 
   const sortedCategories = useMemo(
-    () => [...categories].sort((a, b) => a.order - b.order),
-    [categories]
+    () => [...optCategories].sort((a, b) => a.order - b.order),
+    [optCategories]
   );
 
   const catNameMap = useMemo(() => {
     const m = new Map<string, string>();
-    categories.forEach((c) => m.set(c.id, prettifyCategoryName(c.name)));
+    optCategories.forEach((c) => m.set(c.id, prettifyCategoryName(c.name)));
     return m;
-  }, [categories]);
+  }, [optCategories]);
 
   const filteredItems = useMemo(() => {
     const q = search.trim().toLowerCase();
-    return [...items]
-      .sort((a, b) => a.order - b.order)
-      .filter((it) => {
-        if (filterCat !== 'ALL' && it.categoryId !== filterCat) return false;
-        if (stockFilter === 'unavailable' && it.available) return false;
-        if (stockFilter === 'bestsellers' && !it.isBestseller) return false;
-        if (q) {
-          return (
-            it.name.toLowerCase().includes(q) ||
-            it.description.toLowerCase().includes(q) ||
-            it.ingredient.toLowerCase().includes(q)
-          );
-        }
-        return true;
-      });
-  }, [items, filterCat, stockFilter, search]);
-
-  const handleToggleAvailable = async (item: MenuItem) => {
-    await api.updateMenuItem(item.id, { available: !item.available });
-    await onRefreshMenu();
-    showToast(item.available ? `${item.name} marqué épuisé` : `${item.name} remis disponible`);
-  };
-
-  const handleToggleBestseller = async (item: MenuItem) => {
-    await api.updateMenuItem(item.id, { isBestseller: !item.isBestseller });
-    await onRefreshMenu();
-  };
-
-  const handleMoveItem = async (item: MenuItem, dir: -1 | 1) => {
-    const idx = filteredItems.findIndex((i) => i.id === item.id);
-    const targetIdx = idx + dir;
-    if (idx === -1 || targetIdx < 0 || targetIdx >= filteredItems.length) return;
-    const allSorted = [...items].sort((a, b) => a.order - b.order);
-    const aIdx = allSorted.findIndex((i) => i.id === filteredItems[idx].id);
-    const bIdx = allSorted.findIndex((i) => i.id === filteredItems[targetIdx].id);
-    const copy = [...allSorted];
-    const [removed] = copy.splice(aIdx, 1);
-    copy.splice(bIdx, 0, removed);
-    await api.reorderMenuItems(copy.map((i) => i.id));
-    await onRefreshMenu();
-  };
-
-  const handleDuplicateItem = async (item: MenuItem) => {
-    await api.createMenuItem({
-      ...item,
-      id: undefined,
-      name: `${item.name} (copie)`,
-      order: items.length + 1,
-    });
-    await onRefreshMenu();
-    showToast(`Article dupliqué : ${item.name}`);
-  };
-
-  const handleDeleteItem = async (item: MenuItem) => {
-    if (!window.confirm(`Supprimer définitivement « ${item.name} » ?`)) return;
-    await api.deleteMenuItem(item.id);
-    await onRefreshMenu();
-    setEditingItem(null);
-    showToast(`Supprimé : ${item.name}`);
-  };
-
-  const handleSaveItem = async (e: React.FormEvent) => {
-    e.preventDefault();
-    if (!editingItem || !editingItem.name?.trim()) return;
-    setSavingItem(true);
-    try {
-      if (isNewItem) {
-        await api.createMenuItem(editingItem);
-        showToast(`Article créé : ${editingItem.name}`);
-      } else if (editingItem.id) {
-        await api.updateMenuItem(editingItem.id, editingItem);
-        showToast(`Enregistré : ${editingItem.name}`);
+    const filtered = [...optItems].filter((it) => {
+      if (filterCat !== 'ALL' && it.categoryId !== filterCat) return false;
+      if (stockFilter === 'unavailable' && it.available) return false;
+      if (stockFilter === 'bestsellers' && !it.isBestseller) return false;
+      if (q) {
+        return (
+          it.name.toLowerCase().includes(q) ||
+          it.description.toLowerCase().includes(q) ||
+          it.ingredient.toLowerCase().includes(q)
+        );
       }
-      await onRefreshMenu();
-      setEditingItem(null);
-    } finally {
-      setSavingItem(false);
+      return true;
+    });
+
+    if (itemSort === 'created-desc') {
+      return filtered.sort(
+        (a, b) =>
+          getTimestampScore(b.createdAt, b.id) - getTimestampScore(a.createdAt, a.id) ||
+          a.order - b.order
+      );
+    }
+    if (itemSort === 'edited-desc') {
+      return filtered.sort(
+        (a, b) =>
+          getTimestampScore(b.updatedAt || b.createdAt, b.id) -
+            getTimestampScore(a.updatedAt || a.createdAt, a.id) ||
+          a.order - b.order
+      );
+    }
+    if (itemSort === 'name-asc') {
+      return filtered.sort((a, b) => a.name.localeCompare(b.name, 'fr'));
+    }
+    if (itemSort === 'price-asc') {
+      return filtered.sort((a, b) => a.price - b.price);
+    }
+    return filtered.sort((a, b) => a.order - b.order);
+  }, [optItems, filterCat, stockFilter, search, itemSort]);
+
+  const canDragReorder =
+    itemSort === 'manual' && !search.trim() && stockFilter === 'all';
+
+  // ==================== OPTIMISTIC HANDLERS ====================
+
+  const handleToggleAvailable = (item: MenuItem) => {
+    const prevSnapshot = optItems;
+    const nextAvail = !item.available;
+    runOptimistic({
+      apply: () =>
+        setOptItems((cur) =>
+          cur.map((it) =>
+            it.id === item.id
+              ? { ...it, available: nextAvail, updatedAt: new Date().toISOString() }
+              : it
+          )
+        ),
+      rollback: () => setOptItems(prevSnapshot),
+      work: () => api.updateMenuItem(item.id, { available: nextAvail }),
+      okMsg: nextAvail ? `${item.name} remis disponible` : `${item.name} marqué épuisé`,
+      errPrefix: `Disponibilité « ${item.name} »`,
+    });
+  };
+
+  const handleToggleBestseller = (item: MenuItem) => {
+    const prevSnapshot = optItems;
+    const nextBest = !item.isBestseller;
+    runOptimistic({
+      apply: () =>
+        setOptItems((cur) =>
+          cur.map((it) =>
+            it.id === item.id
+              ? { ...it, isBestseller: nextBest, updatedAt: new Date().toISOString() }
+              : it
+          )
+        ),
+      rollback: () => setOptItems(prevSnapshot),
+      work: () => api.updateMenuItem(item.id, { isBestseller: nextBest }),
+      okMsg: nextBest ? `${item.name} en Best-seller` : `${item.name} retiré des Best-sellers`,
+      errPrefix: `Statut Best-seller « ${item.name} »`,
+    });
+  };
+
+  const reorderTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const handleDragReorder = (reorderedVisible: MenuItem[]) => {
+    const prevSnapshot = optItems;
+    // Rebuild complete list keeping non-filtered items in their relative spots if a category filter is active
+    const visibleIds = new Set(reorderedVisible.map((i) => i.id));
+    let vi = 0;
+    const rebuilt = [...optItems]
+      .sort((a, b) => a.order - b.order)
+      .map((it) => {
+        if (visibleIds.has(it.id)) {
+          return reorderedVisible[vi++];
+        }
+        return it;
+      })
+      .map((it, idx) => ({ ...it, order: idx + 1 }));
+
+    setOptItems(rebuilt);
+
+    if (reorderTimerRef.current) clearTimeout(reorderTimerRef.current);
+    reorderTimerRef.current = setTimeout(() => {
+      runOptimistic({
+        apply: () => {},
+        rollback: () => setOptItems(prevSnapshot),
+        work: () => api.reorderMenuItems(rebuilt.map((i) => i.id)),
+        okMsg: 'Ordre enregistré',
+        errPrefix: 'Réorganisation des articles',
+      });
+    }, 320);
+  };
+
+  const handleDuplicateItem = (item: MenuItem) => {
+    const prevSnapshot = optItems;
+    const tempId = `item_dup_${Date.now()}`;
+    const nowIso = new Date().toISOString();
+    const optimisticCopy: MenuItem = {
+      ...item,
+      id: tempId,
+      name: `${item.name} (copie)`,
+      order: optItems.length + 1,
+      createdAt: nowIso,
+      updatedAt: nowIso,
+    };
+
+    runOptimistic({
+      apply: () => setOptItems((cur) => [...cur, optimisticCopy]),
+      rollback: () => setOptItems(prevSnapshot),
+      work: async () => {
+        const created = await api.createMenuItem({
+          ...item,
+          id: undefined,
+          name: `${item.name} (copie)`,
+          order: prevSnapshot.length + 1,
+        });
+        setOptItems((cur) => cur.map((x) => (x.id === tempId ? created : x)));
+      },
+      okMsg: `Article dupliqué : ${item.name}`,
+      errPrefix: `Duplication « ${item.name} »`,
+    });
+  };
+
+  const handleConfirmDeleteReal = (item: MenuItem) => {
+    const prevSnapshot = optItems;
+    setConfirmDeleteItem(null);
+    if (editingItem?.id === item.id) setEditingItem(null);
+    runOptimistic({
+      apply: () => setOptItems((cur) => cur.filter((it) => it.id !== item.id)),
+      rollback: () => setOptItems(prevSnapshot),
+      work: () => api.deleteMenuItem(item.id),
+      okMsg: `Supprimé : ${item.name}`,
+      errPrefix: `Suppression « ${item.name} »`,
+    });
+  };
+
+  const handleSaveItem = (e: React.FormEvent) => {
+    e.preventDefault();
+    const cleanName = editingItem?.name?.trim();
+    if (!editingItem || !cleanName) return;
+    const draft = { ...editingItem, name: cleanName };
+    const prevSnapshot = optItems;
+    const nowIso = new Date().toISOString();
+    setEditingItem(null);
+
+    if (isNewItem) {
+      const tempId = `item_tmp_${Date.now()}`;
+      const newOpt: MenuItem = {
+        id: tempId,
+        categoryId: String(draft.categoryId || sortedCategories[0]?.id || ''),
+        name: cleanName,
+        description: String(draft.description || '').trim(),
+        ingredient: String(draft.ingredient || '').trim(),
+        price: Number(draft.price) || 0,
+        image: draft.image || '',
+        order: optItems.length + 1,
+        available: draft.available !== false,
+        isBestseller: Boolean(draft.isBestseller),
+        isNew: Boolean(draft.isNew),
+        rating: Number(draft.rating) || 4.8,
+        variants: Array.isArray(draft.variants) ? draft.variants : [],
+        createdAt: nowIso,
+        updatedAt: nowIso,
+      };
+      runOptimistic({
+        apply: () => setOptItems((cur) => [...cur, newOpt]),
+        rollback: () => setOptItems(prevSnapshot),
+        work: async () => {
+          const saved = await api.createMenuItem(draft);
+          setOptItems((cur) => cur.map((x) => (x.id === tempId ? saved : x)));
+        },
+        okMsg: `Article créé : ${draft.name}`,
+        errPrefix: `Création « ${draft.name} »`,
+      });
+    } else if (draft.id) {
+      const targetId = draft.id;
+      runOptimistic({
+        apply: () =>
+          setOptItems((cur) =>
+            cur.map((it) => (it.id === targetId ? ({ ...it, ...draft, updatedAt: nowIso } as MenuItem) : it))
+          ),
+        rollback: () => setOptItems(prevSnapshot),
+        work: () => api.updateMenuItem(targetId, draft),
+        okMsg: `Enregistré : ${draft.name}`,
+        errPrefix: `Sauvegarde « ${draft.name} »`,
+      });
     }
   };
 
-  const handleImageUpload = async (
-    file: File,
-    onDone: (uploadedUrl: string) => void
-  ) => {
+  const handleImageUpload = (file: File, onDone: (uploadedUrl: string) => void) => {
     const reader = new FileReader();
     reader.onload = async () => {
       const dataUrl = String(reader.result || '');
       if (!dataUrl) return;
-      const uploadedUrl = await api.uploadImageDataUrl(dataUrl, file.name);
-      onDone(uploadedUrl);
-      showToast('Photo téléversée avec succès');
+      setSyncCount((c) => c + 1);
+      try {
+        const uploadedUrl = await api.uploadImageDataUrl(dataUrl, file.name);
+        onDone(uploadedUrl);
+        showToast('Photo téléversée avec succès');
+      } catch (err) {
+        showFailure(
+          `Échec upload photo : ${err instanceof Error ? err.message : 'erreur serveur'}`
+        );
+      } finally {
+        setSyncCount((c) => Math.max(0, c - 1));
+      }
     };
     reader.readAsDataURL(file);
   };
 
-  const handleSaveCategory = async (e: React.FormEvent) => {
+  const handleSaveCategory = (e: React.FormEvent) => {
     e.preventDefault();
-    if (!editingCat || !editingCat.name?.trim()) return;
-    if (isNewCat) {
-      await api.createCategory(editingCat);
-      showToast(`Catégorie créée : ${editingCat.name}`);
-    } else if (editingCat.id) {
-      await api.updateCategory(editingCat.id, editingCat);
-      showToast(`Catégorie mise à jour`);
-    }
-    await onRefreshMenu();
+    const cleanName = editingCat?.name?.trim();
+    if (!editingCat || !cleanName) return;
+    const draft = { ...editingCat, name: cleanName };
+    const prevSnapshot = optCategories;
     setEditingCat(null);
+
+    if (isNewCat) {
+      const tempId = `cat_tmp_${Date.now()}`;
+      const optCat: Category = {
+        id: tempId,
+        name: cleanName,
+        order: optCategories.length + 1,
+        image: draft.image || '',
+        visible: draft.visible !== false,
+      };
+      runOptimistic({
+        apply: () => setOptCategories((cur) => [...cur, optCat]),
+        rollback: () => setOptCategories(prevSnapshot),
+        work: async () => {
+          const saved = await api.createCategory(draft);
+          setOptCategories((cur) => cur.map((c) => (c.id === tempId ? saved : c)));
+        },
+        okMsg: `Catégorie créée : ${draft.name}`,
+        errPrefix: `Création catégorie « ${draft.name} »`,
+      });
+    } else if (draft.id) {
+      const id = draft.id;
+      runOptimistic({
+        apply: () =>
+          setOptCategories((cur) =>
+            cur.map((c) => (c.id === id ? ({ ...c, ...draft } as Category) : c))
+          ),
+        rollback: () => setOptCategories(prevSnapshot),
+        work: () => api.updateCategory(id, draft),
+        okMsg: 'Catégorie mise à jour',
+        errPrefix: 'Mise à jour catégorie',
+      });
+    }
   };
 
-  const handleMoveCategory = async (cat: Category, dir: -1 | 1) => {
+  const handleMoveCategory = (cat: Category, dir: -1 | 1) => {
     const idx = sortedCategories.findIndex((c) => c.id === cat.id);
     const target = idx + dir;
     if (idx === -1 || target < 0 || target >= sortedCategories.length) return;
+    const prevSnapshot = optCategories;
     const copy = [...sortedCategories];
     const [removed] = copy.splice(idx, 1);
     copy.splice(target, 0, removed);
-    await api.reorderCategories(copy.map((c) => c.id));
-    await onRefreshMenu();
+    const withOrders = copy.map((c, i) => ({ ...c, order: i + 1 }));
+
+    runOptimistic({
+      apply: () => setOptCategories(withOrders),
+      rollback: () => setOptCategories(prevSnapshot),
+      work: () => api.reorderCategories(withOrders.map((c) => c.id)),
+      errPrefix: 'Réorganisation catégories',
+    });
   };
 
-  const handleDeleteCategory = async (cat: Category) => {
-    const count = items.filter((i) => i.categoryId === cat.id).length;
+  const handleToggleCatVisible = (cat: Category) => {
+    const prevSnapshot = optCategories;
+    const nextVis = !cat.visible;
+    runOptimistic({
+      apply: () =>
+        setOptCategories((cur) =>
+          cur.map((c) => (c.id === cat.id ? { ...c, visible: nextVis } : c))
+        ),
+      rollback: () => setOptCategories(prevSnapshot),
+      work: () => api.updateCategory(cat.id, { visible: nextVis }),
+      okMsg: nextVis ? `${cat.name} visible` : `${cat.name} masquée`,
+      errPrefix: `Visibilité « ${cat.name} »`,
+    });
+  };
+
+  const handleDeleteCategory = (cat: Category) => {
+    const count = optItems.filter((i) => i.categoryId === cat.id).length;
     const msg =
       count > 0
         ? `La catégorie « ${cat.name} » contient ${count} article(s). Voulez-vous la supprimer ?`
         : `Supprimer la catégorie « ${cat.name} » ?`;
     if (!window.confirm(msg)) return;
-    await api.deleteCategory(cat.id);
-    await onRefreshMenu();
-    showToast(`Catégorie supprimée`);
+    const prevSnapshot = optCategories;
+    runOptimistic({
+      apply: () => setOptCategories((cur) => cur.filter((c) => c.id !== cat.id)),
+      rollback: () => setOptCategories(prevSnapshot),
+      work: () => api.deleteCategory(cat.id),
+      okMsg: 'Catégorie supprimée',
+      errPrefix: `Suppression « ${cat.name} »`,
+    });
   };
 
-  const handleSaveSettings = async (e: React.FormEvent) => {
+  const handleOrderStatus = (ord: OrderRecord, status: OrderRecord['status']) => {
+    if (ord.status === status) return;
+    const prevSnapshot = orders;
+    inFlightOrderIdsRef.current.add(ord.id);
+    runOptimistic({
+      apply: () =>
+        setOrders((cur) => cur.map((o) => (o.id === ord.id ? { ...o, status } : o))),
+      rollback: () => setOrders(prevSnapshot),
+      work: async () => {
+        try {
+          await api.updateOrderStatus(ord.id, status);
+        } finally {
+          inFlightOrderIdsRef.current.delete(ord.id);
+        }
+      },
+      okMsg: `Commande #${ord.orderNumber} : ${
+        status === 'served' ? 'Servie' : status === 'preparing' ? 'En préparation' : 'Reçue'
+      }`,
+      errPrefix: `Statut commande #${ord.orderNumber}`,
+    });
+  };
+
+  const handleWaiterStatus = (call: WaiterCall, nextStatus: WaiterCall['status']) => {
+    const prevSnapshot = waiterCalls;
+    inFlightWaiterIdsRef.current.add(call.id);
+    runOptimistic({
+      apply: () =>
+        setWaiterCalls((cur) =>
+          cur.map((c) => (c.id === call.id ? { ...c, status: nextStatus } : c))
+        ),
+      rollback: () => setWaiterCalls(prevSnapshot),
+      work: async () => {
+        try {
+          await api.updateWaiterCallStatus(call.id, nextStatus);
+        } finally {
+          inFlightWaiterIdsRef.current.delete(call.id);
+        }
+      },
+      okMsg:
+        nextStatus === 'acknowledged'
+          ? `Table ${call.tableNumber} prise en charge`
+          : `Appel Table ${call.tableNumber} résolu`,
+      errPrefix: `Appel Table ${call.tableNumber}`,
+    });
+  };
+
+  const handleDeleteWaiterCall = (call: WaiterCall) => {
+    const prevSnapshot = waiterCalls;
+    inFlightWaiterIdsRef.current.add(call.id);
+    runOptimistic({
+      apply: () => setWaiterCalls((cur) => cur.filter((c) => c.id !== call.id)),
+      rollback: () => setWaiterCalls(prevSnapshot),
+      work: async () => {
+        try {
+          await api.deleteWaiterCall(call.id);
+        } finally {
+          inFlightWaiterIdsRef.current.delete(call.id);
+        }
+      },
+      errPrefix: `Suppression appel Table ${call.tableNumber}`,
+    });
+  };
+
+  const handleSaveSettings = (e: React.FormEvent) => {
     e.preventDefault();
-    const saved = await api.updateStoreConfig(storeDraft);
-    onUpdateStoreLocal(saved);
-    await onRefreshMenu();
-    showToast('Paramètres enregistrés');
+    const prevStore = store;
+    const nextDraft = { ...storeDraft };
+    runOptimistic({
+      apply: () => onUpdateStoreLocal(nextDraft),
+      rollback: () => {
+        onUpdateStoreLocal(prevStore);
+        setStoreDraft(prevStore);
+      },
+      work: async () => {
+        const saved = await api.updateStoreConfig(nextDraft);
+        onUpdateStoreLocal(saved);
+      },
+      okMsg: 'Paramètres enregistrés',
+      errPrefix: 'Sauvegarde des paramètres',
+    });
+  };
+
+  const handleChangePasswordSubmit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setPwdError(null);
+    if (!pwdCurrent.trim()) {
+      setPwdError('Saisissez votre mot de passe actuel.');
+      return;
+    }
+    if (pwdNew.trim().length < 4) {
+      setPwdError('Le nouveau mot de passe doit faire au moins 4 caractères.');
+      return;
+    }
+    if (pwdNew.trim() !== pwdConfirm.trim()) {
+      setPwdError('Les deux nouveaux mots de passe ne correspondent pas.');
+      return;
+    }
+    setPwdSaving(true);
+    try {
+      await api.changeAdminPassword(pwdCurrent.trim(), pwdNew.trim());
+      setPwdCurrent('');
+      setPwdNew('');
+      setPwdConfirm('');
+      showToast('Mot de passe Admin modifié avec succès');
+    } catch (err) {
+      setPwdError(err instanceof Error ? err.message : 'Échec du changement de mot de passe.');
+    } finally {
+      setPwdSaving(false);
+    }
   };
 
   const handleExportJson = () => {
     const blob = new Blob(
-      [JSON.stringify({ store, categories, items }, null, 2)],
+      [JSON.stringify({ store, categories: optCategories, items: optItems }, null, 2)],
       { type: 'application/json' }
     );
     const url = URL.createObjectURL(blob);
@@ -531,12 +1151,19 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
       )
     )
       return;
-    await api.resetMenuToDefault();
-    await onRefreshMenu();
-    showToast('Menu réinitialisé avec succès');
+    setSyncCount((c) => c + 1);
+    try {
+      await api.resetMenuToDefault();
+      await onRefreshMenu();
+      showToast('Menu réinitialisé avec succès');
+    } catch (err) {
+      showFailure(err instanceof Error ? err.message : 'Échec réinitialisation');
+    } finally {
+      setSyncCount((c) => Math.max(0, c - 1));
+    }
   };
 
-  // PIN Lock Gate
+  // ==================== PIN / PASSWORD LOCK GATE ====================
   if (!unlocked) {
     return (
       <motion.div
@@ -546,23 +1173,21 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
         className="min-h-[100dvh] flex items-center justify-center p-4"
       >
         <div className="w-full max-w-sm glass-card rounded-[32px] p-6 sm:p-7 space-y-5 text-center shadow-2xl">
-          <div className="flex items-center justify-between">
-            <div className="w-9 h-9" />
+          <div className="flex items-center justify-center">
             <img
               src={store.iconUrl || '/images/brand/clickairouan-icon.png'}
               alt={store.name}
-              className="w-10 h-10 object-contain"
+              className="w-11 h-11 object-contain"
             />
-            <div className="w-9" />
           </div>
 
           <div className="space-y-1">
             <div className="w-14 h-14 mx-auto rounded-full bg-[#003F2F] text-[#DFAF71] flex items-center justify-center shadow-lg">
               <Lock className="w-6 h-6" />
             </div>
-            <h1 className="text-2xl font-bold text-[#003F2F] pt-2">Espace Admin Mobile</h1>
+            <h1 className="text-2xl font-bold text-[#003F2F] pt-2">Admin Studio</h1>
             <p className="text-xs text-[#66706B]">
-              Contrôle complet du menu, des prix, photos et commandes de {store.name}
+              Gestion du menu, des appels serveur et fidélité de {store.name}
             </p>
           </div>
 
@@ -575,12 +1200,11 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
           >
             <input
               type="password"
-              inputMode="numeric"
               value={pinInput}
               onChange={(e) => setPinInput(e.target.value)}
-              placeholder="Code PIN"
+              placeholder="Code PIN / Mot de passe"
               autoFocus
-              className={`w-full text-center tracking-[0.4em] text-lg font-bold py-3.5 px-4 rounded-2xl glass-panel border focus:outline-none focus:ring-2 ${
+              className={`w-full text-center tracking-[0.28em] text-lg font-bold py-3.5 px-4 rounded-2xl glass-panel border focus:outline-none focus:ring-2 ${
                 pinError
                   ? 'border-[#6A1413] ring-[#6A1413]/30'
                   : 'border-[#003F2F]/15 focus:ring-[#003F2F]/25'
@@ -588,7 +1212,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
             />
             {pinError && (
               <p className="text-xs font-semibold text-[#6A1413]">
-                Code PIN incorrect. Veuillez réessayer.
+                Identifiant incorrect. Veuillez réessayer.
               </p>
             )}
 
@@ -611,53 +1235,84 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
       initial={{ opacity: 0, y: 10 }}
       animate={{ opacity: 1, y: 0 }}
       exit={{ opacity: 0, y: -10 }}
-      className="min-h-[100dvh] pb-24"
+      className="min-h-[100dvh] pb-24 overflow-x-hidden"
     >
-      {/* Floating Toast */}
+      {/* Floating Success Toast */}
       <AnimatePresence>
         {toast && (
           <motion.div
             initial={{ opacity: 0, y: -20, scale: 0.92 }}
             animate={{ opacity: 1, y: 0, scale: 1 }}
             exit={{ opacity: 0, y: -20, scale: 0.92 }}
-            className="fixed top-4 left-1/2 -translate-x-1/2 z-[70] px-4 py-2.5 rounded-full bg-[#003F2F] text-[#DFAF71] text-xs font-bold shadow-2xl flex items-center gap-2"
+            className="fixed top-4 left-1/2 -translate-x-1/2 z-[90] px-4 py-2.5 rounded-full bg-[#003F2F] text-[#DFAF71] text-xs font-bold shadow-2xl flex items-center gap-2 max-w-[92vw]"
           >
-            <Check className="w-4 h-4 text-[#61CE70]" />
-            {toast}
+            <Check className="w-4 h-4 text-[#61CE70] shrink-0" />
+            <span className="truncate">{toast}</span>
           </motion.div>
         )}
       </AnimatePresence>
 
-      {/* Sticky Top Admin Header */}
+      {/* Loud Background-Failure Error Banner (Guarantees visibility if a save fails) */}
+      <AnimatePresence>
+        {errorAlert && (
+          <motion.div
+            initial={{ opacity: 0, y: -18, scale: 0.95 }}
+            animate={{ opacity: 1, y: 0, scale: 1 }}
+            exit={{ opacity: 0, y: -18 }}
+            className="fixed top-16 left-1/2 -translate-x-1/2 z-[95] px-4 py-3 rounded-2xl bg-[#6A1413] text-white text-xs font-bold shadow-2xl border border-white/25 flex items-center gap-2.5 max-w-[92vw]"
+          >
+            <AlertTriangle className="w-4 h-4 text-[#DFAF71] shrink-0" />
+            <span className="flex-1">{errorAlert}</span>
+            <button
+              type="button"
+              onClick={() => setErrorAlert(null)}
+              className="w-6 h-6 rounded-full bg-white/15 flex items-center justify-center shrink-0"
+              aria-label="Fermer erreur"
+            >
+              <X className="w-3.5 h-3.5" />
+            </button>
+          </motion.div>
+        )}
+      </AnimatePresence>
+
+      {/* Sticky Top Admin Header (No Admin-to-Client Link!) */}
       <header className="sticky top-0 z-30 glass-panel border-b border-[#003F2F]/8 px-4 sm:px-6 lg:px-10 py-3">
-        <div className="max-w-6xl mx-auto space-y-3">
+        <div className="max-w-5xl mx-auto space-y-3">
           <div className="flex items-center justify-between gap-2">
-            <div className="flex items-center gap-2.5">
+            <div className="flex items-center gap-2.5 min-w-0">
               {tab !== 'items' ? (
                 <BouncyButton
                   onClick={() => setTab('items')}
-                  className="px-3.5 py-2 rounded-full glass-card border border-[#003F2F]/20 text-xs font-bold text-[#003F2F] flex items-center gap-1.5"
+                  className="px-3 py-1.5 rounded-full glass-card border border-[#003F2F]/20 text-xs font-bold text-[#003F2F] flex items-center gap-1 shrink-0"
                 >
                   <ArrowLeft className="w-3.5 h-3.5" />
-                  Retour
+                  Articles
                 </BouncyButton>
               ) : (
-                <div className="px-3 py-1.5 rounded-full bg-[#003F2F] text-[#DFAF71] text-xs font-bold flex items-center gap-1.5">
+                <div className="px-3 py-1.5 rounded-full bg-[#003F2F] text-[#DFAF71] text-xs font-bold flex items-center gap-1.5 shrink-0">
                   <Sparkles className="w-3.5 h-3.5" />
                   Admin Studio
                 </div>
               )}
-              <div>
-                <h1 className="text-base sm:text-lg font-bold text-[#003F2F] leading-tight">
-                  Admin Studio
-                </h1>
-                <p className="text-[11px] text-[#66706B]">
-                  {items.length} articles · {categories.length} catégories
+              <div className="min-w-0">
+                <div className="flex items-center gap-2">
+                  <h1 className="text-sm sm:text-base font-bold text-[#003F2F] truncate">
+                    {store.name}
+                  </h1>
+                  {syncCount > 0 && (
+                    <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-[#DFAF71]/30 text-[#003F2F] text-[10px] font-bold shrink-0">
+                      <RefreshCw className="w-2.5 h-2.5 animate-spin" />
+                      Sync
+                    </span>
+                  )}
+                </div>
+                <p className="text-[11px] text-[#66706B] truncate">
+                  {optItems.length} articles · {optCategories.length} catégories
                 </p>
               </div>
             </div>
 
-            <div className="flex items-center gap-1.5">
+            <div className="flex items-center gap-1.5 shrink-0">
               <BouncyButton
                 onClick={toggleSound}
                 className={`w-9 h-9 rounded-full flex items-center justify-center transition-colors ${
@@ -665,7 +1320,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                     ? 'bg-[#003F2F]/10 text-[#003F2F]'
                     : 'bg-[#6A1413]/12 text-[#6A1413]'
                 }`}
-                title={soundEnabled ? 'Son alerte activé (cliquer pour couper)' : 'Son coupé'}
+                title={soundEnabled ? 'Son sonar activé' : 'Son coupé'}
                 aria-label="Son alerte"
               >
                 {soundEnabled ? <Volume2 className="w-4 h-4" /> : <VolumeX className="w-4 h-4" />}
@@ -674,23 +1329,12 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
               <BouncyButton
                 onClick={enableAdminPush}
                 className={`w-9 h-9 rounded-full flex items-center justify-center transition-colors ${
-                  pushSubscribed
-                    ? 'bg-[#61CE70]/25 text-[#003F2F]'
-                    : 'glass-card text-[#003F2F]'
+                  pushSubscribed ? 'bg-[#61CE70]/25 text-[#003F2F]' : 'glass-card text-[#003F2F]'
                 }`}
                 title="Activer alertes navigateur & tester sonnerie"
                 aria-label="Notifications serveur"
               >
                 <Bell className="w-4 h-4" />
-              </BouncyButton>
-
-              <BouncyButton
-                onClick={onExitAdmin}
-                className="w-9 h-9 rounded-full glass-card flex items-center justify-center text-[#003F2F]"
-                title="Ouvrir le menu client (nouvel onglet)"
-                aria-label="Ouvrir le menu client"
-              >
-                <ExternalLink className="w-4 h-4" />
               </BouncyButton>
 
               <BouncyButton
@@ -719,10 +1363,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
               ] as const
             ).map(([key, label, Icon]) => {
               const active = tab === key;
-              const pendingWaiters =
-                key === 'orders'
-                  ? waiterCalls.filter((c) => c.status === 'pending').length
-                  : 0;
+              const pendingWaiters = key === 'orders' ? pendingWaiterCalls.length : 0;
               return (
                 <BouncyButton
                   key={key}
@@ -745,1206 +1386,1504 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
         </div>
       </header>
 
-      {/* Persistent Live Waiter Alert Banner across all Admin tabs */}
-      <AnimatePresence>
-        {waiterCalls.some((c) => c.status === 'pending') && (
-          <div className="max-w-6xl mx-auto px-4 sm:px-6 lg:px-10 pt-3">
-            <motion.div
-              initial={{ opacity: 0, y: -8 }}
-              animate={{ opacity: 1, y: 0 }}
-              exit={{ opacity: 0, y: -8 }}
-              className="rounded-[22px] bg-[#6A1413] text-white px-4 py-3 flex items-center justify-between gap-3 shadow-lg shadow-[#6A1413]/25"
-            >
-              <div className="flex items-center gap-2.5 min-w-0">
-                <BellRing className="w-5 h-5 text-[#DFAF71] animate-bounce shrink-0" />
-                <div className="min-w-0">
-                  <div className="text-xs font-extrabold truncate">
-                    Appel Serveur en attente (
-                    {waiterCalls.filter((c) => c.status === 'pending').length})
-                  </div>
-                  <div className="text-[11px] text-white/85 truncate">
-                    Table {waiterCalls.find((c) => c.status === 'pending')?.tableNumber} ·{' '}
-                    {waiterCalls.find((c) => c.status === 'pending')?.reason}
-                  </div>
-                </div>
-              </div>
-              <div className="flex items-center gap-1.5 shrink-0">
-                <BouncyButton
-                  onClick={() => setTab('orders')}
-                  className="px-3 py-1.5 rounded-full bg-[#DFAF71] text-[#003F2F] text-[11px] font-extrabold"
-                >
-                  Ouvrir
-                </BouncyButton>
-              </div>
-            </motion.div>
-          </div>
-        )}
-      </AnimatePresence>
-
       {bootLoading ? (
         <AdminSkeleton />
       ) : (
-      <main className="max-w-6xl mx-auto px-4 sm:px-6 lg:px-10 pt-4">
-        {/* TAB 1: ARTICLES (FULL LIST & EDIT) */}
-        {tab === 'items' && (
-          <div className="space-y-4">
-            {/* Search + Add New Button */}
-            <div className="flex flex-col sm:flex-row gap-2.5">
-              <div className="flex-1 relative flex items-center">
-                <Search className="w-4 h-4 text-[#66706B] absolute left-4 pointer-events-none" />
-                <input
-                  type="text"
-                  value={search}
-                  onChange={(e) => setSearch(e.target.value)}
-                  placeholder="Rechercher un article, prix, ingrédient..."
-                  className="w-full h-11 pl-10 pr-9 rounded-full glass-card border border-[#003F2F]/22 text-sm text-[#003F2F] focus:outline-none focus:border-[#003F2F]/60"
-                />
-                {search && (
-                  <button
-                    type="button"
-                    onClick={() => setSearch('')}
-                    className="absolute right-3 text-[#66706B]"
-                  >
-                    <X className="w-4 h-4" />
-                  </button>
-                )}
+        <main className="max-w-5xl mx-auto px-4 sm:px-6 lg:px-10 pt-4">
+          {/* TAB 1: ARTICLES (SORTING + HOLD & MOVE DRAG + SLIDE TO DELETE) */}
+          {tab === 'items' && (
+            <div className="space-y-3.5 max-w-3xl mx-auto">
+              {/* Search + Add New Button */}
+              <div className="flex flex-col sm:flex-row gap-2.5">
+                <div className="flex-1 relative flex items-center">
+                  <Search className="w-4 h-4 text-[#66706B] absolute left-4 pointer-events-none" />
+                  <input
+                    type="text"
+                    value={search}
+                    onChange={(e) => setSearch(e.target.value)}
+                    placeholder="Rechercher article, prix, ingrédient..."
+                    className="w-full h-11 pl-10 pr-9 rounded-full glass-card border border-[#003F2F]/22 text-sm text-[#003F2F] focus:outline-none focus:border-[#003F2F]/60"
+                  />
+                  {search && (
+                    <button
+                      type="button"
+                      onClick={() => setSearch('')}
+                      className="absolute right-3 text-[#66706B]"
+                    >
+                      <X className="w-4 h-4" />
+                    </button>
+                  )}
+                </div>
+
+                <BouncyButton
+                  onClick={() => {
+                    setIsNewItem(true);
+                    setEditingItem({
+                      categoryId: filterCat !== 'ALL' ? filterCat : sortedCategories[0]?.id || '',
+                      name: '',
+                      description: '',
+                      ingredient: '',
+                      price: 5.0,
+                      image: '',
+                      available: true,
+                      isBestseller: false,
+                      isNew: true,
+                      rating: 4.8,
+                      variants: [],
+                    });
+                  }}
+                  className="h-11 px-5 rounded-full bg-[#003F2F] text-[#DFAF71] text-xs sm:text-sm font-bold flex items-center justify-center gap-2 shadow-lg shadow-[#003F2F]/20 shrink-0"
+                >
+                  <Plus className="w-4 h-4 stroke-[2.5]" />
+                  Ajouter un article
+                </BouncyButton>
               </div>
 
-              <BouncyButton
-                onClick={() => {
-                  setIsNewItem(true);
-                  setEditingItem({
-                    categoryId: filterCat !== 'ALL' ? filterCat : sortedCategories[0]?.id || '',
-                    name: '',
-                    description: '',
-                    ingredient: '',
-                    price: 5.0,
-                    image: '',
-                    available: true,
-                    isBestseller: false,
-                    isNew: true,
-                    rating: 4.8,
-                    variants: [],
-                  });
-                }}
-                className="h-11 px-5 rounded-full bg-[#003F2F] text-[#DFAF71] text-xs sm:text-sm font-bold flex items-center justify-center gap-2 shadow-lg shadow-[#003F2F]/20 shrink-0"
-              >
-                <Plus className="w-4 h-4 stroke-[2.5]" />
-                Ajouter un article
-              </BouncyButton>
-            </div>
-
-            {/* Category + Stock Filter Strip */}
-            <div className="flex flex-wrap items-center gap-2">
-              <div className="flex gap-1.5 overflow-x-auto no-scrollbar max-w-full pb-1">
-                <BouncyButton
-                  onClick={() => setFilterCat('ALL')}
-                  className={`shrink-0 px-3 py-1.5 rounded-full text-xs font-bold ${
-                    filterCat === 'ALL'
-                      ? 'bg-[#003F2F] text-[#DFAF71]'
-                      : 'glass-card text-[#003F2F]'
-                  }`}
-                >
-                  Toutes ({items.length})
-                </BouncyButton>
-                {sortedCategories.map((c) => (
+              {/* Minimal Clear Sort Pills */}
+              <div className="flex items-center gap-1.5 overflow-x-auto no-scrollbar pb-0.5">
+                {(
+                  [
+                    ['manual', 'Ordre manuel'],
+                    ['created-desc', 'Créés récents'],
+                    ['edited-desc', 'Modifiés récents'],
+                    ['name-asc', 'A – Z'],
+                    ['price-asc', 'Prix'],
+                  ] as [ItemSortMode, string][]
+                ).map(([mode, label]) => (
                   <BouncyButton
-                    key={c.id}
-                    onClick={() => setFilterCat(c.id)}
+                    key={mode}
+                    onClick={() => setItemSort(mode)}
+                    className={`shrink-0 px-3 py-1.5 rounded-full text-[11px] font-bold transition-colors ${
+                      itemSort === mode
+                        ? 'bg-[#003F2F] text-[#DFAF71] shadow-xs'
+                        : 'glass-card text-[#66706B] hover:text-[#003F2F]'
+                    }`}
+                  >
+                    {label}
+                  </BouncyButton>
+                ))}
+              </div>
+
+              {/* Category + Stock Filter Strip */}
+              <div className="flex flex-wrap items-center gap-2">
+                <div className="flex gap-1.5 overflow-x-auto no-scrollbar max-w-full pb-1">
+                  <BouncyButton
+                    onClick={() => setFilterCat('ALL')}
                     className={`shrink-0 px-3 py-1.5 rounded-full text-xs font-bold ${
-                      filterCat === c.id
+                      filterCat === 'ALL'
                         ? 'bg-[#003F2F] text-[#DFAF71]'
                         : 'glass-card text-[#003F2F]'
                     }`}
                   >
-                    {prettifyCategoryName(c.name)} (
-                    {items.filter((i) => i.categoryId === c.id).length})
+                    Toutes ({optItems.length})
                   </BouncyButton>
-                ))}
-              </div>
-
-              <div className="flex items-center gap-1.5 ml-auto">
-                {(
-                  [
-                    ['all', 'Tous'],
-                    ['bestsellers', 'Top'],
-                    ['unavailable', 'Épuisés'],
-                  ] as const
-                ).map(([sKey, sLabel]) => (
-                  <BouncyButton
-                    key={sKey}
-                    onClick={() => setStockFilter(sKey)}
-                    className={`px-3 py-1 rounded-full text-[11px] font-bold ${
-                      stockFilter === sKey
-                        ? 'bg-[#DFAF71] text-[#003F2F]'
-                        : 'glass-card text-[#66706B]'
-                    }`}
-                  >
-                    {sLabel}
-                  </BouncyButton>
-                ))}
-              </div>
-            </div>
-
-            {/* Items List */}
-            <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
-              {filteredItems.map((item, idx) => (
-                <div
-                  key={item.id}
-                  className={`glass-card rounded-[22px] p-3 flex items-center gap-3 transition-opacity ${
-                    !item.available ? 'opacity-65' : ''
-                  }`}
-                >
-                  <div className="w-16 h-16 rounded-[16px] overflow-hidden bg-[#EFECE4] shrink-0 relative">
-                    {item.image ? (
-                      <img
-                        src={item.image}
-                        alt={item.name}
-                        className="w-full h-full object-cover"
-                        loading="lazy"
-                      />
-                    ) : (
-                      <div className="w-full h-full flex items-center justify-center text-xs text-[#66706B]">
-                        Photo
-                      </div>
-                    )}
-                    {!item.available && (
-                      <span className="absolute inset-0 bg-black/55 text-white text-[9px] font-bold flex items-center justify-center uppercase">
-                        Épuisé
-                      </span>
-                    )}
-                  </div>
-
-                  <div className="flex-1 min-w-0">
-                    <div className="flex items-center gap-1.5">
-                      <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-[#003F2F]/8 text-[#003F2F] truncate max-w-[120px]">
-                        {catNameMap.get(item.categoryId) || 'Sans cat.'}
-                      </span>
-                      <span className="text-xs font-extrabold text-[#BC7E34]">
-                        {formatDT(item.price, store.currency)}
-                      </span>
-                    </div>
-                    <h3 className="text-sm font-bold text-[#003F2F] truncate mt-0.5">
-                      {item.name}
-                    </h3>
-                    <p className="text-[11px] text-[#66706B] truncate">
-                      {item.ingredient || item.description || 'Aucune description'}
-                    </p>
-                  </div>
-
-                  {/* Quick Mobile Actions */}
-                  <div className="flex flex-col items-end gap-1.5 shrink-0">
-                    <div className="flex items-center gap-1">
-                      <BouncyButton
-                        onClick={() => handleToggleBestseller(item)}
-                        className={`w-8 h-8 rounded-full flex items-center justify-center ${
-                          item.isBestseller
-                            ? 'bg-[#DFAF71]/40 text-[#003F2F]'
-                            : 'bg-[#003F2F]/6 text-[#66706B]'
-                        }`}
-                        title="Best-seller"
-                      >
-                        <Star
-                          className={`w-3.5 h-3.5 ${
-                            item.isBestseller ? 'fill-[#BC7E34] text-[#BC7E34]' : ''
-                          }`}
-                        />
-                      </BouncyButton>
-
-                      <BouncyButton
-                        onClick={() => handleToggleAvailable(item)}
-                        className={`w-8 h-8 rounded-full flex items-center justify-center ${
-                          item.available
-                            ? 'bg-[#61CE70]/25 text-[#003F2F]'
-                            : 'bg-[#6A1413]/15 text-[#6A1413]'
-                        }`}
-                        title={item.available ? 'Disponible' : 'Épuisé'}
-                      >
-                        {item.available ? (
-                          <Eye className="w-3.5 h-3.5" />
-                        ) : (
-                          <EyeOff className="w-3.5 h-3.5" />
-                        )}
-                      </BouncyButton>
-
-                      <BouncyButton
-                        onClick={() => {
-                          setIsNewItem(false);
-                          setEditingItem({ ...item });
-                        }}
-                        className="w-8 h-8 rounded-full bg-[#003F2F] text-[#DFAF71] flex items-center justify-center shadow-sm"
-                        title="Modifier"
-                      >
-                        <Pencil className="w-3.5 h-3.5" />
-                      </BouncyButton>
-                    </div>
-
-                    <div className="flex items-center gap-1">
-                      <BouncyButton
-                        onClick={() => handleMoveItem(item, -1)}
-                        disabled={idx === 0}
-                        className="w-6.5 h-6.5 rounded-full bg-[#003F2F]/6 text-[#003F2F] disabled:opacity-30 flex items-center justify-center"
-                        title="Monter"
-                      >
-                        <ArrowUp className="w-3 h-3" />
-                      </BouncyButton>
-                      <BouncyButton
-                        onClick={() => handleMoveItem(item, 1)}
-                        disabled={idx === filteredItems.length - 1}
-                        className="w-6.5 h-6.5 rounded-full bg-[#003F2F]/6 text-[#003F2F] disabled:opacity-30 flex items-center justify-center"
-                        title="Descendre"
-                      >
-                        <ArrowDown className="w-3 h-3" />
-                      </BouncyButton>
-                      <BouncyButton
-                        onClick={() => handleDuplicateItem(item)}
-                        className="w-6.5 h-6.5 rounded-full bg-[#003F2F]/6 text-[#003F2F] flex items-center justify-center"
-                        title="Dupliquer"
-                      >
-                        <Copy className="w-3 h-3" />
-                      </BouncyButton>
-                      <BouncyButton
-                        onClick={() => handleDeleteItem(item)}
-                        className="w-6.5 h-6.5 rounded-full bg-[#6A1413]/10 text-[#6A1413] flex items-center justify-center"
-                        title="Supprimer"
-                      >
-                        <Trash2 className="w-3 h-3" />
-                      </BouncyButton>
-                    </div>
-                  </div>
-                </div>
-              ))}
-            </div>
-          </div>
-        )}
-
-        {/* TAB 2: CATEGORIES */}
-        {tab === 'categories' && (
-          <div className="space-y-4">
-            <div className="flex items-center justify-between">
-              <h2 className="text-lg font-bold text-[#003F2F]">
-                Gestion des Catégories ({sortedCategories.length})
-              </h2>
-              <BouncyButton
-                onClick={() => {
-                  setIsNewCat(true);
-                  setEditingCat({ name: '', image: '', visible: true });
-                }}
-                className="px-4 py-2.5 rounded-full bg-[#003F2F] text-[#DFAF71] text-xs font-bold flex items-center gap-1.5 shadow-md"
-              >
-                <Plus className="w-4 h-4" />
-                Nouvelle catégorie
-              </BouncyButton>
-            </div>
-
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-              {sortedCategories.map((cat, idx) => {
-                const count = items.filter((i) => i.categoryId === cat.id).length;
-                return (
-                  <div
-                    key={cat.id}
-                    className={`glass-card rounded-[22px] p-3 flex items-center gap-3 ${
-                      !cat.visible ? 'opacity-60' : ''
-                    }`}
-                  >
-                    <div className="w-14 h-14 rounded-[16px] overflow-hidden bg-[#EFECE4] shrink-0">
-                      {cat.image ? (
-                        <img
-                          src={cat.image}
-                          alt={cat.name}
-                          className="w-full h-full object-cover"
-                        />
-                      ) : (
-                        <div className="w-full h-full flex items-center justify-center text-xs font-bold text-[#003F2F]">
-                          {cat.name.slice(0, 2)}
-                        </div>
-                      )}
-                    </div>
-
-                    <div className="flex-1 min-w-0">
-                      <h3 className="text-sm font-bold text-[#003F2F] truncate">
-                        {cat.name}
-                      </h3>
-                      <p className="text-xs text-[#66706B]">
-                        Ordre #{cat.order} · {count} articles
-                      </p>
-                    </div>
-
-                    <div className="flex items-center gap-1 shrink-0">
-                      <BouncyButton
-                        onClick={() => handleMoveCategory(cat, -1)}
-                        disabled={idx === 0}
-                        className="w-8 h-8 rounded-full bg-[#003F2F]/8 text-[#003F2F] disabled:opacity-30 flex items-center justify-center"
-                      >
-                        <ArrowUp className="w-3.5 h-3.5" />
-                      </BouncyButton>
-                      <BouncyButton
-                        onClick={() => handleMoveCategory(cat, 1)}
-                        disabled={idx === sortedCategories.length - 1}
-                        className="w-8 h-8 rounded-full bg-[#003F2F]/8 text-[#003F2F] disabled:opacity-30 flex items-center justify-center"
-                      >
-                        <ArrowDown className="w-3.5 h-3.5" />
-                      </BouncyButton>
-                      <BouncyButton
-                        onClick={async () => {
-                          await api.updateCategory(cat.id, { visible: !cat.visible });
-                          await onRefreshMenu();
-                        }}
-                        className={`w-8 h-8 rounded-full flex items-center justify-center ${
-                          cat.visible
-                            ? 'bg-[#61CE70]/25 text-[#003F2F]'
-                            : 'bg-[#6A1413]/15 text-[#6A1413]'
-                        }`}
-                      >
-                        {cat.visible ? (
-                          <Eye className="w-3.5 h-3.5" />
-                        ) : (
-                          <EyeOff className="w-3.5 h-3.5" />
-                        )}
-                      </BouncyButton>
-                      <BouncyButton
-                        onClick={() => {
-                          setIsNewCat(false);
-                          setEditingCat({ ...cat });
-                        }}
-                        className="w-8 h-8 rounded-full bg-[#003F2F] text-[#DFAF71] flex items-center justify-center"
-                      >
-                        <Pencil className="w-3.5 h-3.5" />
-                      </BouncyButton>
-                      <BouncyButton
-                        onClick={() => handleDeleteCategory(cat)}
-                        className="w-8 h-8 rounded-full bg-[#6A1413]/10 text-[#6A1413] flex items-center justify-center"
-                      >
-                        <Trash2 className="w-3.5 h-3.5" />
-                      </BouncyButton>
-                    </div>
-                  </div>
-                );
-              })}
-            </div>
-          </div>
-        )}
-
-        {/* TAB 3: LIVE DINE-IN ORDERS + WAITER CALLS */}
-        {tab === 'orders' && (
-          <div className="space-y-5">
-            <div className="flex items-center justify-between">
-              <h2 className="text-lg font-bold text-[#003F2F]">
-                Service en Salle & Commandes ({orders.length})
-              </h2>
-              <BouncyButton
-                onClick={() => loadOrders(false)}
-                className="px-4 py-2 rounded-full glass-card border border-[#003F2F]/18 text-xs font-bold text-[#003F2F] flex items-center gap-1.5"
-              >
-                <RefreshCw className={`w-3.5 h-3.5 ${loadingOrders ? 'animate-spin' : ''}`} />
-                Actualiser
-              </BouncyButton>
-            </div>
-
-            {loadingOrders && orders.length === 0 && waiterCalls.length === 0 ? (
-              <AdminSkeleton />
-            ) : (
-              <>
-                {waiterCalls.length > 0 && (
-                  <div className="glass-card rounded-[26px] p-4 space-y-3 border border-[#6A1413]/20">
-                    <div className="flex items-center gap-2 text-sm font-extrabold text-[#6A1413]">
-                      <BellRing className="w-4 h-4 animate-bounce" />
-                      Appels Serveur en direct (
-                      {waiterCalls.filter((c) => c.status !== 'resolved').length})
-                    </div>
-                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
-                      {waiterCalls.map((call) => (
-                        <div
-                          key={call.id}
-                          className={`rounded-2xl p-3 border flex items-start justify-between gap-2 ${
-                            call.status === 'pending'
-                              ? 'bg-[#6A1413]/10 border-[#6A1413]/25'
-                              : 'bg-white/75 border-[#003F2F]/10 opacity-75'
-                          }`}
-                        >
-                          <div className="space-y-0.5 min-w-0">
-                            <div className="text-xs font-extrabold text-[#003F2F]">
-                              Table {call.tableNumber} · {call.reason}
-                            </div>
-                            {call.note && (
-                              <div className="text-[11px] text-[#6A1413] italic">« {call.note} »</div>
-                            )}
-                            <div className="text-[10px] text-[#66706B]">
-                              {new Date(call.createdAt).toLocaleTimeString('fr-FR', {
-                                hour: '2-digit',
-                                minute: '2-digit',
-                              })}
-                            </div>
-                          </div>
-                          <div className="flex items-center gap-1 shrink-0">
-                            {call.status === 'pending' && (
-                              <BouncyButton
-                                onClick={async () => {
-                                  await api.updateWaiterCallStatus(call.id, 'resolved');
-                                  await loadOrders(true);
-                                }}
-                                className="px-2.5 py-1 rounded-full bg-[#61CE70] text-[#003F2F] text-[10px] font-bold flex items-center gap-1"
-                              >
-                                <Check className="w-3 h-3" />
-                                Traité
-                              </BouncyButton>
-                            )}
-                            <BouncyButton
-                              onClick={async () => {
-                                await api.deleteWaiterCall(call.id);
-                                await loadOrders(true);
-                              }}
-                              className="w-7 h-7 rounded-full bg-[#6A1413]/10 text-[#6A1413] flex items-center justify-center"
-                              aria-label="Supprimer appel"
-                            >
-                              <Trash2 className="w-3 h-3" />
-                            </BouncyButton>
-                          </div>
-                        </div>
-                      ))}
-                    </div>
-                  </div>
-                )}
-
-                {orders.length === 0 ? (
-                  <div className="glass-card rounded-[26px] p-10 text-center space-y-2">
-                    <ClipboardList className="w-8 h-8 mx-auto text-[#BC7E34]" />
-                    <p className="text-sm font-bold text-[#003F2F]">
-                      Aucune commande enregistrée pour l’instant
-                    </p>
-                    <p className="text-xs text-[#66706B]">
-                      Dès qu’un client valide son panier sur sa table, son ticket apparaît ici en direct.
-                    </p>
-                  </div>
-                ) : (
-                  <div className="grid grid-cols-1 md:grid-cols-2 gap-3.5">
-                {orders.map((ord) => (
-                  <div
-                    key={ord.id}
-                    className="glass-card rounded-[24px] p-4 space-y-3"
-                  >
-                    <div className="flex items-center justify-between">
-                      <div>
-                        <span className="text-xs font-extrabold uppercase tracking-wider text-[#BC7E34]">
-                          Ticket #{ord.orderNumber} ·{' '}
-                          {ord.serviceMode === 'counter'
-                            ? 'Comptoir'
-                            : `Table ${ord.tableNumber}`}
-                        </span>
-                        <div className="text-[11px] text-[#66706B]">
-                          {new Date(ord.createdAt).toLocaleString('fr-FR')}
-                        </div>
-                      </div>
-                      <span className="text-lg font-extrabold text-[#003F2F]">
-                        {formatDT(ord.total, store.currency)}
-                      </span>
-                    </div>
-
-                    <div className="space-y-1 text-xs text-[#003F2F]/90 bg-[#003F2F]/4 rounded-2xl p-3">
-                      {ord.items.map((it) => (
-                        <div key={it.cartKey} className="flex justify-between">
-                          <span>
-                            {it.quantity} × {it.name}
-                            {it.extras.length > 0
-                              ? ` (+${it.extras.map((e) => e.name).join(', ')})`
-                              : ''}
-                          </span>
-                        </div>
-                      ))}
-                      {ord.note && (
-                        <div className="pt-1 text-[11px] italic text-[#6A1413]">
-                          Note : {ord.note}
-                        </div>
-                      )}
-                    </div>
-
-                    <div className="flex items-center justify-between gap-2 pt-1">
-                      <div className="flex gap-1">
-                        {(
-                          [
-                            ['pending', 'Reçue'],
-                            ['preparing', 'En prép.'],
-                            ['served', 'Servie'],
-                          ] as const
-                        ).map(([st, label]) => (
-                          <BouncyButton
-                            key={st}
-                            onClick={async () => {
-                              await api.updateOrderStatus(ord.id, st);
-                              await loadOrders(true);
-                            }}
-                            className={`px-2.5 py-1.5 rounded-full text-[11px] font-bold ${
-                              ord.status === st
-                                ? st === 'served'
-                                  ? 'bg-[#61CE70] text-[#003F2F]'
-                                  : 'bg-[#003F2F] text-[#DFAF71]'
-                                : 'bg-[#003F2F]/6 text-[#66706B]'
-                            }`}
-                          >
-                            {label}
-                          </BouncyButton>
-                        ))}
-                      </div>
-
-                      <BouncyButton
-                        onClick={() => onViewOrderReceipt(ord)}
-                        className="px-3 py-1.5 rounded-full bg-[#DFAF71]/35 text-[#003F2F] text-[11px] font-bold"
-                      >
-                        Voir reçu
-                      </BouncyButton>
-                    </div>
-                  </div>
-                ))}
-              </div>
-                )}
-              </>
-            )}
-          </div>
-        )}
-
-        {/* TAB 4: LOYALTY / FIDELITY WALLET CONTROL */}
-        {tab === 'loyalty' && (
-          <div className="space-y-5 max-w-4xl mx-auto">
-            <div className="flex items-center justify-between">
-              <h2 className="text-lg font-bold text-[#003F2F] flex items-center gap-2">
-                <CreditCard className="w-5 h-5 text-[#BC7E34]" />
-                Gestion Carte Fidélité & Notifications ({loyaltyMembers.length} membres)
-              </h2>
-              <BouncyButton
-                onClick={loadLoyalty}
-                className="px-4 py-2 rounded-full glass-card border border-[#003F2F]/18 text-xs font-bold text-[#003F2F] flex items-center gap-1.5"
-              >
-                <RefreshCw className={`w-3.5 h-3.5 ${loadingLoyalty ? 'animate-spin' : ''}`} />
-                Actualiser
-              </BouncyButton>
-            </div>
-
-            {loadingLoyalty && loyaltyMembers.length === 0 ? (
-              <AdminSkeleton />
-            ) : null}
-
-            <form
-              onSubmit={async (e) => {
-                e.preventDefault();
-                const saved = await api.updateLoyaltyConfig(loyaltyCfg);
-                setLoyaltyCfg(saved);
-                await onRefreshMenu();
-                showToast('Règles fidélité enregistrées');
-              }}
-              className="glass-card rounded-[26px] p-5 space-y-4"
-            >
-              <div className="flex items-center justify-between">
-                <span className="text-sm font-bold text-[#003F2F]">
-                  Règles du Programme Fidélité
-                </span>
-                <label className="flex items-center gap-2 text-xs font-bold text-[#003F2F] cursor-pointer">
-                  <input
-                    type="checkbox"
-                    checked={loyaltyCfg.enabled}
-                    onChange={(e) => setLoyaltyCfg({ ...loyaltyCfg, enabled: e.target.checked })}
-                    className="w-4 h-4 accent-[#003F2F]"
-                  />
-                  Activé
-                </label>
-              </div>
-
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                <label className="space-y-1 text-xs font-semibold text-[#003F2F]">
-                  Nom de la carte
-                  <input
-                    type="text"
-                    value={loyaltyCfg.cardTitle}
-                    onChange={(e) => setLoyaltyCfg({ ...loyaltyCfg, cardTitle: e.target.value })}
-                    className="w-full px-3.5 py-2.5 rounded-2xl glass-panel border border-[#003F2F]/22 focus:outline-none focus:border-[#003F2F]/60 text-sm"
-                  />
-                </label>
-                <label className="space-y-1 text-xs font-semibold text-[#003F2F]">
-                  Récompense (10 tampons)
-                  <input
-                    type="text"
-                    value={loyaltyCfg.rewardTitle}
-                    onChange={(e) => setLoyaltyCfg({ ...loyaltyCfg, rewardTitle: e.target.value })}
-                    className="w-full px-3.5 py-2.5 rounded-2xl glass-panel border border-[#003F2F]/22 focus:outline-none focus:border-[#003F2F]/60 text-sm"
-                  />
-                </label>
-                <label className="space-y-1 text-xs font-semibold text-[#003F2F]">
-                  Points par 1 DT
-                  <input
-                    type="number"
-                    min={1}
-                    value={loyaltyCfg.pointsPerDt}
-                    onChange={(e) =>
-                      setLoyaltyCfg({ ...loyaltyCfg, pointsPerDt: Number(e.target.value) || 10 })
-                    }
-                    className="w-full px-3.5 py-2.5 rounded-2xl glass-panel border border-[#003F2F]/22 focus:outline-none focus:border-[#003F2F]/60 text-sm"
-                  />
-                </label>
-                <label className="space-y-1 text-xs font-semibold text-[#003F2F]">
-                  Tampons requis (max 10)
-                  <input
-                    type="number"
-                    min={4}
-                    max={10}
-                    value={loyaltyCfg.stampsRequired}
-                    onChange={(e) =>
-                      setLoyaltyCfg({
-                        ...loyaltyCfg,
-                        stampsRequired: Math.min(10, Math.max(4, Number(e.target.value) || 10)),
-                      })
-                    }
-                    className="w-full px-3.5 py-2.5 rounded-2xl glass-panel border border-[#003F2F]/22 focus:outline-none focus:border-[#003F2F]/60 text-sm"
-                  />
-                </label>
-                <label className="space-y-1 text-xs font-semibold text-[#003F2F] sm:col-span-2">
-                  Cadeau Anniversaire Automatique
-                  <input
-                    type="text"
-                    value={loyaltyCfg.birthdayGiftTitle}
-                    onChange={(e) =>
-                      setLoyaltyCfg({ ...loyaltyCfg, birthdayGiftTitle: e.target.value })
-                    }
-                    className="w-full px-3.5 py-2.5 rounded-2xl glass-panel border border-[#003F2F]/22 focus:outline-none focus:border-[#003F2F]/60 text-sm"
-                  />
-                </label>
-              </div>
-
-              <BouncyButton
-                type="submit"
-                className="w-full py-3 rounded-full bg-[#003F2F] text-[#DFAF71] font-bold text-xs shadow-md"
-              >
-                Enregistrer les règles Fidélité
-              </BouncyButton>
-            </form>
-
-            {/* Smart Email Marketing Funnel & Closed-App Retention Automation */}
-            <div className="glass-card rounded-[26px] p-5 space-y-4 border border-[#003F2F]/12">
-              <div className="flex flex-wrap items-center justify-between gap-2">
-                <div>
-                  <span className="text-[10px] font-bold uppercase tracking-wider text-[#BC7E34]">
-                    Stratégie E-mail Marketing & Web Push
-                  </span>
-                  <h3 className="text-sm font-extrabold text-[#003F2F]">
-                    Funnel de Rétention & Segmentation Automatique
-                  </h3>
-                </div>
-                <span
-                  className={`px-3 py-1 rounded-full text-[10px] font-extrabold ${
-                    emailStatus.configured
-                      ? 'bg-[#61CE70]/25 text-[#003F2F]'
-                      : 'bg-[#DFAF71]/30 text-[#003F2F]'
-                  }`}
-                >
-                  {emailStatus.configured
-                    ? `E-mail actif : ${emailStatus.provider.toUpperCase()}`
-                    : 'SMTP/Resend non configuré · Mode Push'}
-                </span>
-              </div>
-
-              <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5">
-                <div className="rounded-2xl bg-[#003F2F] text-white p-3">
-                  <div className="text-[10px] uppercase tracking-wider text-[#DFAF71] font-bold">
-                    Engagés (&lt;7j)
-                  </div>
-                  <div className="text-xl font-extrabold mt-0.5">{loyaltySegments.engagedCount}</div>
-                </div>
-                <div className="rounded-2xl bg-[#6A1413] text-white p-3">
-                  <div className="text-[10px] uppercase tracking-wider text-[#DFAF71] font-bold">
-                    Inactifs / Cold
-                  </div>
-                  <div className="text-xl font-extrabold mt-0.5">{loyaltySegments.coldCount}</div>
-                </div>
-                <div className="rounded-2xl bg-[#DFAF71]/35 text-[#003F2F] p-3">
-                  <div className="text-[10px] uppercase tracking-wider text-[#BC7E34] font-bold">
-                    Proche Cadeau
-                  </div>
-                  <div className="text-xl font-extrabold mt-0.5">{loyaltySegments.nearRewardCount}</div>
-                </div>
-                <div className="rounded-2xl glass-panel border border-[#003F2F]/12 text-[#003F2F] p-3">
-                  <div className="text-[10px] uppercase tracking-wider text-[#66706B] font-bold">
-                    VIP · Push Actif
-                  </div>
-                  <div className="text-xl font-extrabold mt-0.5">
-                    {loyaltySegments.vipCount} · {pushSubscriberCount}
-                  </div>
-                </div>
-              </div>
-
-              <BouncyButton
-                onClick={async () => {
-                  if (runningCampaigns) return;
-                  setRunningCampaigns(true);
-                  try {
-                    const res = await api.runRetentionCampaigns(true);
-                    await loadLoyalty();
-                    showToast(
-                      `Campagne exécutée : ${res.notificationsCreated} alertes · ${res.pushSent} push · ${res.emailsSent} e-mails`
-                    );
-                  } finally {
-                    setRunningCampaigns(false);
-                  }
-                }}
-                disabled={runningCampaigns}
-                className="w-full py-3 rounded-full bg-gradient-to-r from-[#003F2F] to-[#1D352B] text-[#DFAF71] font-extrabold text-xs shadow-md flex items-center justify-center gap-2 disabled:opacity-60"
-              >
-                <Sparkles className="w-4 h-4" />
-                {runningCampaigns
-                  ? 'Exécution du funnel de rétention...'
-                  : 'Lancer Campagne Auto (Cold, Proche Cadeau, VIP)'}
-              </BouncyButton>
-            </div>
-
-            <form
-              onSubmit={async (e) => {
-                e.preventDefault();
-                if (!notifTitle.trim() || !notifMessage.trim()) return;
-                const res = await api.sendLoyaltyNotification({
-                  memberId: notifTarget,
-                  type: notifType,
-                  title: notifTitle,
-                  message: notifMessage,
-                  sendEmail: sendNotifEmail,
-                });
-                setNotifTitle('');
-                setNotifMessage('');
-                await loadLoyalty();
-                showToast(
-                  `Envoyé à ${res.targetedCount ?? 1} client(s) · Push: ${res.pushSentCount ?? 0} · E-mail: ${res.emailSentCount ?? 0}`
-                );
-              }}
-              className="glass-card rounded-[26px] p-5 space-y-3"
-            >
-              <div className="flex items-center justify-between gap-2">
-                <div className="flex items-center gap-2 text-sm font-bold text-[#003F2F]">
-                  <Send className="w-4 h-4 text-[#BC7E34]" />
-                  Diffuser une campagne Push & E-mail ciblée
-                </div>
-                <label className="flex items-center gap-1.5 text-[11px] font-bold text-[#003F2F] cursor-pointer">
-                  <input
-                    type="checkbox"
-                    checked={sendNotifEmail}
-                    onChange={(e) => setSendNotifEmail(e.target.checked)}
-                    className="w-3.5 h-3.5 accent-[#003F2F]"
-                  />
-                  Envoyer E-mail
-                </label>
-              </div>
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
-                <select
-                  value={notifTarget}
-                  onChange={(e) => setNotifTarget(e.target.value)}
-                  className="px-3.5 py-2.5 rounded-2xl glass-panel border border-[#003F2F]/22 focus:outline-none focus:border-[#003F2F]/60 text-xs font-semibold text-[#003F2F]"
-                >
-                  <option value="all">Tous les membres ({loyaltyMembers.length})</option>
-                  <option value="engaged">Segment : Engagés ({loyaltySegments.engagedCount})</option>
-                  <option value="cold">Segment : Inactifs Cold ({loyaltySegments.coldCount})</option>
-                  <option value="near_reward">Segment : Proche Cadeau ({loyaltySegments.nearRewardCount})</option>
-                  <option value="vip">Segment : VIP ({loyaltySegments.vipCount})</option>
-                  {loyaltyMembers.map((m) => (
-                    <option key={m.id} value={m.id}>
-                      {m.name} ({m.email})
-                    </option>
+                  {sortedCategories.map((c) => (
+                    <BouncyButton
+                      key={c.id}
+                      onClick={() => setFilterCat(c.id)}
+                      className={`shrink-0 px-3 py-1.5 rounded-full text-xs font-bold ${
+                        filterCat === c.id
+                          ? 'bg-[#003F2F] text-[#DFAF71]'
+                          : 'glass-card text-[#003F2F]'
+                      }`}
+                    >
+                      {prettifyCategoryName(c.name)} (
+                      {optItems.filter((i) => i.categoryId === c.id).length})
+                    </BouncyButton>
                   ))}
-                </select>
-                <select
-                  value={notifType}
-                  onChange={(e) => setNotifType(e.target.value as LoyaltyNotification['type'])}
-                  className="px-3.5 py-2.5 rounded-2xl glass-panel border border-[#003F2F]/22 focus:outline-none focus:border-[#003F2F]/60 text-xs font-semibold text-[#003F2F]"
-                >
-                  <option value="offer">Offre Spéciale</option>
-                  <option value="streak">Rappel Visite / Rétention</option>
-                  <option value="stamp">Mise à jour Fidélité</option>
-                </select>
-              </div>
-              <input
-                type="text"
-                required
-                value={notifTitle}
-                onChange={(e) => setNotifTitle(e.target.value)}
-                placeholder="Objet (ex: Un Espresso offert aujourd'hui sur votre 2e boisson !)"
-                className="w-full px-3.5 py-2.5 rounded-2xl glass-panel border border-[#003F2F]/22 focus:outline-none focus:border-[#003F2F]/60 text-sm"
-              />
-              <textarea
-                rows={2}
-                required
-                value={notifMessage}
-                onChange={(e) => setNotifMessage(e.target.value)}
-                placeholder="Message envoyé en Push même app fermée + E-mail marketing Click'airouan..."
-                className="w-full px-3.5 py-2.5 rounded-2xl glass-panel border border-[#003F2F]/22 focus:outline-none focus:border-[#003F2F]/60 text-sm"
-              />
-              <BouncyButton
-                type="submit"
-                className="w-full py-3 rounded-full bg-[#6A1413] text-white font-bold text-xs shadow-md flex items-center justify-center gap-2"
-              >
-                <Send className="w-3.5 h-3.5 text-[#DFAF71]" />
-                Diffuser campagne ({loyaltyNotifications.length} envoyées)
-              </BouncyButton>
-            </form>
-
-            <div className="space-y-3">
-              <div className="relative flex items-center">
-                <Search className="w-4 h-4 text-[#66706B] absolute left-4 pointer-events-none" />
-                <input
-                  type="text"
-                  value={memberSearch}
-                  onChange={(e) => setMemberSearch(e.target.value)}
-                  placeholder="Rechercher membre par nom, e-mail ou N° carte..."
-                  className="w-full h-11 pl-10 pr-4 rounded-full glass-card border border-[#003F2F]/22 text-sm text-[#003F2F] focus:outline-none focus:border-[#003F2F]/60"
-                />
-              </div>
-
-              {loyaltyMembers.length === 0 ? (
-                <div className="glass-card rounded-[24px] p-8 text-center text-xs text-[#66706B]">
-                  Aucun client inscrit pour le moment. Dès qu’un client se connecte avec son Gmail
-                  dans Wallet, sa fiche apparaît ici pour tamponner ses visites.
                 </div>
+
+                <div className="flex items-center gap-1.5 ml-auto">
+                  {(
+                    [
+                      ['all', 'Tous'],
+                      ['bestsellers', 'Top'],
+                      ['unavailable', 'Épuisés'],
+                    ] as const
+                  ).map(([sKey, sLabel]) => (
+                    <BouncyButton
+                      key={sKey}
+                      onClick={() => setStockFilter(sKey)}
+                      className={`px-3 py-1 rounded-full text-[11px] font-bold ${
+                        stockFilter === sKey
+                          ? 'bg-[#DFAF71] text-[#003F2F]'
+                          : 'glass-card text-[#66706B]'
+                      }`}
+                    >
+                      {sLabel}
+                    </BouncyButton>
+                  ))}
+                </div>
+              </div>
+
+              <p className="text-[11px] text-[#66706B] px-1">
+                {canDragReorder
+                  ? 'Maintenez la poignée à gauche pour réordonner · Glissez une carte à gauche pour supprimer.'
+                  : 'Glissez un article à gauche pour supprimer · Passez sur « Ordre manuel » pour réordonner.'}
+              </p>
+
+              {/* Articles List (Hold-and-Move Reorder OR Filtered View, Swipe Left -> Confirm Delete) */}
+              {canDragReorder ? (
+                <Reorder.Group
+                  axis="y"
+                  values={filteredItems}
+                  onReorder={handleDragReorder}
+                  className="space-y-2.5 pl-0 list-none m-0"
+                >
+                  {filteredItems.map((item) => (
+                    <SortableArticleRow
+                      key={item.id}
+                      item={item}
+                      catName={catNameMap.get(item.categoryId) || 'Sans cat.'}
+                      currency={store.currency}
+                      canDragReorder
+                      sortMode={itemSort}
+                      onToggleBestseller={handleToggleBestseller}
+                      onToggleAvailable={handleToggleAvailable}
+                      onEdit={(it) => {
+                        setIsNewItem(false);
+                        setEditingItem({ ...it });
+                      }}
+                      onDuplicate={handleDuplicateItem}
+                      onRequestDelete={setConfirmDeleteItem}
+                    />
+                  ))}
+                </Reorder.Group>
               ) : (
-                <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
-                  {loyaltyMembers
-                    .filter((m) => {
-                      const q = memberSearch.trim().toLowerCase();
-                      if (!q) return true;
-                      return (
-                        m.name.toLowerCase().includes(q) ||
-                        m.email.toLowerCase().includes(q) ||
-                        m.cardNumber.toLowerCase().includes(q)
-                      );
-                    })
-                    .map((m) => (
-                      <div key={m.id} className="glass-card rounded-[24px] p-4 space-y-3">
-                        <div className="flex items-start justify-between gap-2">
-                          <div className="min-w-0">
-                            <h3 className="text-sm font-bold text-[#003F2F] truncate">{m.name}</h3>
-                            <p className="text-[11px] text-[#66706B] truncate">{m.email}</p>
-                            <div className="flex flex-wrap items-center gap-1.5 mt-1 text-[10px] font-bold">
-                              <span className="px-2 py-0.5 rounded-full bg-[#003F2F]/8 text-[#003F2F] font-mono-receipt">
-                                {m.cardNumber}
-                              </span>
-                              {m.birthday && (
-                                <span className="px-2 py-0.5 rounded-full bg-[#6A1413]/10 text-[#6A1413] inline-flex items-center gap-1">
-                                  <Cake className="w-3 h-3" />
-                                  {m.birthday}
-                                </span>
-                              )}
-                            </div>
-                          </div>
-                          <div className="text-right shrink-0">
-                            <div className="text-lg font-extrabold text-[#003F2F]">
-                              {m.points} pts
-                            </div>
-                            <div className="text-[11px] font-bold text-[#BC7E34]">
-                              {m.stamps}/{loyaltyCfg.stampsRequired} tampons
-                            </div>
-                          </div>
-                        </div>
-
-                        <div className="flex flex-wrap gap-1.5 pt-1">
-                          <BouncyButton
-                            onClick={async () => {
-                              await api.awardLoyaltyStamp({
-                                memberId: m.id,
-                                addStamps: 1,
-                                addPoints: 25,
-                              });
-                              await loadLoyalty();
-                              showToast(`+1 tampon ajouté pour ${m.name}`);
-                            }}
-                            className="flex-1 py-2 px-3 rounded-full bg-[#003F2F] text-[#DFAF71] text-[11px] font-bold"
-                          >
-                            +1 Tampon (+25 pts)
-                          </BouncyButton>
-
-                          {(m.freeRewardsAvailable || 0) > 0 && (
-                            <BouncyButton
-                              onClick={async () => {
-                                await api.awardLoyaltyStamp({
-                                  memberId: m.id,
-                                  redeemFreeReward: true,
-                                });
-                                await loadLoyalty();
-                                showToast(`Récompense validée pour ${m.name}`);
-                              }}
-                              className="py-2 px-3 rounded-full bg-[#61CE70] text-[#003F2F] text-[11px] font-bold inline-flex items-center gap-1"
-                            >
-                              <Gift className="w-3.5 h-3.5" />
-                              Utiliser cadeau ({m.freeRewardsAvailable})
-                            </BouncyButton>
-                          )}
-                        </div>
-                      </div>
-                    ))}
+                <div className="space-y-2.5">
+                  {filteredItems.map((item) => (
+                    <ArticleSwipeSurface
+                      key={item.id}
+                      item={item}
+                      catName={catNameMap.get(item.categoryId) || 'Sans cat.'}
+                      currency={store.currency}
+                      canDragReorder={false}
+                      sortMode={itemSort}
+                      onToggleBestseller={handleToggleBestseller}
+                      onToggleAvailable={handleToggleAvailable}
+                      onEdit={(it) => {
+                        setIsNewItem(false);
+                        setEditingItem({ ...it });
+                      }}
+                      onDuplicate={handleDuplicateItem}
+                      onRequestDelete={setConfirmDeleteItem}
+                    />
+                  ))}
                 </div>
               )}
             </div>
-          </div>
-        )}
+          )}
 
-        {/* TAB 5: BRAND, WIFI, SOCIAL & STORE SETTINGS */}
-        {tab === 'settings' && (
-          <form onSubmit={handleSaveSettings} className="space-y-4 max-w-2xl mx-auto">
-            <div className="glass-card rounded-[26px] p-5 space-y-4">
-              <div className="flex items-center gap-2 text-[#003F2F]">
-                <Sparkles className="w-5 h-5 text-[#BC7E34]" />
-                <h2 className="text-lg font-bold">Identité, Wi-Fi & Paramètres Café</h2>
+          {/* TAB 2: CATEGORIES */}
+          {tab === 'categories' && (
+            <div className="space-y-4">
+              <div className="flex items-center justify-between">
+                <h2 className="text-lg font-bold text-[#003F2F]">
+                  Gestion des Catégories ({sortedCategories.length})
+                </h2>
+                <BouncyButton
+                  onClick={() => {
+                    setIsNewCat(true);
+                    setEditingCat({ name: '', image: '', visible: true });
+                  }}
+                  className="px-4 py-2.5 rounded-full bg-[#003F2F] text-[#DFAF71] text-xs font-bold flex items-center gap-1.5 shadow-md"
+                >
+                  <Plus className="w-4 h-4" />
+                  Nouvelle catégorie
+                </BouncyButton>
               </div>
 
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                <label className="space-y-1 text-xs font-semibold text-[#003F2F]">
-                  Nom du café
-                  <input
-                    type="text"
-                    value={storeDraft.name}
-                    onChange={(e) => setStoreDraft({ ...storeDraft, name: e.target.value })}
-                    className="w-full px-3.5 py-2.5 rounded-2xl glass-panel border border-[#003F2F]/22 focus:outline-none focus:border-[#003F2F]/60 text-sm"
-                  />
-                </label>
+                {sortedCategories.map((cat, idx) => {
+                  const count = optItems.filter((i) => i.categoryId === cat.id).length;
+                  return (
+                    <div
+                      key={cat.id}
+                      className={`glass-card rounded-[22px] p-3 flex items-center gap-3 ${
+                        !cat.visible ? 'opacity-60' : ''
+                      }`}
+                    >
+                      <div className="w-14 h-14 rounded-[16px] overflow-hidden bg-[#EFECE4] shrink-0">
+                        {cat.image ? (
+                          <img
+                            src={cat.image}
+                            alt={cat.name}
+                            className="w-full h-full object-cover"
+                          />
+                        ) : (
+                          <div className="w-full h-full flex items-center justify-center text-xs font-bold text-[#003F2F]">
+                            {cat.name.slice(0, 2)}
+                          </div>
+                        )}
+                      </div>
 
-                <label className="space-y-1 text-xs font-semibold text-[#003F2F]">
-                  Sous-titre / Tagline
-                  <input
-                    type="text"
-                    value={storeDraft.tagline}
-                    onChange={(e) => setStoreDraft({ ...storeDraft, tagline: e.target.value })}
-                    className="w-full px-3.5 py-2.5 rounded-2xl glass-panel border border-[#003F2F]/22 focus:outline-none focus:border-[#003F2F]/60 text-sm"
-                  />
-                </label>
+                      <div className="flex-1 min-w-0">
+                        <h3 className="text-sm font-bold text-[#003F2F] truncate">{cat.name}</h3>
+                        <p className="text-xs text-[#66706B]">
+                          Ordre #{cat.order} · {count} articles
+                        </p>
+                      </div>
 
-                <label className="space-y-1 text-xs font-semibold text-[#003F2F]">
-                  Titre Accueil (Ligne 1)
-                  <input
-                    type="text"
-                    value={storeDraft.heroTitle}
-                    onChange={(e) => setStoreDraft({ ...storeDraft, heroTitle: e.target.value })}
-                    className="w-full px-3.5 py-2.5 rounded-2xl glass-panel border border-[#003F2F]/22 focus:outline-none focus:border-[#003F2F]/60 text-sm"
-                  />
-                </label>
-
-                <label className="space-y-1 text-xs font-semibold text-[#003F2F]">
-                  Titre Accueil (Ligne 2)
-                  <input
-                    type="text"
-                    value={storeDraft.heroSubtitle}
-                    onChange={(e) =>
-                      setStoreDraft({ ...storeDraft, heroSubtitle: e.target.value })
-                    }
-                    className="w-full px-3.5 py-2.5 rounded-2xl glass-panel border border-[#003F2F]/22 focus:outline-none focus:border-[#003F2F]/60 text-sm"
-                  />
-                </label>
-
-                <label className="space-y-1 text-xs font-semibold text-[#003F2F]">
-                  Horaires (Résumé)
-                  <input
-                    type="text"
-                    value={storeDraft.hours}
-                    onChange={(e) => setStoreDraft({ ...storeDraft, hours: e.target.value })}
-                    className="w-full px-3.5 py-2.5 rounded-2xl glass-panel border border-[#003F2F]/22 focus:outline-none focus:border-[#003F2F]/60 text-sm"
-                  />
-                </label>
-
-                <label className="space-y-1 text-xs font-semibold text-[#003F2F]">
-                  Téléphone
-                  <input
-                    type="text"
-                    value={storeDraft.phone}
-                    onChange={(e) => setStoreDraft({ ...storeDraft, phone: e.target.value })}
-                    className="w-full px-3.5 py-2.5 rounded-2xl glass-panel border border-[#003F2F]/22 focus:outline-none focus:border-[#003F2F]/60 text-sm"
-                  />
-                </label>
-
-                <label className="space-y-1 text-xs font-semibold text-[#003F2F]">
-                  Nombre de tables
-                  <input
-                    type="number"
-                    min={1}
-                    max={99}
-                    value={storeDraft.tableCount}
-                    onChange={(e) =>
-                      setStoreDraft({ ...storeDraft, tableCount: Number(e.target.value) || 20 })
-                    }
-                    className="w-full px-3.5 py-2.5 rounded-2xl glass-panel border border-[#003F2F]/22 focus:outline-none focus:border-[#003F2F]/60 text-sm"
-                  />
-                </label>
-
-                <label className="space-y-1 text-xs font-semibold text-[#003F2F]">
-                  Devise
-                  <input
-                    type="text"
-                    value={storeDraft.currency}
-                    onChange={(e) => setStoreDraft({ ...storeDraft, currency: e.target.value })}
-                    className="w-full px-3.5 py-2.5 rounded-2xl glass-panel border border-[#003F2F]/22 focus:outline-none focus:border-[#003F2F]/60 text-sm"
-                  />
-                </label>
-
-                <label className="space-y-1 text-xs font-semibold text-[#003F2F]">
-                  Mot de fin du reçu (Ticket)
-                  <input
-                    type="text"
-                    value={storeDraft.receiptGreeting}
-                    onChange={(e) =>
-                      setStoreDraft({ ...storeDraft, receiptGreeting: e.target.value })
-                    }
-                    className="w-full px-3.5 py-2.5 rounded-2xl glass-panel border border-[#003F2F]/22 focus:outline-none focus:border-[#003F2F]/60 text-sm"
-                  />
-                </label>
-
-                <label className="space-y-1 text-xs font-semibold text-[#003F2F] flex flex-col">
-                  <span className="flex items-center gap-1">
-                    <KeyRound className="w-3.5 h-3.5 text-[#BC7E34]" /> Nouveau Code PIN Admin
-                  </span>
-                  <input
-                    type="password"
-                    inputMode="numeric"
-                    value={storeDraft.adminPin || ''}
-                    onChange={(e) => setStoreDraft({ ...storeDraft, adminPin: e.target.value })}
-                    placeholder="Laisser vide = inchangé"
-                    className="w-full px-3.5 py-2.5 rounded-2xl glass-panel border border-[#003F2F]/22 focus:outline-none focus:border-[#003F2F]/60 text-sm"
-                  />
-                </label>
-
-                <label className="space-y-1 text-xs font-semibold text-[#003F2F] flex flex-col">
-                  <span className="flex items-center gap-1">
-                    <Wifi className="w-3.5 h-3.5 text-[#BC7E34]" /> Nom du Wi-Fi (SSID)
-                  </span>
-                  <input
-                    type="text"
-                    value={storeDraft.wifiSsid || ''}
-                    onChange={(e) => setStoreDraft({ ...storeDraft, wifiSsid: e.target.value })}
-                    placeholder="Click'airouan_Guest"
-                    className="w-full px-3.5 py-2.5 rounded-2xl glass-panel border border-[#003F2F]/22 focus:outline-none focus:border-[#003F2F]/60 text-sm"
-                  />
-                </label>
-
-                <label className="space-y-1 text-xs font-semibold text-[#003F2F] flex flex-col">
-                  <span className="flex items-center gap-1">
-                    <Wifi className="w-3.5 h-3.5 text-[#61CE70]" /> Mot de passe Wi-Fi
-                  </span>
-                  <input
-                    type="text"
-                    value={storeDraft.wifiPassword || ''}
-                    onChange={(e) =>
-                      setStoreDraft({ ...storeDraft, wifiPassword: e.target.value })
-                    }
-                    placeholder="Kairouan2025"
-                    className="w-full px-3.5 py-2.5 rounded-2xl glass-panel border border-[#003F2F]/22 focus:outline-none focus:border-[#003F2F]/60 text-sm"
-                  />
-                </label>
-
-                <label className="space-y-1 text-xs font-semibold text-[#003F2F]">
-                  Lien Instagram
-                  <input
-                    type="url"
-                    value={storeDraft.instagramUrl || ''}
-                    onChange={(e) =>
-                      setStoreDraft({ ...storeDraft, instagramUrl: e.target.value })
-                    }
-                    className="w-full px-3.5 py-2.5 rounded-2xl glass-panel border border-[#003F2F]/22 focus:outline-none focus:border-[#003F2F]/60 text-sm"
-                  />
-                </label>
-
-                <label className="space-y-1 text-xs font-semibold text-[#003F2F]">
-                  Lien Facebook
-                  <input
-                    type="url"
-                    value={storeDraft.facebookUrl || ''}
-                    onChange={(e) => setStoreDraft({ ...storeDraft, facebookUrl: e.target.value })}
-                    className="w-full px-3.5 py-2.5 rounded-2xl glass-panel border border-[#003F2F]/22 focus:outline-none focus:border-[#003F2F]/60 text-sm"
-                  />
-                </label>
-              </div>
-
-              {/* 7-Day Working Hours Schedule Editor */}
-              <div className="rounded-2xl bg-[#003F2F]/[0.03] border border-[#003F2F]/14 p-3.5 space-y-2.5">
-                <div className="text-xs font-bold text-[#003F2F]">
-                  Horaires d’ouverture par jour (Menu Client)
-                </div>
-                <div className="space-y-1.5">
-                  {(storeDraft.weeklyHours || DEFAULT_WEEKLY_HOURS).map((day, dIdx) => (
-                    <div key={day.key} className="grid grid-cols-[52px_1fr_1fr_auto] items-center gap-2 text-xs">
-                      <span className="font-bold text-[#003F2F]">{DAY_LABELS_FR[day.key]}</span>
-                      <input
-                        type="text"
-                        disabled={day.closed}
-                        value={day.open}
-                        onChange={(e) => {
-                          const next = [...(storeDraft.weeklyHours || DEFAULT_WEEKLY_HOURS)];
-                          next[dIdx] = { ...next[dIdx], open: e.target.value };
-                          setStoreDraft({ ...storeDraft, weeklyHours: next });
-                        }}
-                        className="px-2.5 py-1.5 rounded-xl bg-white border border-[#003F2F]/22 text-xs text-[#003F2F] disabled:opacity-45 focus:outline-none focus:border-[#003F2F]/60"
-                      />
-                      <input
-                        type="text"
-                        disabled={day.closed}
-                        value={day.close}
-                        onChange={(e) => {
-                          const next = [...(storeDraft.weeklyHours || DEFAULT_WEEKLY_HOURS)];
-                          next[dIdx] = { ...next[dIdx], close: e.target.value };
-                          setStoreDraft({ ...storeDraft, weeklyHours: next });
-                        }}
-                        className="px-2.5 py-1.5 rounded-xl bg-white border border-[#003F2F]/22 text-xs text-[#003F2F] disabled:opacity-45 focus:outline-none focus:border-[#003F2F]/60"
-                      />
-                      <button
-                        type="button"
-                        onClick={() => {
-                          const next = [...(storeDraft.weeklyHours || DEFAULT_WEEKLY_HOURS)];
-                          next[dIdx] = { ...next[dIdx], closed: !next[dIdx].closed };
-                          setStoreDraft({ ...storeDraft, weeklyHours: next });
-                        }}
-                        className={`px-2.5 py-1.5 rounded-full text-[10px] font-bold transition-colors ${
-                          day.closed
-                            ? 'bg-[#6A1413] text-white'
-                            : 'bg-[#61CE70]/25 text-[#003F2F]'
-                        }`}
-                      >
-                        {day.closed ? 'Fermé' : 'Ouvert'}
-                      </button>
+                      <div className="flex items-center gap-1 shrink-0">
+                        <BouncyButton
+                          onClick={() => handleMoveCategory(cat, -1)}
+                          disabled={idx === 0}
+                          className="w-8 h-8 rounded-full bg-[#003F2F]/8 text-[#003F2F] disabled:opacity-30 flex items-center justify-center"
+                        >
+                          <ArrowUp className="w-3.5 h-3.5" />
+                        </BouncyButton>
+                        <BouncyButton
+                          onClick={() => handleMoveCategory(cat, 1)}
+                          disabled={idx === sortedCategories.length - 1}
+                          className="w-8 h-8 rounded-full bg-[#003F2F]/8 text-[#003F2F] disabled:opacity-30 flex items-center justify-center"
+                        >
+                          <ArrowDown className="w-3.5 h-3.5" />
+                        </BouncyButton>
+                        <BouncyButton
+                          onClick={() => handleToggleCatVisible(cat)}
+                          className={`w-8 h-8 rounded-full flex items-center justify-center ${
+                            cat.visible
+                              ? 'bg-[#61CE70]/25 text-[#003F2F]'
+                              : 'bg-[#6A1413]/15 text-[#6A1413]'
+                          }`}
+                        >
+                          {cat.visible ? (
+                            <Eye className="w-3.5 h-3.5" />
+                          ) : (
+                            <EyeOff className="w-3.5 h-3.5" />
+                          )}
+                        </BouncyButton>
+                        <BouncyButton
+                          onClick={() => {
+                            setIsNewCat(false);
+                            setEditingCat({ ...cat });
+                          }}
+                          className="w-8 h-8 rounded-full bg-[#003F2F] text-[#DFAF71] flex items-center justify-center"
+                        >
+                          <Pencil className="w-3.5 h-3.5" />
+                        </BouncyButton>
+                        <BouncyButton
+                          onClick={() => handleDeleteCategory(cat)}
+                          className="w-8 h-8 rounded-full bg-[#6A1413]/10 text-[#6A1413] flex items-center justify-center"
+                        >
+                          <Trash2 className="w-3.5 h-3.5" />
+                        </BouncyButton>
+                      </div>
                     </div>
-                  ))}
-                </div>
+                  );
+                })}
+              </div>
+            </div>
+          )}
+
+          {/* TAB 3: LIVE DINE-IN ORDERS + WAITER CALLS */}
+          {tab === 'orders' && (
+            <div className="space-y-5">
+              <div className="flex items-center justify-between">
+                <h2 className="text-lg font-bold text-[#003F2F]">
+                  Service en Salle & Commandes ({orders.length})
+                </h2>
+                <BouncyButton
+                  onClick={() => loadOrders(false)}
+                  className="px-4 py-2 rounded-full glass-card border border-[#003F2F]/18 text-xs font-bold text-[#003F2F] flex items-center gap-1.5"
+                >
+                  <RefreshCw className={`w-3.5 h-3.5 ${loadingOrders ? 'animate-spin' : ''}`} />
+                  Actualiser
+                </BouncyButton>
               </div>
 
-              <label className="block space-y-1 text-xs font-semibold text-[#003F2F]">
-                Note sur le ticket de caisse
+              {loadingOrders && orders.length === 0 && waiterCalls.length === 0 ? (
+                <AdminSkeleton />
+              ) : (
+                <>
+                  {waiterCalls.length > 0 && (
+                    <div className="glass-card rounded-[26px] p-4 space-y-3 border border-[#6A1413]/20">
+                      <div className="flex items-center gap-2 text-sm font-extrabold text-[#6A1413]">
+                        <BellRing className="w-4 h-4 animate-bounce" />
+                        Historique & Appels en Salle ({waiterCalls.filter((c) => c.status !== 'resolved').length} actifs)
+                      </div>
+                      <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                        {waiterCalls.map((call) => (
+                          <div
+                            key={call.id}
+                            className={`rounded-2xl p-3 border flex items-start justify-between gap-2 ${
+                              call.status === 'pending'
+                                ? 'bg-[#6A1413]/12 border-[#6A1413]/35'
+                                : call.status === 'acknowledged'
+                                ? 'bg-[#DFAF71]/25 border-[#BC7E34]/35'
+                                : 'bg-white/75 border-[#003F2F]/10 opacity-70'
+                            }`}
+                          >
+                            <div className="space-y-0.5 min-w-0">
+                              <div className="text-xs font-extrabold text-[#003F2F]">
+                                Table {call.tableNumber} · {call.reason}
+                              </div>
+                              {call.note && (
+                                <div className="text-[11px] text-[#6A1413] italic">« {call.note} »</div>
+                              )}
+                              <div className="text-[10px] text-[#66706B]">
+                                {new Date(call.createdAt).toLocaleTimeString('fr-FR', {
+                                  hour: '2-digit',
+                                  minute: '2-digit',
+                                })}{' '}
+                                · {call.status === 'acknowledged' ? 'Pris en charge' : call.status === 'resolved' ? 'Résolu' : 'Sonnerie active'}
+                              </div>
+                            </div>
+                            <div className="flex items-center gap-1 shrink-0">
+                              {call.status !== 'resolved' && (
+                                <BouncyButton
+                                  onClick={() => handleWaiterStatus(call, 'resolved')}
+                                  className="px-2.5 py-1 rounded-full bg-[#61CE70] text-[#003F2F] text-[10px] font-bold flex items-center gap-1"
+                                >
+                                  <Check className="w-3 h-3" />
+                                  Traité
+                                </BouncyButton>
+                              )}
+                              <BouncyButton
+                                onClick={() => handleDeleteWaiterCall(call)}
+                                className="w-7 h-7 rounded-full bg-[#6A1413]/10 text-[#6A1413] flex items-center justify-center"
+                                aria-label="Supprimer appel"
+                              >
+                                <Trash2 className="w-3 h-3" />
+                              </BouncyButton>
+                            </div>
+                          </div>
+                        ))}
+                      </div>
+                    </div>
+                  )}
+
+                  {orders.length === 0 ? (
+                    <div className="glass-card rounded-[26px] p-10 text-center space-y-2">
+                      <ClipboardList className="w-8 h-8 mx-auto text-[#BC7E34]" />
+                      <p className="text-sm font-bold text-[#003F2F]">
+                        Aucune commande enregistrée pour l’instant
+                      </p>
+                      <p className="text-xs text-[#66706B]">
+                        Dès qu’un client valide son panier sur sa table, son ticket apparaît ici en direct.
+                      </p>
+                    </div>
+                  ) : (
+                    <div className="grid grid-cols-1 md:grid-cols-2 gap-3.5">
+                      {orders.map((ord) => (
+                        <div key={ord.id} className="glass-card rounded-[24px] p-4 space-y-3">
+                          <div className="flex items-center justify-between">
+                            <div>
+                              <span className="text-xs font-extrabold uppercase tracking-wider text-[#BC7E34]">
+                                Ticket #{ord.orderNumber} ·{' '}
+                                {ord.serviceMode === 'counter'
+                                  ? 'Comptoir'
+                                  : `Table ${ord.tableNumber}`}
+                              </span>
+                              <div className="text-[11px] text-[#66706B]">
+                                {new Date(ord.createdAt).toLocaleString('fr-FR')}
+                              </div>
+                            </div>
+                            <span className="text-lg font-extrabold text-[#003F2F]">
+                              {formatDT(ord.total, store.currency)}
+                            </span>
+                          </div>
+
+                          <div className="space-y-1 text-xs text-[#003F2F]/90 bg-[#003F2F]/4 rounded-2xl p-3">
+                            {ord.items.map((it) => (
+                              <div key={it.cartKey} className="flex justify-between">
+                                <span>
+                                  {it.quantity} × {it.name}
+                                  {it.extras.length > 0
+                                    ? ` (+${it.extras.map((e) => e.name).join(', ')})`
+                                    : ''}
+                                </span>
+                              </div>
+                            ))}
+                            {ord.note && (
+                              <div className="pt-1 text-[11px] italic text-[#6A1413]">
+                                Note : {ord.note}
+                              </div>
+                            )}
+                          </div>
+
+                          <div className="flex items-center justify-between gap-2 pt-1">
+                            <div className="flex gap-1">
+                              {(
+                                [
+                                  ['pending', 'Reçue'],
+                                  ['preparing', 'En prép.'],
+                                  ['served', 'Servie'],
+                                ] as const
+                              ).map(([st, label]) => (
+                                <BouncyButton
+                                  key={st}
+                                  onClick={() => handleOrderStatus(ord, st)}
+                                  className={`px-2.5 py-1.5 rounded-full text-[11px] font-bold ${
+                                    ord.status === st
+                                      ? st === 'served'
+                                        ? 'bg-[#61CE70] text-[#003F2F]'
+                                        : 'bg-[#003F2F] text-[#DFAF71]'
+                                      : 'bg-[#003F2F]/6 text-[#66706B]'
+                                  }`}
+                                >
+                                  {label}
+                                </BouncyButton>
+                              ))}
+                            </div>
+
+                            <BouncyButton
+                              onClick={() => onViewOrderReceipt(ord)}
+                              className="px-3 py-1.5 rounded-full bg-[#DFAF71]/35 text-[#003F2F] text-[11px] font-bold"
+                            >
+                              Voir reçu
+                            </BouncyButton>
+                          </div>
+                        </div>
+                      ))}
+                    </div>
+                  )}
+                </>
+              )}
+            </div>
+          )}
+
+          {/* TAB 4: LOYALTY CARDS, FUNNEL & CLIENT ENGAGEMENT */}
+          {tab === 'loyalty' && (
+            <div className="space-y-5">
+              <div className="flex items-center justify-between">
+                <div>
+                  <h2 className="text-lg font-bold text-[#003F2F]">
+                    Club Fidélité & Clients ({loyaltyMembers.length})
+                  </h2>
+                  <p className="text-xs text-[#66706B]">
+                    Gérez les tampons, points, cadeaux et alertes clients.
+                  </p>
+                </div>
+                <BouncyButton
+                  onClick={loadLoyalty}
+                  className="px-4 py-2 rounded-full glass-card border border-[#003F2F]/18 text-xs font-bold text-[#003F2F] flex items-center gap-1.5"
+                >
+                  <RefreshCw className={`w-3.5 h-3.5 ${loadingLoyalty ? 'animate-spin' : ''}`} />
+                  Actualiser
+                </BouncyButton>
+              </div>
+
+              {loadingLoyalty && loyaltyMembers.length === 0 ? <AdminSkeleton /> : null}
+
+              <form
+                onSubmit={(e) => {
+                  e.preventDefault();
+                  const prevCfg = loyaltyCfg;
+                  const nextCfg = { ...loyaltyCfg };
+                  runOptimistic({
+                    apply: () => {},
+                    rollback: () => setLoyaltyCfg(prevCfg),
+                    work: async () => {
+                      const saved = await api.updateLoyaltyConfig(nextCfg);
+                      setLoyaltyCfg(saved);
+                    },
+                    okMsg: 'Règles fidélité enregistrées',
+                    errPrefix: 'Règles fidélité',
+                    refreshAfter: true,
+                  });
+                }}
+                className="glass-card rounded-[26px] p-5 space-y-4"
+              >
+                <div className="flex items-center justify-between">
+                  <span className="text-sm font-bold text-[#003F2F]">
+                    Règles du Programme Fidélité
+                  </span>
+                  <label className="flex items-center gap-2 text-xs font-bold text-[#003F2F] cursor-pointer">
+                    <input
+                      type="checkbox"
+                      checked={loyaltyCfg.enabled}
+                      onChange={(e) =>
+                        setLoyaltyCfg({ ...loyaltyCfg, enabled: e.target.checked })
+                      }
+                      className="w-4 h-4 accent-[#003F2F]"
+                    />
+                    Activé
+                  </label>
+                </div>
+
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                  <label className="space-y-1 text-xs font-semibold text-[#003F2F]">
+                    Nom de la carte
+                    <input
+                      type="text"
+                      value={loyaltyCfg.cardTitle}
+                      onChange={(e) =>
+                        setLoyaltyCfg({ ...loyaltyCfg, cardTitle: e.target.value })
+                      }
+                      className="w-full px-3.5 py-2.5 rounded-2xl glass-panel border border-[#003F2F]/22 focus:outline-none focus:border-[#003F2F]/60 text-sm"
+                    />
+                  </label>
+                  <label className="space-y-1 text-xs font-semibold text-[#003F2F]">
+                    Récompense (10 tampons)
+                    <input
+                      type="text"
+                      value={loyaltyCfg.rewardTitle}
+                      onChange={(e) =>
+                        setLoyaltyCfg({ ...loyaltyCfg, rewardTitle: e.target.value })
+                      }
+                      className="w-full px-3.5 py-2.5 rounded-2xl glass-panel border border-[#003F2F]/22 focus:outline-none focus:border-[#003F2F]/60 text-sm"
+                    />
+                  </label>
+                  <label className="space-y-1 text-xs font-semibold text-[#003F2F]">
+                    Points par 1 DT
+                    <input
+                      type="number"
+                      min={1}
+                      value={loyaltyCfg.pointsPerDt}
+                      onChange={(e) =>
+                        setLoyaltyCfg({
+                          ...loyaltyCfg,
+                          pointsPerDt: Number(e.target.value) || 10,
+                        })
+                      }
+                      className="w-full px-3.5 py-2.5 rounded-2xl glass-panel border border-[#003F2F]/22 focus:outline-none focus:border-[#003F2F]/60 text-sm"
+                    />
+                  </label>
+                  <label className="space-y-1 text-xs font-semibold text-[#003F2F]">
+                    Tampons requis (max 10)
+                    <input
+                      type="number"
+                      min={4}
+                      max={10}
+                      value={loyaltyCfg.stampsRequired}
+                      onChange={(e) =>
+                        setLoyaltyCfg({
+                          ...loyaltyCfg,
+                          stampsRequired: Math.min(
+                            10,
+                            Math.max(4, Number(e.target.value) || 10)
+                          ),
+                        })
+                      }
+                      className="w-full px-3.5 py-2.5 rounded-2xl glass-panel border border-[#003F2F]/22 focus:outline-none focus:border-[#003F2F]/60 text-sm"
+                    />
+                  </label>
+                </div>
+
+                <BouncyButton
+                  type="submit"
+                  className="w-full py-3 rounded-full bg-[#003F2F] text-[#DFAF71] font-bold text-xs shadow-md"
+                >
+                  Enregistrer les règles Fidélité
+                </BouncyButton>
+              </form>
+
+              {/* Smart Email Marketing Funnel & Closed-App Retention Automation */}
+              <div className="glass-card rounded-[26px] p-5 space-y-4 border border-[#003F2F]/12">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div>
+                    <span className="text-[10px] font-bold uppercase tracking-wider text-[#BC7E34]">
+                      Stratégie E-mail Marketing & Web Push
+                    </span>
+                    <h3 className="text-sm font-extrabold text-[#003F2F]">
+                      Funnel de Rétention & Segmentation Automatique
+                    </h3>
+                  </div>
+                  <span
+                    className={`px-3 py-1 rounded-full text-[10px] font-extrabold ${
+                      emailStatus.configured
+                        ? 'bg-[#61CE70]/25 text-[#003F2F]'
+                        : 'bg-[#DFAF71]/30 text-[#003F2F]'
+                    }`}
+                  >
+                    {emailStatus.configured
+                      ? `E-mail actif : ${emailStatus.provider.toUpperCase()}`
+                      : 'SMTP/Resend non configuré · Mode Push'}
+                  </span>
+                </div>
+
+                <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5">
+                  <div className="rounded-2xl bg-[#003F2F] text-white p-3">
+                    <div className="text-[10px] uppercase tracking-wider text-[#DFAF71] font-bold">
+                      Engagés (&lt;7j)
+                    </div>
+                    <div className="text-xl font-extrabold mt-0.5">
+                      {loyaltySegments.engagedCount}
+                    </div>
+                  </div>
+                  <div className="rounded-2xl bg-[#6A1413] text-white p-3">
+                    <div className="text-[10px] uppercase tracking-wider text-[#DFAF71] font-bold">
+                      Inactifs / Cold
+                    </div>
+                    <div className="text-xl font-extrabold mt-0.5">
+                      {loyaltySegments.coldCount}
+                    </div>
+                  </div>
+                  <div className="rounded-2xl bg-[#DFAF71]/35 text-[#003F2F] p-3">
+                    <div className="text-[10px] uppercase tracking-wider text-[#BC7E34] font-bold">
+                      Proche Cadeau
+                    </div>
+                    <div className="text-xl font-extrabold mt-0.5">
+                      {loyaltySegments.nearRewardCount}
+                    </div>
+                  </div>
+                  <div className="rounded-2xl glass-panel border border-[#003F2F]/12 text-[#003F2F] p-3">
+                    <div className="text-[10px] uppercase tracking-wider text-[#66706B] font-bold">
+                      VIP · Push Actif
+                    </div>
+                    <div className="text-xl font-extrabold mt-0.5">
+                      {loyaltySegments.vipCount} · {pushSubscriberCount}
+                    </div>
+                  </div>
+                </div>
+
+                <BouncyButton
+                  onClick={async () => {
+                    if (runningCampaigns) return;
+                    setRunningCampaigns(true);
+                    try {
+                      const res = await api.runRetentionCampaigns(true);
+                      await loadLoyalty();
+                      showToast(
+                        `Campagne exécutée : ${res.notificationsCreated} alertes · ${res.pushSent} push · ${res.emailsSent} e-mails`
+                      );
+                    } catch (err) {
+                      showFailure(err instanceof Error ? err.message : 'Échec campagne auto');
+                    } finally {
+                      setRunningCampaigns(false);
+                    }
+                  }}
+                  disabled={runningCampaigns}
+                  className="w-full py-3 rounded-full bg-gradient-to-r from-[#003F2F] to-[#1D352B] text-[#DFAF71] font-extrabold text-xs shadow-md flex items-center justify-center gap-2 disabled:opacity-60"
+                >
+                  <Sparkles className="w-4 h-4" />
+                  {runningCampaigns
+                    ? 'Exécution du funnel de rétention...'
+                    : 'Lancer Campagne Auto (Cold, Proche Cadeau, VIP)'}
+                </BouncyButton>
+              </div>
+
+              <form
+                onSubmit={async (e) => {
+                  e.preventDefault();
+                  if (!notifTitle.trim() || !notifMessage.trim()) return;
+                  try {
+                    const res = await api.sendLoyaltyNotification({
+                      memberId: notifTarget,
+                      type: notifType,
+                      title: notifTitle,
+                      message: notifMessage,
+                      sendEmail: sendNotifEmail,
+                    });
+                    setNotifTitle('');
+                    setNotifMessage('');
+                    await loadLoyalty();
+                    showToast(
+                      `Envoyé à ${res.targetedCount ?? 1} client(s) · Push: ${
+                        res.pushSentCount ?? 0
+                      } · E-mail: ${res.emailSentCount ?? 0}`
+                    );
+                  } catch (err) {
+                    showFailure(err instanceof Error ? err.message : 'Échec envoi campagne');
+                  }
+                }}
+                className="glass-card rounded-[26px] p-5 space-y-3"
+              >
+                <div className="flex items-center justify-between gap-2">
+                  <div className="flex items-center gap-2 text-sm font-bold text-[#003F2F]">
+                    <Send className="w-4 h-4 text-[#BC7E34]" />
+                    Diffuser une campagne Push & E-mail ciblée
+                  </div>
+                  <label className="flex items-center gap-1.5 text-[11px] font-bold text-[#003F2F] cursor-pointer">
+                    <input
+                      type="checkbox"
+                      checked={sendNotifEmail}
+                      onChange={(e) => setSendNotifEmail(e.target.checked)}
+                      className="w-3.5 h-3.5 accent-[#003F2F]"
+                    />
+                    Envoyer E-mail
+                  </label>
+                </div>
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                  <select
+                    value={notifTarget}
+                    onChange={(e) => setNotifTarget(e.target.value)}
+                    className="px-3.5 py-2.5 rounded-2xl glass-panel border border-[#003F2F]/22 focus:outline-none focus:border-[#003F2F]/60 text-xs font-semibold text-[#003F2F]"
+                  >
+                    <option value="all">Tous les membres ({loyaltyMembers.length})</option>
+                    <option value="engaged">
+                      Segment : Engagés ({loyaltySegments.engagedCount})
+                    </option>
+                    <option value="cold">
+                      Segment : Inactifs Cold ({loyaltySegments.coldCount})
+                    </option>
+                    <option value="near_reward">
+                      Segment : Proche Cadeau ({loyaltySegments.nearRewardCount})
+                    </option>
+                    <option value="vip">Segment : VIP ({loyaltySegments.vipCount})</option>
+                    {loyaltyMembers.map((m) => (
+                      <option key={m.id} value={m.id}>
+                        {m.name} ({m.email})
+                      </option>
+                    ))}
+                  </select>
+                  <select
+                    value={notifType}
+                    onChange={(e) =>
+                      setNotifType(e.target.value as LoyaltyNotification['type'])
+                    }
+                    className="px-3.5 py-2.5 rounded-2xl glass-panel border border-[#003F2F]/22 focus:outline-none focus:border-[#003F2F]/60 text-xs font-semibold text-[#003F2F]"
+                  >
+                    <option value="offer">Offre Spéciale</option>
+                    <option value="streak">Rappel Visite / Rétention</option>
+                    <option value="stamp">Mise à jour Fidélité</option>
+                  </select>
+                </div>
                 <input
                   type="text"
-                  value={storeDraft.receiptFooterNote}
-                  onChange={(e) =>
-                    setStoreDraft({ ...storeDraft, receiptFooterNote: e.target.value })
-                  }
+                  required
+                  value={notifTitle}
+                  onChange={(e) => setNotifTitle(e.target.value)}
+                  placeholder="Objet (ex: Un Espresso offert aujourd'hui sur votre 2e boisson !)"
                   className="w-full px-3.5 py-2.5 rounded-2xl glass-panel border border-[#003F2F]/22 focus:outline-none focus:border-[#003F2F]/60 text-sm"
                 />
-              </label>
+                <textarea
+                  rows={2}
+                  required
+                  value={notifMessage}
+                  onChange={(e) => setNotifMessage(e.target.value)}
+                  placeholder="Message envoyé en Push même app fermée + E-mail marketing Click'airouan..."
+                  className="w-full px-3.5 py-2.5 rounded-2xl glass-panel border border-[#003F2F]/22 focus:outline-none focus:border-[#003F2F]/60 text-sm"
+                />
+                <BouncyButton
+                  type="submit"
+                  className="w-full py-3 rounded-full bg-[#6A1413] text-white font-bold text-xs shadow-md flex items-center justify-center gap-2"
+                >
+                  <Send className="w-3.5 h-3.5 text-[#DFAF71]" />
+                  Diffuser campagne ({loyaltyNotifications.length} envoyées)
+                </BouncyButton>
+              </form>
 
-              <BouncyButton
-                type="submit"
-                className="w-full py-3.5 rounded-full bg-[#003F2F] text-[#DFAF71] font-bold text-sm shadow-lg"
-              >
-                Enregistrer les paramètres
-              </BouncyButton>
-            </div>
+              <div className="space-y-3">
+                <div className="relative flex items-center">
+                  <Search className="w-4 h-4 text-[#66706B] absolute left-4 pointer-events-none" />
+                  <input
+                    type="text"
+                    value={memberSearch}
+                    onChange={(e) => setMemberSearch(e.target.value)}
+                    placeholder="Rechercher membre par nom, e-mail ou N° carte..."
+                    className="w-full h-11 pl-10 pr-4 rounded-full glass-card border border-[#003F2F]/22 text-sm text-[#003F2F] focus:outline-none focus:border-[#003F2F]/60"
+                  />
+                </div>
 
-            {/* Backup & Reset Card */}
-            <div className="glass-card rounded-[26px] p-5 flex flex-col sm:flex-row gap-3 items-center justify-between">
-              <BouncyButton
-                type="button"
-                onClick={handleExportJson}
-                className="w-full sm:w-auto px-5 py-3 rounded-full glass-panel border border-[#003F2F]/20 text-xs font-bold text-[#003F2F] flex items-center justify-center gap-2"
-              >
-                <Download className="w-4 h-4" />
-                Exporter la carte (JSON)
-              </BouncyButton>
-              <BouncyButton
-                type="button"
-                onClick={handleResetMenu}
-                className="w-full sm:w-auto px-5 py-3 rounded-full bg-[#6A1413]/12 text-[#6A1413] text-xs font-bold flex items-center justify-center gap-2"
-              >
-                <RotateCcw className="w-4 h-4" />
-                Réinitialiser le menu original
-              </BouncyButton>
+                {loyaltyMembers.length === 0 ? (
+                  <div className="glass-card rounded-[24px] p-8 text-center text-xs text-[#66706B]">
+                    Aucun client inscrit pour le moment. Dès qu’un client se connecte, sa fiche
+                    apparaît ici pour tamponner ses visites.
+                  </div>
+                ) : (
+                  <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+                    {loyaltyMembers
+                      .filter((m) => {
+                        const q = memberSearch.trim().toLowerCase();
+                        if (!q) return true;
+                        return (
+                          m.name.toLowerCase().includes(q) ||
+                          m.email.toLowerCase().includes(q) ||
+                          m.cardNumber.toLowerCase().includes(q)
+                        );
+                      })
+                      .map((m) => (
+                        <div key={m.id} className="glass-card rounded-[24px] p-4 space-y-3">
+                          <div className="flex items-start justify-between gap-2">
+                            <div className="min-w-0">
+                              <h3 className="text-sm font-bold text-[#003F2F] truncate">
+                                {m.name}
+                              </h3>
+                              <p className="text-[11px] text-[#66706B] truncate">{m.email}</p>
+                              <div className="flex flex-wrap items-center gap-1.5 mt-1 text-[10px] font-bold">
+                                <span className="px-2 py-0.5 rounded-full bg-[#003F2F]/8 text-[#003F2F] font-mono-receipt">
+                                  {m.cardNumber}
+                                </span>
+                                {m.birthday && (
+                                  <span className="px-2 py-0.5 rounded-full bg-[#6A1413]/10 text-[#6A1413] inline-flex items-center gap-1">
+                                    <Cake className="w-3 h-3" />
+                                    {m.birthday}
+                                  </span>
+                                )}
+                              </div>
+                            </div>
+                            <div className="text-right shrink-0">
+                              <div className="text-lg font-extrabold text-[#003F2F]">
+                                {m.points} pts
+                              </div>
+                              <div className="text-[11px] font-bold text-[#BC7E34]">
+                                {m.stamps}/{loyaltyCfg.stampsRequired} tampons
+                              </div>
+                            </div>
+                          </div>
+
+                          <div className="flex flex-wrap gap-1.5 pt-1">
+                            <BouncyButton
+                              onClick={() => {
+                                const prevMembers = loyaltyMembers;
+                                runOptimistic({
+                                  apply: () =>
+                                    setLoyaltyMembers((cur) =>
+                                      cur.map((x) => {
+                                        if (x.id !== m.id) return x;
+                                        const nextSt = (x.stamps || 0) + 1;
+                                        const req = loyaltyCfg.stampsRequired || 10;
+                                        return {
+                                          ...x,
+                                          points: (x.points || 0) + 25,
+                                          stamps: nextSt % req,
+                                          freeRewardsAvailable:
+                                            (x.freeRewardsAvailable || 0) +
+                                            (nextSt >= req ? 1 : 0),
+                                        };
+                                      })
+                                    ),
+                                  rollback: () => setLoyaltyMembers(prevMembers),
+                                  work: () =>
+                                    api.awardLoyaltyStamp({
+                                      memberId: m.id,
+                                      addStamps: 1,
+                                      addPoints: 25,
+                                    }),
+                                  okMsg: `+1 tampon ajouté pour ${m.name}`,
+                                  errPrefix: `Tampon ${m.name}`,
+                                });
+                              }}
+                              className="flex-1 py-2 px-3 rounded-full bg-[#003F2F] text-[#DFAF71] text-[11px] font-bold"
+                            >
+                              +1 Tampon (+25 pts)
+                            </BouncyButton>
+
+                            {(m.freeRewardsAvailable || 0) > 0 && (
+                              <BouncyButton
+                                onClick={() => {
+                                  const prevMembers = loyaltyMembers;
+                                  runOptimistic({
+                                    apply: () =>
+                                      setLoyaltyMembers((cur) =>
+                                        cur.map((x) =>
+                                          x.id === m.id
+                                            ? {
+                                                ...x,
+                                                freeRewardsAvailable: Math.max(
+                                                  0,
+                                                  (x.freeRewardsAvailable || 0) - 1
+                                                ),
+                                              }
+                                            : x
+                                        )
+                                      ),
+                                    rollback: () => setLoyaltyMembers(prevMembers),
+                                    work: () =>
+                                      api.awardLoyaltyStamp({
+                                        memberId: m.id,
+                                        redeemFreeReward: true,
+                                      }),
+                                    okMsg: `Récompense validée pour ${m.name}`,
+                                    errPrefix: `Cadeau ${m.name}`,
+                                  });
+                                }}
+                                className="py-2 px-3 rounded-full bg-[#61CE70] text-[#003F2F] text-[11px] font-bold inline-flex items-center gap-1"
+                              >
+                                <Gift className="w-3.5 h-3.5" />
+                                Utiliser cadeau ({m.freeRewardsAvailable})
+                              </BouncyButton>
+                            )}
+                          </div>
+                        </div>
+                      ))}
+                  </div>
+                )}
+              </div>
             </div>
-          </form>
-        )}
-      </main>
+          )}
+
+          {/* TAB 5: CLEAN MODULAR SETTINGS ACCORDION + ADMIN PASSWORD + MOBILE TIMETABLE */}
+          {tab === 'settings' && (
+            <div className="space-y-3 max-w-2xl mx-auto">
+              <form onSubmit={handleSaveSettings} className="space-y-3">
+                {/* SECTION 1: Identity */}
+                <div className="glass-card rounded-[24px] overflow-hidden border border-[#003F2F]/10">
+                  <button
+                    type="button"
+                    onClick={() =>
+                      setOpenSettingSection(openSettingSection === 'identity' ? 'hours' : 'identity')
+                    }
+                    className="w-full px-4 py-3.5 flex items-center justify-between text-start"
+                  >
+                    <div className="flex items-center gap-2.5">
+                      <Sparkles className="w-4 h-4 text-[#BC7E34]" />
+                      <span className="text-sm font-bold text-[#003F2F]">
+                        1. Identité & Textes Accueil
+                      </span>
+                    </div>
+                    <ChevronDown
+                      className={`w-4 h-4 text-[#003F2F] transition-transform ${
+                        openSettingSection === 'identity' ? 'rotate-180' : ''
+                      }`}
+                    />
+                  </button>
+                  {openSettingSection === 'identity' && (
+                    <div className="px-4 pb-4 grid grid-cols-1 sm:grid-cols-2 gap-3 border-t border-[#003F2F]/8 pt-3">
+                      <label className="space-y-1 text-xs font-semibold text-[#003F2F]">
+                        Nom du café
+                        <input
+                          type="text"
+                          value={storeDraft.name}
+                          onChange={(e) => setStoreDraft({ ...storeDraft, name: e.target.value })}
+                          className="w-full min-w-0 px-3.5 py-2.5 rounded-2xl glass-panel border border-[#003F2F]/22 text-sm"
+                        />
+                      </label>
+                      <label className="space-y-1 text-xs font-semibold text-[#003F2F]">
+                        Tagline
+                        <input
+                          type="text"
+                          value={storeDraft.tagline}
+                          onChange={(e) =>
+                            setStoreDraft({ ...storeDraft, tagline: e.target.value })
+                          }
+                          className="w-full min-w-0 px-3.5 py-2.5 rounded-2xl glass-panel border border-[#003F2F]/22 text-sm"
+                        />
+                      </label>
+                      <label className="space-y-1 text-xs font-semibold text-[#003F2F]">
+                        Titre Accueil (Ligne 1)
+                        <input
+                          type="text"
+                          value={storeDraft.heroTitle}
+                          onChange={(e) =>
+                            setStoreDraft({ ...storeDraft, heroTitle: e.target.value })
+                          }
+                          className="w-full min-w-0 px-3.5 py-2.5 rounded-2xl glass-panel border border-[#003F2F]/22 text-sm"
+                        />
+                      </label>
+                      <label className="space-y-1 text-xs font-semibold text-[#003F2F]">
+                        Titre Accueil (Ligne 2)
+                        <input
+                          type="text"
+                          value={storeDraft.heroSubtitle}
+                          onChange={(e) =>
+                            setStoreDraft({ ...storeDraft, heroSubtitle: e.target.value })
+                          }
+                          className="w-full min-w-0 px-3.5 py-2.5 rounded-2xl glass-panel border border-[#003F2F]/22 text-sm"
+                        />
+                      </label>
+                    </div>
+                  )}
+                </div>
+
+                {/* SECTION 2: Contact & Weekly Time Table (Fixed mobile width fit!) */}
+                <div className="glass-card rounded-[24px] overflow-hidden border border-[#003F2F]/10">
+                  <button
+                    type="button"
+                    onClick={() =>
+                      setOpenSettingSection(openSettingSection === 'hours' ? 'wifi' : 'hours')
+                    }
+                    className="w-full px-4 py-3.5 flex items-center justify-between text-start"
+                  >
+                    <div className="flex items-center gap-2.5">
+                      <Clock className="w-4 h-4 text-[#BC7E34]" />
+                      <span className="text-sm font-bold text-[#003F2F]">
+                        2. Contact & Horaires Hebdomadaires
+                      </span>
+                    </div>
+                    <ChevronDown
+                      className={`w-4 h-4 text-[#003F2F] transition-transform ${
+                        openSettingSection === 'hours' ? 'rotate-180' : ''
+                      }`}
+                    />
+                  </button>
+                  {openSettingSection === 'hours' && (
+                    <div className="px-3.5 sm:px-4 pb-4 space-y-3 border-t border-[#003F2F]/8 pt-3 overflow-hidden">
+                      <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                        <label className="space-y-1 text-xs font-semibold text-[#003F2F]">
+                          Téléphone
+                          <input
+                            type="text"
+                            value={storeDraft.phone}
+                            onChange={(e) =>
+                              setStoreDraft({ ...storeDraft, phone: e.target.value })
+                            }
+                            className="w-full min-w-0 px-3.5 py-2.5 rounded-2xl glass-panel border border-[#003F2F]/22 text-sm"
+                          />
+                        </label>
+                        <label className="space-y-1 text-xs font-semibold text-[#003F2F]">
+                          Résumé Horaires
+                          <input
+                            type="text"
+                            value={storeDraft.hours}
+                            onChange={(e) =>
+                              setStoreDraft({ ...storeDraft, hours: e.target.value })
+                            }
+                            className="w-full min-w-0 px-3.5 py-2.5 rounded-2xl glass-panel border border-[#003F2F]/22 text-sm"
+                          />
+                        </label>
+                      </div>
+
+                      <div className="rounded-2xl bg-[#003F2F]/[0.03] border border-[#003F2F]/12 p-3 space-y-2 overflow-hidden">
+                        <div className="text-[11px] font-bold text-[#003F2F]">
+                          Planning Lun – Dim (format mobile ajusté)
+                        </div>
+                        <div className="space-y-1.5">
+                          {(storeDraft.weeklyHours || DEFAULT_WEEKLY_HOURS).map((day, dIdx) => (
+                            <div
+                              key={day.key}
+                              data-testid="timetable-row"
+                              className="grid grid-cols-[36px_minmax(0,1fr)_minmax(0,1fr)_auto] items-center gap-1.5 text-xs w-full min-w-0"
+                            >
+                              <span className="font-bold text-[#003F2F] truncate">
+                                {DAY_LABELS_FR[day.key]}
+                              </span>
+                              <input
+                                type="text"
+                                size={5}
+                                disabled={day.closed}
+                                value={day.open}
+                                onChange={(e) => {
+                                  const next = [...(storeDraft.weeklyHours || DEFAULT_WEEKLY_HOURS)];
+                                  next[dIdx] = { ...next[dIdx], open: e.target.value };
+                                  setStoreDraft({ ...storeDraft, weeklyHours: next });
+                                }}
+                                className="min-w-0 w-full px-2 py-2 rounded-xl bg-white border border-[#003F2F]/22 text-xs text-center text-[#003F2F] disabled:opacity-45"
+                              />
+                              <input
+                                type="text"
+                                size={5}
+                                disabled={day.closed}
+                                value={day.close}
+                                onChange={(e) => {
+                                  const next = [...(storeDraft.weeklyHours || DEFAULT_WEEKLY_HOURS)];
+                                  next[dIdx] = { ...next[dIdx], close: e.target.value };
+                                  setStoreDraft({ ...storeDraft, weeklyHours: next });
+                                }}
+                                className="min-w-0 w-full px-2 py-2 rounded-xl bg-white border border-[#003F2F]/22 text-xs text-center text-[#003F2F] disabled:opacity-45"
+                              />
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  const next = [...(storeDraft.weeklyHours || DEFAULT_WEEKLY_HOURS)];
+                                  next[dIdx] = { ...next[dIdx], closed: !next[dIdx].closed };
+                                  setStoreDraft({ ...storeDraft, weeklyHours: next });
+                                }}
+                                className={`px-2.5 py-1.5 rounded-full text-[10px] font-bold shrink-0 ${
+                                  day.closed
+                                    ? 'bg-[#6A1413] text-white'
+                                    : 'bg-[#61CE70]/25 text-[#003F2F]'
+                                }`}
+                              >
+                                {day.closed ? 'Fermé' : 'Ouvert'}
+                              </button>
+                            </div>
+                          ))}
+                        </div>
+                      </div>
+                    </div>
+                  )}
+                </div>
+
+                {/* SECTION 3: Wi-Fi & Table Service */}
+                <div className="glass-card rounded-[24px] overflow-hidden border border-[#003F2F]/10">
+                  <button
+                    type="button"
+                    onClick={() =>
+                      setOpenSettingSection(openSettingSection === 'wifi' ? 'receipt' : 'wifi')
+                    }
+                    className="w-full px-4 py-3.5 flex items-center justify-between text-start"
+                  >
+                    <div className="flex items-center gap-2.5">
+                      <Wifi className="w-4 h-4 text-[#BC7E34]" />
+                      <span className="text-sm font-bold text-[#003F2F]">
+                        3. Wi-Fi, Tables & Devise
+                      </span>
+                    </div>
+                    <ChevronDown
+                      className={`w-4 h-4 text-[#003F2F] transition-transform ${
+                        openSettingSection === 'wifi' ? 'rotate-180' : ''
+                      }`}
+                    />
+                  </button>
+                  {openSettingSection === 'wifi' && (
+                    <div className="px-4 pb-4 grid grid-cols-1 sm:grid-cols-2 gap-3 border-t border-[#003F2F]/8 pt-3">
+                      <label className="space-y-1 text-xs font-semibold text-[#003F2F]">
+                        Réseau Wi-Fi (SSID)
+                        <input
+                          type="text"
+                          value={storeDraft.wifiSsid || ''}
+                          onChange={(e) =>
+                            setStoreDraft({ ...storeDraft, wifiSsid: e.target.value })
+                          }
+                          placeholder="Click'airouan_Guest"
+                          className="w-full min-w-0 px-3.5 py-2.5 rounded-2xl glass-panel border border-[#003F2F]/22 text-sm"
+                        />
+                      </label>
+                      <label className="space-y-1 text-xs font-semibold text-[#003F2F]">
+                        Mot de passe Wi-Fi
+                        <input
+                          type="text"
+                          value={storeDraft.wifiPassword || ''}
+                          onChange={(e) =>
+                            setStoreDraft({ ...storeDraft, wifiPassword: e.target.value })
+                          }
+                          className="w-full min-w-0 px-3.5 py-2.5 rounded-2xl glass-panel border border-[#003F2F]/22 text-sm"
+                        />
+                      </label>
+                      <label className="space-y-1 text-xs font-semibold text-[#003F2F]">
+                        Nombre de tables
+                        <input
+                          type="number"
+                          min={1}
+                          max={99}
+                          value={storeDraft.tableCount}
+                          onChange={(e) =>
+                            setStoreDraft({
+                              ...storeDraft,
+                              tableCount: Number(e.target.value) || 20,
+                            })
+                          }
+                          className="w-full min-w-0 px-3.5 py-2.5 rounded-2xl glass-panel border border-[#003F2F]/22 text-sm"
+                        />
+                      </label>
+                      <label className="space-y-1 text-xs font-semibold text-[#003F2F]">
+                        Devise
+                        <input
+                          type="text"
+                          value={storeDraft.currency}
+                          onChange={(e) =>
+                            setStoreDraft({ ...storeDraft, currency: e.target.value })
+                          }
+                          className="w-full min-w-0 px-3.5 py-2.5 rounded-2xl glass-panel border border-[#003F2F]/22 text-sm"
+                        />
+                      </label>
+                    </div>
+                  )}
+                </div>
+
+                {/* SECTION 4: Receipt Texts, Social Links & Data Backup */}
+                <div className="glass-card rounded-[24px] overflow-hidden border border-[#003F2F]/10">
+                  <button
+                    type="button"
+                    onClick={() =>
+                      setOpenSettingSection(openSettingSection === 'receipt' ? 'security' : 'receipt')
+                    }
+                    className="w-full px-4 py-3.5 flex items-center justify-between text-start"
+                  >
+                    <div className="flex items-center gap-2.5">
+                      <Download className="w-4 h-4 text-[#BC7E34]" />
+                      <span className="text-sm font-bold text-[#003F2F]">
+                        4. Reçu, Réseaux & Sauvegarde
+                      </span>
+                    </div>
+                    <ChevronDown
+                      className={`w-4 h-4 text-[#003F2F] transition-transform ${
+                        openSettingSection === 'receipt' ? 'rotate-180' : ''
+                      }`}
+                    />
+                  </button>
+                  {openSettingSection === 'receipt' && (
+                    <div className="px-4 pb-4 space-y-3 border-t border-[#003F2F]/8 pt-3">
+                      <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                        <label className="space-y-1 text-xs font-semibold text-[#003F2F]">
+                          Salutation Reçu
+                          <input
+                            type="text"
+                            value={storeDraft.receiptGreeting}
+                            onChange={(e) =>
+                              setStoreDraft({ ...storeDraft, receiptGreeting: e.target.value })
+                            }
+                            className="w-full min-w-0 px-3.5 py-2.5 rounded-2xl glass-panel border border-[#003F2F]/22 text-sm"
+                          />
+                        </label>
+                        <label className="space-y-1 text-xs font-semibold text-[#003F2F]">
+                          Note Pied de Ticket
+                          <input
+                            type="text"
+                            value={storeDraft.receiptFooterNote}
+                            onChange={(e) =>
+                              setStoreDraft({ ...storeDraft, receiptFooterNote: e.target.value })
+                            }
+                            className="w-full min-w-0 px-3.5 py-2.5 rounded-2xl glass-panel border border-[#003F2F]/22 text-sm"
+                          />
+                        </label>
+                        <label className="space-y-1 text-xs font-semibold text-[#003F2F]">
+                          Instagram
+                          <input
+                            type="url"
+                            value={storeDraft.instagramUrl || ''}
+                            onChange={(e) =>
+                              setStoreDraft({ ...storeDraft, instagramUrl: e.target.value })
+                            }
+                            className="w-full min-w-0 px-3.5 py-2.5 rounded-2xl glass-panel border border-[#003F2F]/22 text-sm"
+                          />
+                        </label>
+                        <label className="space-y-1 text-xs font-semibold text-[#003F2F]">
+                          Facebook
+                          <input
+                            type="url"
+                            value={storeDraft.facebookUrl || ''}
+                            onChange={(e) =>
+                              setStoreDraft({ ...storeDraft, facebookUrl: e.target.value })
+                            }
+                            className="w-full min-w-0 px-3.5 py-2.5 rounded-2xl glass-panel border border-[#003F2F]/22 text-sm"
+                          />
+                        </label>
+                      </div>
+
+                      <div className="flex flex-col sm:flex-row gap-2.5 pt-1">
+                        <BouncyButton
+                          type="button"
+                          onClick={handleExportJson}
+                          className="flex-1 py-2.5 px-4 rounded-full glass-panel border border-[#003F2F]/20 text-xs font-bold text-[#003F2F] flex items-center justify-center gap-2"
+                        >
+                          <Download className="w-3.5 h-3.5" />
+                          Exporter JSON
+                        </BouncyButton>
+                        <BouncyButton
+                          type="button"
+                          onClick={handleResetMenu}
+                          className="flex-1 py-2.5 px-4 rounded-full bg-[#6A1413]/12 text-[#6A1413] text-xs font-bold flex items-center justify-center gap-2"
+                        >
+                          <RotateCcw className="w-3.5 h-3.5" />
+                          Réinitialiser menu
+                        </BouncyButton>
+                      </div>
+                    </div>
+                  )}
+                </div>
+
+                <BouncyButton
+                  type="submit"
+                  className="w-full py-3.5 rounded-full bg-[#003F2F] text-[#DFAF71] font-bold text-sm shadow-lg"
+                >
+                  Enregistrer les paramètres du café
+                </BouncyButton>
+              </form>
+
+              {/* SECTION 5: Dedicated Admin Password / PIN Changer */}
+              <div className="glass-card rounded-[24px] overflow-hidden border border-[#003F2F]/15">
+                <button
+                  type="button"
+                  onClick={() =>
+                    setOpenSettingSection(openSettingSection === 'security' ? 'identity' : 'security')
+                  }
+                  className="w-full px-4 py-3.5 flex items-center justify-between text-start"
+                >
+                  <div className="flex items-center gap-2.5">
+                    <KeyRound className="w-4 h-4 text-[#6A1413]" />
+                    <span className="text-sm font-bold text-[#003F2F]">
+                      5. Sécurité & Mot de passe Admin
+                    </span>
+                  </div>
+                  <ChevronDown
+                    className={`w-4 h-4 text-[#003F2F] transition-transform ${
+                      openSettingSection === 'security' ? 'rotate-180' : ''
+                    }`}
+                  />
+                </button>
+                {openSettingSection === 'security' && (
+                  <form
+                    onSubmit={handleChangePasswordSubmit}
+                    className="px-4 pb-4 space-y-3 border-t border-[#003F2F]/8 pt-3"
+                  >
+                    <label className="block space-y-1 text-xs font-semibold text-[#003F2F]">
+                      Mot de passe actuel
+                      <input
+                        type="password"
+                        required
+                        value={pwdCurrent}
+                        onChange={(e) => setPwdCurrent(e.target.value)}
+                        placeholder="Actuel (défaut : 1234)"
+                        className="w-full min-w-0 px-3.5 py-2.5 rounded-2xl glass-panel border border-[#003F2F]/22 text-sm"
+                      />
+                    </label>
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                      <label className="space-y-1 text-xs font-semibold text-[#003F2F]">
+                        Nouveau mot de passe (min 4 car.)
+                        <input
+                          type="password"
+                          required
+                          minLength={4}
+                          value={pwdNew}
+                          onChange={(e) => setPwdNew(e.target.value)}
+                          placeholder="Nouveau..."
+                          className="w-full min-w-0 px-3.5 py-2.5 rounded-2xl glass-panel border border-[#003F2F]/22 text-sm"
+                        />
+                      </label>
+                      <label className="space-y-1 text-xs font-semibold text-[#003F2F]">
+                        Confirmer le nouveau
+                        <input
+                          type="password"
+                          required
+                          minLength={4}
+                          value={pwdConfirm}
+                          onChange={(e) => setPwdConfirm(e.target.value)}
+                          placeholder="Confirmer..."
+                          className="w-full min-w-0 px-3.5 py-2.5 rounded-2xl glass-panel border border-[#003F2F]/22 text-sm"
+                        />
+                      </label>
+                    </div>
+                    {pwdError && (
+                      <p className="text-xs font-bold text-[#6A1413] bg-[#6A1413]/10 rounded-xl px-3 py-2">
+                        {pwdError}
+                      </p>
+                    )}
+                    <BouncyButton
+                      type="submit"
+                      disabled={pwdSaving}
+                      className="w-full py-3 rounded-full bg-[#6A1413] text-white font-bold text-xs shadow-md disabled:opacity-60"
+                    >
+                      {pwdSaving ? 'Vérification...' : 'Mettre à jour le mot de passe Admin'}
+                    </BouncyButton>
+                  </form>
+                )}
+              </div>
+            </div>
+          )}
+        </main>
       )}
+
+      {/* ============ PERSISTENT WAITER SONAR POP-UP MODAL (Stops ONLY on explicit waiter interaction) ============ */}
+      <AnimatePresence>
+        {hasPendingWaiter && (
+          <motion.div
+            initial={{ opacity: 0 }}
+            animate={{ opacity: 1 }}
+            exit={{ opacity: 0 }}
+            className="fixed inset-0 z-[85] bg-black/75 backdrop-blur-md flex items-center justify-center p-4"
+          >
+            <motion.div
+              initial={{ scale: 0.9, y: 18 }}
+              animate={{ scale: 1, y: 0 }}
+              exit={{ scale: 0.92, y: 18 }}
+              transition={SPRING_BOUNCY}
+              onClick={(e) => e.stopPropagation()}
+              className="w-full max-w-sm rounded-[32px] bg-[#FAF9F5] border-2 border-[#6A1413] shadow-[0_24px_60px_rgba(106,20,19,0.5)] p-6 space-y-5 text-center"
+            >
+              {/* Animated Concentric Sonar Pulse */}
+              <div className="relative w-20 h-20 mx-auto flex items-center justify-center">
+                <span className="absolute inset-0 rounded-full bg-[#6A1413]/35 animate-ping" />
+                <div className="relative w-16 h-16 rounded-full bg-[#6A1413] text-[#DFAF71] flex items-center justify-center shadow-xl">
+                  <BellRing className="w-8 h-8 animate-bounce" />
+                </div>
+              </div>
+
+              <div className="space-y-1">
+                <span className="inline-block px-3 py-0.5 rounded-full bg-[#6A1413]/12 text-[#6A1413] text-[10px] font-extrabold uppercase tracking-wider">
+                  Sonar Serveur Actif · {pendingWaiterCalls.length} en attente
+                </span>
+                <h2 className="text-2xl font-extrabold text-[#003F2F]">
+                  Appel en Salle !
+                </h2>
+              </div>
+
+              <div className="space-y-2.5 max-h-60 overflow-y-auto no-scrollbar text-start">
+                {pendingWaiterCalls.map((call) => (
+                  <div
+                    key={call.id}
+                    className="rounded-2xl bg-white border border-[#6A1413]/25 p-3.5 space-y-2.5 shadow-sm"
+                  >
+                    <div className="flex items-start justify-between gap-2">
+                      <div>
+                        <div className="text-base font-extrabold text-[#003F2F]">
+                          Table {call.tableNumber}
+                        </div>
+                        <div className="text-xs font-bold text-[#6A1413]">{call.reason}</div>
+                        {call.note && (
+                          <p className="text-xs italic text-[#66706B] mt-0.5">« {call.note} »</p>
+                        )}
+                      </div>
+                      <span className="text-[11px] font-mono-receipt text-[#66706B]">
+                        {new Date(call.createdAt).toLocaleTimeString('fr-FR', {
+                          hour: '2-digit',
+                          minute: '2-digit',
+                        })}
+                      </span>
+                    </div>
+
+                    <div className="grid grid-cols-2 gap-2">
+                      <BouncyButton
+                        onClick={() => handleWaiterStatus(call, 'acknowledged')}
+                        className="py-2.5 px-3 rounded-full bg-[#003F2F] text-[#DFAF71] text-xs font-extrabold shadow-sm"
+                      >
+                        J'y vais · Acquitter
+                      </BouncyButton>
+                      <BouncyButton
+                        onClick={() => handleWaiterStatus(call, 'resolved')}
+                        className="py-2.5 px-3 rounded-full bg-[#61CE70] text-[#003F2F] text-xs font-extrabold shadow-sm"
+                      >
+                        Marquer Résolu
+                      </BouncyButton>
+                    </div>
+                  </div>
+                ))}
+              </div>
+            </motion.div>
+          </motion.div>
+        )}
+      </AnimatePresence>
+
+      {/* ============ REAL SWIPE-TO-DELETE CONFIRMATION POP-UP ============ */}
+      <AnimatePresence>
+        {confirmDeleteItem && (
+          <motion.div
+            initial={{ opacity: 0 }}
+            animate={{ opacity: 1 }}
+            exit={{ opacity: 0 }}
+            onClick={() => setConfirmDeleteItem(null)}
+            className="fixed inset-0 z-[80] bg-black/60 backdrop-blur-sm flex items-center justify-center p-4"
+          >
+            <motion.div
+              initial={{ scale: 0.9, y: 14 }}
+              animate={{ scale: 1, y: 0 }}
+              exit={{ scale: 0.9, y: 14 }}
+              transition={SPRING_BOUNCY}
+              onClick={(e) => e.stopPropagation()}
+              className="w-full max-w-sm rounded-[28px] bg-[#FAF9F5] border border-[#6A1413]/25 p-5 shadow-2xl space-y-4"
+            >
+              <div className="flex items-center gap-3">
+                <div className="w-14 h-14 rounded-2xl overflow-hidden bg-[#EFECE4] shrink-0">
+                  {confirmDeleteItem.image ? (
+                    <img
+                      src={confirmDeleteItem.image}
+                      alt={confirmDeleteItem.name}
+                      className="w-full h-full object-cover"
+                    />
+                  ) : (
+                    <div className="w-full h-full flex items-center justify-center text-[#6A1413]">
+                      <Trash2 className="w-5 h-5" />
+                    </div>
+                  )}
+                </div>
+                <div className="min-w-0">
+                  <span className="text-[10px] font-extrabold uppercase tracking-wider text-[#6A1413]">
+                    Confirmation de suppression
+                  </span>
+                  <h3 className="text-base font-extrabold text-[#003F2F] truncate">
+                    {confirmDeleteItem.name}
+                  </h3>
+                  <p className="text-xs font-bold text-[#BC7E34]">
+                    {formatDT(confirmDeleteItem.price, store.currency)}
+                  </p>
+                </div>
+              </div>
+
+              <p className="text-xs text-[#66706B] leading-relaxed">
+                Voulez-vous vraiment supprimer définitivement cet article du menu ?
+              </p>
+
+              <div className="grid grid-cols-2 gap-2.5 pt-1">
+                <BouncyButton
+                  onClick={() => setConfirmDeleteItem(null)}
+                  className="py-3 rounded-full glass-card border border-[#003F2F]/15 text-xs font-bold text-[#003F2F]"
+                >
+                  Annuler
+                </BouncyButton>
+                <BouncyButton
+                  onClick={() => handleConfirmDeleteReal(confirmDeleteItem)}
+                  className="py-3 rounded-full bg-[#6A1413] text-white text-xs font-extrabold shadow-md"
+                >
+                  Supprimer pour de vrai
+                </BouncyButton>
+              </div>
+            </motion.div>
+          </motion.div>
+        )}
+      </AnimatePresence>
 
       {/* MOBILE-FIRST ITEM EDITOR SHEET */}
       <AnimatePresence>
@@ -1979,15 +2918,10 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
               </div>
 
               <div className="overflow-y-auto px-5 py-4 space-y-4">
-                {/* Photo Upload + URL Preview */}
                 <div className="flex items-center gap-4">
                   <div className="w-22 h-22 rounded-[20px] overflow-hidden bg-[#EFECE4] shrink-0 border border-[#003F2F]/10">
                     {editingItem.image ? (
-                      <img
-                        src={editingItem.image}
-                        alt=""
-                        className="w-full h-full object-cover"
-                      />
+                      <img src={editingItem.image} alt="" className="w-full h-full object-cover" />
                     ) : (
                       <div className="w-full h-full flex items-center justify-center text-[#66706B]">
                         <ImagePlus className="w-6 h-6" />
@@ -2015,9 +2949,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                     <input
                       type="text"
                       value={editingItem.image || ''}
-                      onChange={(e) =>
-                        setEditingItem({ ...editingItem, image: e.target.value })
-                      }
+                      onChange={(e) => setEditingItem({ ...editingItem, image: e.target.value })}
                       placeholder="Ou URL / chemin image..."
                       className="w-full px-3 py-2 rounded-xl glass-card border border-[#003F2F]/22 focus:outline-none focus:border-[#003F2F]/60 text-xs text-[#003F2F]"
                     />
@@ -2031,11 +2963,9 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                       type="text"
                       required
                       value={editingItem.name || ''}
-                      onChange={(e) =>
-                        setEditingItem({ ...editingItem, name: e.target.value })
-                      }
+                      onChange={(e) => setEditingItem({ ...editingItem, name: e.target.value })}
                       placeholder="Ex: Crêpe Dubaï"
-                      className="w-full px-3.5 py-2.5 rounded-2xl glass-card border border-[#003F2F]/22 focus:outline-none focus:border-[#003F2F]/60 text-sm"
+                      className="w-full px-3.5 py-2.5 rounded-2xl glass-card border border-[#003F2F]/22 text-sm"
                     />
                   </label>
 
@@ -2046,7 +2976,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                       onChange={(e) =>
                         setEditingItem({ ...editingItem, categoryId: e.target.value })
                       }
-                      className="w-full px-3.5 py-2.5 rounded-2xl glass-card border border-[#003F2F]/22 focus:outline-none focus:border-[#003F2F]/60 text-sm bg-white"
+                      className="w-full px-3.5 py-2.5 rounded-2xl glass-card border border-[#003F2F]/22 text-sm bg-white"
                     >
                       {sortedCategories.map((c) => (
                         <option key={c.id} value={c.id}>
@@ -2067,7 +2997,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                       onChange={(e) =>
                         setEditingItem({ ...editingItem, price: Number(e.target.value) })
                       }
-                      className="w-full px-3.5 py-2.5 rounded-2xl glass-card border border-[#003F2F]/22 focus:outline-none focus:border-[#003F2F]/60 text-sm"
+                      className="w-full px-3.5 py-2.5 rounded-2xl glass-card border border-[#003F2F]/22 text-sm"
                     />
                   </label>
 
@@ -2079,8 +3009,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                       onChange={(e) =>
                         setEditingItem({ ...editingItem, description: e.target.value })
                       }
-                      placeholder="Ex: Crêpes sucrées, Home made..."
-                      className="w-full px-3.5 py-2.5 rounded-2xl glass-card border border-[#003F2F]/22 focus:outline-none focus:border-[#003F2F]/60 text-sm"
+                      className="w-full px-3.5 py-2.5 rounded-2xl glass-card border border-[#003F2F]/22 text-sm"
                     />
                   </label>
 
@@ -2092,13 +3021,11 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                       onChange={(e) =>
                         setEditingItem({ ...editingItem, ingredient: e.target.value })
                       }
-                      placeholder="Ex: Nutella, kunafa, pâte pistache..."
-                      className="w-full px-3.5 py-2.5 rounded-2xl glass-card border border-[#003F2F]/22 focus:outline-none focus:border-[#003F2F]/60 text-sm"
+                      className="w-full px-3.5 py-2.5 rounded-2xl glass-card border border-[#003F2F]/22 text-sm"
                     />
                   </label>
                 </div>
 
-                {/* Variants Editor (S/M/L etc.) */}
                 <div className="space-y-2">
                   <div className="flex items-center justify-between">
                     <span className="text-xs font-bold text-[#003F2F]">
@@ -2110,7 +3037,13 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                         const cur = editingItem.variants || [];
                         setEditingItem({
                           ...editingItem,
-                          variants: [...cur, { label: cur.length === 0 ? 'S' : cur.length === 1 ? 'M' : 'L', priceDelta: 0 }],
+                          variants: [
+                            ...cur,
+                            {
+                              label: cur.length === 0 ? 'S' : cur.length === 1 ? 'M' : 'L',
+                              priceDelta: 0,
+                            },
+                          ],
                         });
                       }}
                       className="text-xs font-bold text-[#BC7E34]"
@@ -2129,7 +3062,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                           setEditingItem({ ...editingItem, variants: next });
                         }}
                         placeholder="Taille (ex: M)"
-                        className="flex-1 px-3 py-2 rounded-xl glass-card border border-[#003F2F]/22 focus:outline-none focus:border-[#003F2F]/60 text-xs"
+                        className="flex-1 px-3 py-2 rounded-xl glass-card border border-[#003F2F]/22 text-xs"
                       />
                       <input
                         type="number"
@@ -2141,7 +3074,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                           setEditingItem({ ...editingItem, variants: next });
                         }}
                         placeholder="+DT"
-                        className="w-24 px-3 py-2 rounded-xl glass-card border border-[#003F2F]/22 focus:outline-none focus:border-[#003F2F]/60 text-xs"
+                        className="w-24 px-3 py-2 rounded-xl glass-card border border-[#003F2F]/22 text-xs"
                       />
                       <button
                         type="button"
@@ -2157,7 +3090,6 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                   ))}
                 </div>
 
-                {/* Status Toggles */}
                 <div className="flex flex-wrap gap-2 pt-1">
                   {(
                     [
@@ -2171,13 +3103,9 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                       <BouncyButton
                         key={field}
                         type="button"
-                        onClick={() =>
-                          setEditingItem({ ...editingItem, [field]: !active })
-                        }
+                        onClick={() => setEditingItem({ ...editingItem, [field]: !active })}
                         className={`px-3.5 py-2 rounded-full text-xs font-bold flex items-center gap-1.5 ${
-                          active
-                            ? 'bg-[#003F2F] text-[#DFAF71]'
-                            : 'glass-card text-[#66706B]'
+                          active ? 'bg-[#003F2F] text-[#DFAF71]' : 'glass-card text-[#66706B]'
                         }`}
                       >
                         {active && <Check className="w-3.5 h-3.5 text-[#61CE70]" />}
@@ -2189,21 +3117,11 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
               </div>
 
               <div className="px-5 py-3.5 border-t border-[#003F2F]/8 flex items-center gap-2.5 safe-pb">
-                {!isNewItem && editingItem.id && (
-                  <BouncyButton
-                    type="button"
-                    onClick={() => handleDeleteItem(editingItem as MenuItem)}
-                    className="w-11 h-11 rounded-full bg-[#6A1413]/12 text-[#6A1413] flex items-center justify-center shrink-0"
-                  >
-                    <Trash2 className="w-4.5 h-4.5" />
-                  </BouncyButton>
-                )}
                 <BouncyButton
                   type="submit"
-                  disabled={savingItem}
                   className="flex-1 h-11.5 rounded-full bg-[#003F2F] text-[#DFAF71] font-bold text-sm shadow-lg"
                 >
-                  {savingItem ? 'Enregistrement...' : 'Enregistrer les modifications'}
+                  Enregistrer les modifications
                 </BouncyButton>
               </div>
             </motion.form>
@@ -2250,7 +3168,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                   required
                   value={editingCat.name || ''}
                   onChange={(e) => setEditingCat({ ...editingCat, name: e.target.value })}
-                  className="w-full px-3.5 py-2.5 rounded-2xl glass-card border border-[#003F2F]/22 focus:outline-none focus:border-[#003F2F]/60 text-sm"
+                  className="w-full px-3.5 py-2.5 rounded-2xl glass-card border border-[#003F2F]/22 text-sm"
                 />
               </label>
 
@@ -2283,7 +3201,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                     value={editingCat.image || ''}
                     onChange={(e) => setEditingCat({ ...editingCat, image: e.target.value })}
                     placeholder="Chemin ou URL image..."
-                    className="w-full px-3 py-1.5 rounded-xl glass-card border border-[#003F2F]/22 focus:outline-none focus:border-[#003F2F]/60 text-xs"
+                    className="w-full px-3 py-1.5 rounded-xl glass-card border border-[#003F2F]/22 text-xs"
                   />
                 </div>
               </div>

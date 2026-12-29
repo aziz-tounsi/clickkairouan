@@ -119,6 +119,21 @@ export async function fetchMenu(): Promise<MenuPayload> {
   return local || getSeedMenu();
 }
 
+async function assertOkJson<T>(res: Response, fallbackMsg: string): Promise<T> {
+  const ct = res.headers.get('content-type') || '';
+  if (ct.includes('application/json')) {
+    const data = await res.json();
+    if (!res.ok) {
+      throw new Error((data as { error?: string })?.error || fallbackMsg);
+    }
+    return data as T;
+  }
+  if (!res.ok) {
+    throw new Error(`${fallbackMsg} (${res.status})`);
+  }
+  return {} as T;
+}
+
 export async function verifyAdminPin(pin: string): Promise<boolean> {
   try {
     const res = await fetch('/api/admin/login', {
@@ -132,33 +147,38 @@ export async function verifyAdminPin(pin: string): Promise<boolean> {
       return Boolean(data?.ok);
     }
   } catch {
-    // fallback
+    // fallback if offline
   }
   const local = getLocalMenu() || getSeedMenu();
   return pin.trim() === String(local.store.adminPin || '1234').trim();
 }
 
+export async function changeAdminPassword(currentPin: string, newPin: string): Promise<{ ok: boolean }> {
+  const res = await fetch('/api/admin/change-password', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ currentPin, newPin }),
+  });
+  return assertOkJson<{ ok: boolean }>(res, 'Échec du changement de mot de passe');
+}
+
 export async function updateStoreConfig(patch: Partial<StoreConfig>): Promise<StoreConfig> {
+  const res = await fetch('/api/store', {
+    method: 'PUT',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(patch),
+  });
+  const saved = await assertOkJson<StoreConfig>(res, 'Échec de sauvegarde des paramètres');
   const local = getLocalMenu() || getSeedMenu();
-  const nextStore = { ...local.store, ...patch };
-  setLocalMenu({ ...local, store: nextStore }, true);
-  try {
-    const res = await fetch('/api/store', {
-      method: 'PUT',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify(patch),
-    });
-    if (isJsonResponse(res)) return (await res.json()) as StoreConfig;
-  } catch {
-    // offline fallback already saved locally
-  }
-  return nextStore;
+  setLocalMenu({ ...local, store: saved }, true);
+  return saved;
 }
 
 export async function createMenuItem(item: Partial<MenuItem>): Promise<MenuItem> {
   const local = getLocalMenu() || getSeedMenu();
   const maxOrder = local.items.reduce((m, it) => Math.max(m, it.order || 0), 0);
-  const optimistic: MenuItem = {
+  const nowIso = new Date().toISOString();
+  const payload: MenuItem = {
     id: item.id || `item_${Date.now()}`,
     categoryId: String(item.categoryId || local.categories[0]?.id || ''),
     name: String(item.name || 'Nouvel article').trim(),
@@ -172,141 +192,111 @@ export async function createMenuItem(item: Partial<MenuItem>): Promise<MenuItem>
     isNew: Boolean(item.isNew),
     rating: Number(item.rating) || 4.8,
     variants: Array.isArray(item.variants) ? item.variants : [],
+    createdAt: item.createdAt || nowIso,
+    updatedAt: nowIso,
   };
-  try {
-    const res = await fetch('/api/items', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify(optimistic),
-    });
-    if (isJsonResponse(res)) {
-      const saved = (await res.json()) as MenuItem;
-      setLocalMenu({ ...local, items: [...local.items, saved] }, true);
-      return saved;
-    }
-  } catch {
-    // fallback
-  }
-  setLocalMenu({ ...local, items: [...local.items, optimistic] }, true);
-  return optimistic;
+  const res = await fetch('/api/items', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(payload),
+  });
+  const saved = await assertOkJson<MenuItem>(res, 'Échec de création de l’article');
+  setLocalMenu({ ...local, items: [...local.items, saved] }, true);
+  return saved;
 }
 
 export async function updateMenuItem(id: string, patch: Partial<MenuItem>): Promise<MenuItem> {
+  const res = await fetch(`/api/items/${encodeURIComponent(id)}`, {
+    method: 'PUT',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(patch),
+  });
+  const saved = await assertOkJson<MenuItem>(res, 'Échec de mise à jour de l’article');
   const local = getLocalMenu() || getSeedMenu();
-  const updatedItems = local.items.map((it) => (it.id === id ? { ...it, ...patch } : it));
-  setLocalMenu({ ...local, items: updatedItems }, true);
-  try {
-    const res = await fetch(`/api/items/${encodeURIComponent(id)}`, {
-      method: 'PUT',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify(patch),
-    });
-    if (isJsonResponse(res)) return (await res.json()) as MenuItem;
-  } catch {
-    // fallback
-  }
-  return updatedItems.find((it) => it.id === id)!;
+  setLocalMenu(
+    { ...local, items: local.items.map((it) => (it.id === id ? saved : it)) },
+    true
+  );
+  return saved;
 }
 
 export async function deleteMenuItem(id: string): Promise<void> {
+  const res = await fetch(`/api/items/${encodeURIComponent(id)}`, { method: 'DELETE' });
+  await assertOkJson<{ ok: boolean }>(res, 'Échec de suppression de l’article');
   const local = getLocalMenu() || getSeedMenu();
   setLocalMenu({ ...local, items: local.items.filter((it) => it.id !== id) }, true);
-  try {
-    await fetch(`/api/items/${encodeURIComponent(id)}`, { method: 'DELETE' });
-  } catch {
-    // ignore
-  }
 }
 
 export async function reorderMenuItems(orderedIds: string[]): Promise<void> {
+  const res = await fetch('/api/items/reorder', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ orderedIds }),
+  });
+  await assertOkJson<MenuItem[]>(res, 'Échec de réorganisation des articles');
   const local = getLocalMenu() || getSeedMenu();
   const map = new Map(orderedIds.map((id, i) => [id, i + 1]));
   const next = local.items
     .map((it) => ({ ...it, order: map.get(it.id) ?? it.order }))
     .sort((a, b) => a.order - b.order);
   setLocalMenu({ ...local, items: next }, true);
-  try {
-    await fetch('/api/items/reorder', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ orderedIds }),
-    });
-  } catch {
-    // ignore
-  }
 }
 
 export async function createCategory(cat: Partial<Category>): Promise<Category> {
   const local = getLocalMenu() || getSeedMenu();
   const maxOrder = local.categories.reduce((m, c) => Math.max(m, c.order || 0), 0);
-  const optimistic: Category = {
+  const payload: Category = {
     id: cat.id || `cat_${Date.now()}`,
     name: String(cat.name || 'Nouvelle catégorie').trim(),
     order: cat.order ?? maxOrder + 1,
     image: cat.image || '',
     visible: cat.visible !== false,
   };
-  try {
-    const res = await fetch('/api/categories', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify(optimistic),
-    });
-    if (isJsonResponse(res)) {
-      const saved = (await res.json()) as Category;
-      setLocalMenu({ ...local, categories: [...local.categories, saved] }, true);
-      return saved;
-    }
-  } catch {
-    // fallback
-  }
-  setLocalMenu({ ...local, categories: [...local.categories, optimistic] }, true);
-  return optimistic;
+  const res = await fetch('/api/categories', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(payload),
+  });
+  const saved = await assertOkJson<Category>(res, 'Échec de création de catégorie');
+  setLocalMenu({ ...local, categories: [...local.categories, saved] }, true);
+  return saved;
 }
 
 export async function updateCategory(id: string, patch: Partial<Category>): Promise<Category> {
+  const res = await fetch(`/api/categories/${encodeURIComponent(id)}`, {
+    method: 'PUT',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(patch),
+  });
+  const saved = await assertOkJson<Category>(res, 'Échec de mise à jour catégorie');
   const local = getLocalMenu() || getSeedMenu();
-  const nextCats = local.categories.map((c) => (c.id === id ? { ...c, ...patch } : c));
-  setLocalMenu({ ...local, categories: nextCats }, true);
-  try {
-    const res = await fetch(`/api/categories/${encodeURIComponent(id)}`, {
-      method: 'PUT',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify(patch),
-    });
-    if (isJsonResponse(res)) return (await res.json()) as Category;
-  } catch {
-    // fallback
-  }
-  return nextCats.find((c) => c.id === id)!;
+  setLocalMenu(
+    { ...local, categories: local.categories.map((c) => (c.id === id ? saved : c)) },
+    true
+  );
+  return saved;
 }
 
 export async function deleteCategory(id: string): Promise<void> {
+  const res = await fetch(`/api/categories/${encodeURIComponent(id)}`, { method: 'DELETE' });
+  await assertOkJson<{ ok: boolean }>(res, 'Échec de suppression de catégorie');
   const local = getLocalMenu() || getSeedMenu();
   setLocalMenu({ ...local, categories: local.categories.filter((c) => c.id !== id) }, true);
-  try {
-    await fetch(`/api/categories/${encodeURIComponent(id)}`, { method: 'DELETE' });
-  } catch {
-    // ignore
-  }
 }
 
 export async function reorderCategories(orderedIds: string[]): Promise<void> {
+  const res = await fetch('/api/categories/reorder', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ orderedIds }),
+  });
+  await assertOkJson<Category[]>(res, 'Échec de réorganisation des catégories');
   const local = getLocalMenu() || getSeedMenu();
   const map = new Map(orderedIds.map((id, i) => [id, i + 1]));
   const next = local.categories
     .map((c) => ({ ...c, order: map.get(c.id) ?? c.order }))
     .sort((a, b) => a.order - b.order);
   setLocalMenu({ ...local, categories: next }, true);
-  try {
-    await fetch('/api/categories/reorder', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ orderedIds }),
-    });
-  } catch {
-    // ignore
-  }
 }
 
 export async function uploadImageDataUrl(dataUrl: string, filename: string): Promise<string> {
@@ -423,6 +413,12 @@ export async function fetchOrderById(id: string): Promise<OrderRecord | null> {
 }
 
 export async function updateOrderStatus(id: string, status: OrderRecord['status']): Promise<void> {
+  const res = await fetch(`/api/orders/${encodeURIComponent(id)}`, {
+    method: 'PATCH',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ status }),
+  });
+  await assertOkJson<OrderRecord>(res, 'Échec mise à jour statut commande');
   try {
     const localOrders: OrderRecord[] = JSON.parse(localStorage.getItem(LS_ORDERS_KEY) || '[]');
     localStorage.setItem(
@@ -430,16 +426,7 @@ export async function updateOrderStatus(id: string, status: OrderRecord['status'
       JSON.stringify(localOrders.map((o) => (o.id === id ? { ...o, status } : o)))
     );
   } catch {
-    // ignore
-  }
-  try {
-    await fetch(`/api/orders/${encodeURIComponent(id)}`, {
-      method: 'PATCH',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ status }),
-    });
-  } catch {
-    // ignore
+    // ignore local cache
   }
 }
 
@@ -494,23 +481,17 @@ export async function updateWaiterCallStatus(
   id: string,
   status: WaiterCall['status']
 ): Promise<void> {
-  try {
-    await fetch(`/api/waiter-calls/${encodeURIComponent(id)}`, {
-      method: 'PATCH',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ status }),
-    });
-  } catch {
-    // ignore
-  }
+  const res = await fetch(`/api/waiter-calls/${encodeURIComponent(id)}`, {
+    method: 'PATCH',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ status }),
+  });
+  await assertOkJson<WaiterCall>(res, 'Échec de mise à jour appel serveur');
 }
 
 export async function deleteWaiterCall(id: string): Promise<void> {
-  try {
-    await fetch(`/api/waiter-calls/${encodeURIComponent(id)}`, { method: 'DELETE' });
-  } catch {
-    // ignore
-  }
+  const res = await fetch(`/api/waiter-calls/${encodeURIComponent(id)}`, { method: 'DELETE' });
+  await assertOkJson<{ ok: boolean }>(res, 'Échec de suppression appel serveur');
 }
 
 // --- Loyalty & Smart Wallet ---
@@ -693,8 +674,7 @@ export async function updateLoyaltyConfig(patch: Partial<LoyaltyConfig>): Promis
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify(patch),
   });
-  if (isJsonResponse(res)) return (await res.json()) as LoyaltyConfig;
-  return { ...DEFAULT_LOYALTY_CONFIG, ...patch };
+  return assertOkJson<LoyaltyConfig>(res, 'Échec sauvegarde règles fidélité');
 }
 
 export async function awardLoyaltyStamp(payload: {

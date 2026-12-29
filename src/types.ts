@@ -123,6 +123,8 @@ export interface MenuItem {
   isNew: boolean;
   rating: number;
   variants: ItemVariant[];
+  createdAt?: string;
+  updatedAt?: string;
 }
 
 export interface CartExtra {

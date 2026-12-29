@@ -431,12 +431,26 @@ export function createApiApp({ loadDb, saveDb, handleUpload, storageMode = 'pers
     return res.status(401).json({ ok: false, error: 'Invalid PIN' });
   });
 
+  app.post('/api/admin/change-password', async (req, res) => {
+    const db = await loadDb();
+    const expected = String(db.store?.adminPin || '1234').trim();
+    const currentPin = String(req.body?.currentPin || '').trim();
+    const newPin = String(req.body?.newPin || '').trim();
+    if (!currentPin || currentPin !== expected) {
+      return res.status(401).json({ ok: false, error: 'Mot de passe actuel incorrect.' });
+    }
+    if (newPin.length < 4) {
+      return res.status(400).json({ ok: false, error: 'Minimum 4 caractères requis.' });
+    }
+    db.store = { ...db.store, adminPin: newPin };
+    await saveDb(db);
+    return res.json({ ok: true });
+  });
+
   app.put('/api/store', async (req, res) => {
     const db = await loadDb();
     const patch = { ...req.body };
-    if (!patch.adminPin) {
-      delete patch.adminPin;
-    }
+    delete patch.adminPin;
     db.store = { ...db.store, ...patch };
     await saveDb(db);
     const { adminPin: _hiddenPin, ...publicStore } = db.store;
@@ -490,6 +504,7 @@ export function createApiApp({ loadDb, saveDb, handleUpload, storageMode = 'pers
   app.post('/api/items', async (req, res) => {
     const db = await loadDb();
     const maxOrder = db.items.reduce((m, it) => Math.max(m, it.order || 0), 0);
+    const nowIso = new Date().toISOString();
     const newItem = {
       id: req.body.id || `item_${Date.now()}`,
       categoryId: String(req.body.categoryId || db.categories[0]?.id || ''),
@@ -504,6 +519,8 @@ export function createApiApp({ loadDb, saveDb, handleUpload, storageMode = 'pers
       isNew: Boolean(req.body.isNew),
       rating: Number(req.body.rating) || 4.8,
       variants: Array.isArray(req.body.variants) ? req.body.variants : [],
+      createdAt: req.body.createdAt || nowIso,
+      updatedAt: nowIso,
     };
     db.items.push(newItem);
     await saveDb(db);
@@ -514,11 +531,14 @@ export function createApiApp({ loadDb, saveDb, handleUpload, storageMode = 'pers
     const db = await loadDb();
     const idx = db.items.findIndex((it) => it.id === req.params.id);
     if (idx === -1) return res.status(404).json({ error: 'Item not found' });
+    const nowIso = new Date().toISOString();
     db.items[idx] = {
       ...db.items[idx],
       ...req.body,
       id: req.params.id,
       price: req.body.price !== undefined ? Number(req.body.price) : db.items[idx].price,
+      createdAt: db.items[idx].createdAt || nowIso,
+      updatedAt: nowIso,
     };
     await saveDb(db);
     res.json(db.items[idx]);
