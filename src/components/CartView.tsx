@@ -14,7 +14,12 @@ import {
 import type { AppLang, CartItem, StoreConfig } from '../types';
 import { BackButton, BouncyButton, RollingDT, RollingNumber, SPRING_BOUNCY } from './Bouncy';
 import { localizeCurrency, useT } from '../i18n';
-import { triggerDeviceHaptic } from '../utils/haptics';
+import {
+  attachIosDragHaptic,
+  attachIosTapHaptic,
+  type DragHapticHandle,
+  triggerDeviceHaptic,
+} from '../utils/haptics';
 
 interface CartViewProps {
   store: StoreConfig;
@@ -57,6 +62,10 @@ export const CartView: React.FC<CartViewProps> = ({
   const [scratchBounce, setScratchBounce] = useState(false);
   const draggingRef = useRef(false);
   const trackRef = useRef<HTMLDivElement>(null);
+  const confirmBtnRef = useRef<HTMLDivElement>(null);
+  const knobRef = useRef<HTMLDivElement>(null);
+  const dragHapticRef = useRef<DragHapticHandle | null>(null);
+  const completeSlideRef = useRef<() => Promise<void>>(async () => {});
   const slideX = useMotionValue(0);
   const [maxSlide, setMaxSlide] = useState(210);
   const hapticStepRef = useRef(0);
@@ -71,6 +80,24 @@ export const CartView: React.FC<CartViewProps> = ({
     window.addEventListener('resize', syncMaxSlide);
     return () => window.removeEventListener('resize', syncMaxSlide);
   }, [cart.length]);
+
+  useEffect(() => {
+    const hasCart = cart.length > 0;
+    const disabled = submitting || !hasCart;
+    const stopTap = attachIosTapHaptic(confirmBtnRef.current, disabled);
+    const dragHandle = attachIosDragHaptic(knobRef.current, {
+      disabled,
+      onTap: () => {
+        if (!draggingRef.current) void completeSlideRef.current();
+      },
+    });
+    dragHapticRef.current = dragHandle;
+    return () => {
+      stopTap();
+      dragHandle.destroy();
+      if (dragHapticRef.current === dragHandle) dragHapticRef.current = null;
+    };
+  }, [cart.length > 0, submitting]);
 
   const totalCount = cart.reduce((sum, c) => sum + c.quantity, 0);
   const subtotal = cart.reduce((sum, c) => {
@@ -111,6 +138,7 @@ export const CartView: React.FC<CartViewProps> = ({
     }).finished;
     await triggerOrder();
   };
+  completeSlideRef.current = completeSlideAndSubmit;
 
   const handleSlideEnd = (
     _e?: MouseEvent | TouchEvent | PointerEvent,
@@ -125,6 +153,7 @@ export const CartView: React.FC<CartViewProps> = ({
     const offsetX = info?.offset?.x ?? current;
     const velocityX = info?.velocity?.x ?? 0;
     if (current <= -Math.min(width * 0.28, 82) || offsetX <= -64 || velocityX <= -200) {
+      dragHapticRef.current?.trigger();
       void completeSlideAndSubmit();
     } else {
       animate(slideX, 0, { type: 'spring', stiffness: 420, damping: 28 });
@@ -404,13 +433,21 @@ export const CartView: React.FC<CartViewProps> = ({
                   <span>{submitting ? t.checkoutSending : t.checkoutBtn}</span>
                 </motion.div>
 
-                <motion.button
-                  type="button"
+                <motion.div
+                  ref={confirmBtnRef}
+                  role="button"
+                  tabIndex={0}
+                  onKeyDown={(e) => {
+                    if (e.key === 'Enter' || e.key === ' ') {
+                      e.preventDefault();
+                      if (!draggingRef.current) void completeSlideAndSubmit();
+                    }
+                  }}
                   onClick={() => {
                     if (!draggingRef.current) void completeSlideAndSubmit();
                   }}
                   style={{ opacity: textOpacity }}
-                  className="relative z-10 flex-1 text-start ps-5 pe-4 text-white font-bold text-sm sm:text-base flex items-center gap-2 cursor-pointer"
+                  className="relative z-10 flex-1 text-start ps-5 pe-4 h-full text-white font-bold text-sm sm:text-base flex items-center gap-2 cursor-pointer"
                 >
                   {submitting ? (
                     <span>{t.checkoutSending}</span>
@@ -420,9 +457,10 @@ export const CartView: React.FC<CartViewProps> = ({
                       <RollingDT amount={total} currency={displayCurrency} />
                     </span>
                   )}
-                </motion.button>
+                </motion.div>
 
                 <motion.div
+                  ref={knobRef}
                   drag="x"
                   dragDirectionLock
                   dragConstraints={{ left: -maxSlide, right: 0 }}
@@ -440,9 +478,10 @@ export const CartView: React.FC<CartViewProps> = ({
                     if (absX > 4) {
                       draggingRef.current = true;
                     }
-                    const step = Math.floor(absX / 24);
+                    const step = Math.floor(absX / 20);
                     if (step > hapticStepRef.current) {
                       hapticStepRef.current = step;
+                      dragHapticRef.current?.trigger();
                       triggerDeviceHaptic(28);
                     }
                   }}

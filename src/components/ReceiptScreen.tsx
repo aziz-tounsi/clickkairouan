@@ -12,7 +12,7 @@ import {
 import type { AppLang, OrderRecord, StoreConfig } from '../types';
 import { BouncyButton, SPRING_BOUNCY, formatReceiptDT } from './Bouncy';
 import { localizeCurrency, localizeStoreCopy, useT } from '../i18n';
-import { stopDeviceHaptic, triggerDeviceHaptic } from '../utils/haptics';
+import { attachIosDragHaptic, type DragHapticHandle, stopDeviceHaptic, triggerDeviceHaptic } from '../utils/haptics';
 
 interface ReceiptScreenProps {
   order: OrderRecord;
@@ -46,6 +46,8 @@ export const ReceiptScreen: React.FC<ReceiptScreenProps> = ({
   const [printing, setPrinting] = useState(true);
   const [reprintKey, setReprintKey] = useState(0);
   const dragHapticStepRef = React.useRef(0);
+  const paperSheetRef = React.useRef<HTMLDivElement | null>(null);
+  const dragHapticRef = React.useRef<DragHapticHandle | null>(null);
 
   React.useEffect(() => {
     setPrinting(true);
@@ -55,6 +57,20 @@ export const ReceiptScreen: React.FC<ReceiptScreenProps> = ({
       stopDeviceHaptic();
     };
   }, [reprintKey]);
+
+  React.useEffect(() => {
+    if (fallen) return;
+    const handle = attachIosDragHaptic(paperSheetRef.current, { disabled: torn || printing });
+    dragHapticRef.current = handle;
+    return () => {
+      handle.destroy();
+      if (dragHapticRef.current === handle) dragHapticRef.current = null;
+    };
+  }, [fallen, reprintKey]);
+
+  React.useEffect(() => {
+    dragHapticRef.current?.setDisabled(torn || printing);
+  }, [torn, printing]);
 
   const dragY = useMotionValue(0);
   const dragX = useMotionValue(0);
@@ -74,6 +90,7 @@ export const ReceiptScreen: React.FC<ReceiptScreenProps> = ({
 
   const handleTearOff = () => {
     if (torn) return;
+    dragHapticRef.current?.trigger();
     triggerDeviceHaptic([42, 35, 32]);
     setTorn(true);
     setTimeout(() => {
@@ -96,7 +113,7 @@ export const ReceiptScreen: React.FC<ReceiptScreenProps> = ({
       initial={{ opacity: 0 }}
       animate={{ opacity: 1 }}
       exit={{ opacity: 0 }}
-      className="min-h-[100dvh] bg-[#11100E] text-[#FAF8F3] relative overflow-hidden flex flex-col items-center justify-between px-4 py-7 sm:py-10"
+      className="min-h-[100dvh] bg-[#11100E] text-[#FAF8F3] relative overflow-hidden flex flex-col items-center justify-start px-4 pt-6 pb-8 sm:pt-9 sm:pb-10"
     >
       {/* Subtle Clickairouan Deep Emerald Radial Glow */}
       <div
@@ -108,7 +125,7 @@ export const ReceiptScreen: React.FC<ReceiptScreenProps> = ({
       />
 
       {/* Top Header (Clean right-positioned action reloader button, zero green badge clutter) */}
-      <div className="relative z-10 w-full max-w-[360px] space-y-1">
+      <div className="relative z-10 w-full max-w-[360px] shrink-0 space-y-1">
         <div className="flex items-center justify-between gap-2">
           <div className="min-w-0">
             <span className="font-mono-receipt text-[11px] uppercase tracking-[0.18em] text-[#A8A39A] block truncate">
@@ -135,8 +152,8 @@ export const ReceiptScreen: React.FC<ReceiptScreenProps> = ({
         </h1>
       </div>
 
-      {/* Thermal Printer Slot + Pull-to-Tear Falling Paper Stage */}
-      <div className="relative z-10 w-full max-w-[360px] flex flex-col items-center my-4">
+      {/* Thermal Printer Slot + Pull-to-Tear Falling Paper Stage (top-anchored so bezel never shifts) */}
+      <div className="relative z-10 w-full max-w-[360px] shrink-0 flex flex-col items-center mt-5 sm:mt-6">
         {/* Stationary Thermal Printer Housing Bezel (physical device vibrates, UI bezel stays steady) */}
         <div className="w-full rounded-[16px] bg-gradient-to-b from-[#2E2A25] via-[#221F1B] to-[#151310] border border-white/12 shadow-[0_20px_50px_rgba(0,0,0,0.8)] px-4 py-3 flex items-center justify-between relative z-20">
           <div className="flex items-center gap-2.5">
@@ -169,11 +186,12 @@ export const ReceiptScreen: React.FC<ReceiptScreenProps> = ({
         {/* Receipt Paper Exit Mask clipped cleanly to printer slot edge so paper feeds straight out */}
         <div
           style={{ clipPath: 'inset(0px -48px -760px -48px)' }}
-          className="w-full flex justify-center relative -mt-0.5 pt-0 min-h-[380px]"
+          className="w-full flex justify-center relative -mt-0.5 pt-0 min-h-[340px]"
         >
           <AnimatePresence mode="wait">
             {!fallen ? (
               <motion.div
+                ref={paperSheetRef}
                 key={`receipt-${reprintKey}`}
                 initial={{ y: -330, opacity: 0.92, filter: 'blur(5px)' }}
                 animate={
@@ -209,9 +227,10 @@ export const ReceiptScreen: React.FC<ReceiptScreenProps> = ({
                   if (!torn && !printing) triggerDeviceHaptic(30);
                 }}
                 onDrag={(_e, info) => {
-                  const step = Math.floor(Math.max(0, info.offset.y) / 28);
+                  const step = Math.floor(Math.max(0, info.offset.y) / 26);
                   if (step > dragHapticStepRef.current) {
                     dragHapticStepRef.current = step;
+                    dragHapticRef.current?.trigger();
                     triggerDeviceHaptic(26);
                   }
                 }}
@@ -462,7 +481,7 @@ export const ReceiptScreen: React.FC<ReceiptScreenProps> = ({
       </div>
 
       {/* Bottom Pull Hint (swipe paper ticket downward to detach; non-clickable instruction) */}
-      <div className="relative z-10 w-full max-w-[360px] flex flex-col items-center gap-3 pb-2 min-h-[56px] justify-center pointer-events-none select-none">
+      <div className="relative z-10 w-full max-w-[360px] shrink-0 mt-auto pt-3 pb-1 min-h-[52px] flex flex-col items-center justify-center pointer-events-none select-none">
         <AnimatePresence mode="wait">
           {!torn && (
             <motion.div

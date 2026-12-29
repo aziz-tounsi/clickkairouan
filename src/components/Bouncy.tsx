@@ -1,6 +1,7 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { AnimatePresence, motion, type HTMLMotionProps } from 'framer-motion';
 import { ArrowLeft, Heart } from 'lucide-react';
+import { attachIosTapHaptic, isIosDevice, triggerDeviceHaptic } from '../utils/haptics';
 
 export const SPRING_BOUNCY = {
   type: 'spring' as const,
@@ -35,21 +36,39 @@ interface BouncyButtonProps extends HTMLMotionProps<'button'> {
 /**
  * Interactive iOS-style bouncy button with crisp press-and-hold squish + spring rebound.
  */
-export const BouncyButton: React.FC<BouncyButtonProps> = ({
+export const BouncyButton = React.forwardRef<HTMLButtonElement, BouncyButtonProps>(({
   holdScale = 0.9,
   hoverScale = 1.025,
   className = '',
   children,
+  onClick,
   onPointerDown,
   onPointerUp,
   onPointerLeave,
   onPointerCancel,
   ...rest
-}) => {
+}, forwardedRef) => {
   const [holding, setHolding] = useState(false);
+  const internalRef = useRef<HTMLButtonElement | null>(null);
+
+  useEffect(() => {
+    const el = internalRef.current;
+    if (!el) return;
+    return attachIosTapHaptic(el, Boolean(rest.disabled));
+  }, [rest.disabled]);
+
+  const setRefs = (node: HTMLButtonElement | null) => {
+    internalRef.current = node;
+    if (typeof forwardedRef === 'function') {
+      forwardedRef(node);
+    } else if (forwardedRef) {
+      forwardedRef.current = node;
+    }
+  };
 
   return (
     <motion.button
+      ref={setRefs}
       whileHover={{ scale: rest.disabled ? 1 : hoverScale }}
       whileTap={{ scale: rest.disabled ? 1 : holdScale }}
       animate={{
@@ -72,13 +91,21 @@ export const BouncyButton: React.FC<BouncyButtonProps> = ({
         setHolding(false);
         onPointerCancel?.(e);
       }}
+      onClick={(e) => {
+        if (!rest.disabled && !isIosDevice()) {
+          triggerDeviceHaptic(16);
+        }
+        onClick?.(e);
+      }}
       className={`cursor-pointer select-none touch-manipulation ${className}`}
       {...rest}
     >
       {children}
     </motion.button>
   );
-};
+});
+
+BouncyButton.displayName = 'BouncyButton';
 
 interface BackButtonProps extends Omit<BouncyButtonProps, 'children'> {
   iconClassName?: string;
