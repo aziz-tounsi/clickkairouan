@@ -182,6 +182,60 @@ export function App() {
     ) {
       api.subscribeWebPush(loyaltyMember.id).catch(() => {});
     }
+
+    // Automatic café proximity trigger when browser GPS permission is already granted
+    if (
+      APP_MODE === 'client' &&
+      typeof window !== 'undefined' &&
+      'geolocation' in navigator &&
+      loyaltyMember.notificationsEnabled !== false
+    ) {
+      let stopped = false;
+      const checkProximity = async () => {
+        if (stopped) return;
+        try {
+          const perm = navigator.permissions
+            ? await navigator.permissions.query({ name: 'geolocation' })
+            : null;
+          if (!perm || perm.state !== 'granted') return;
+          const lastPing = Number(localStorage.getItem('ck_last_prox_ping') || '0');
+          if (Date.now() - lastPing < 900000) return;
+          localStorage.setItem('ck_last_prox_ping', String(Date.now()));
+          navigator.geolocation.getCurrentPosition(
+            async (pos) => {
+              if (stopped) return;
+              const prox = await api
+                .reportMemberProximity({
+                  memberId: loyaltyMember.id,
+                  lat: pos.coords.latitude,
+                  lng: pos.coords.longitude,
+                })
+                .catch(() => null);
+              if (!stopped && prox?.triggered) {
+                const updated = await api.fetchLoyaltyMember(loyaltyMember.id);
+                if (updated) {
+                  setLoyaltyMember(updated.member);
+                  setLoyaltyNotifications(updated.notifications);
+                }
+              }
+            },
+            () => {},
+            { enableHighAccuracy: false, timeout: 7000, maximumAge: 120000 }
+          );
+        } catch {
+          // ignore unsupported Permissions API
+        }
+      };
+      checkProximity();
+      const onVis = () => {
+        if (document.visibilityState === 'visible') checkProximity();
+      };
+      document.addEventListener('visibilitychange', onVis);
+      return () => {
+        stopped = true;
+        document.removeEventListener('visibilitychange', onVis);
+      };
+    }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [loyaltyMember?.id]);
 

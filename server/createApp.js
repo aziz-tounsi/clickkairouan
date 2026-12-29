@@ -41,6 +41,9 @@ const DEFAULT_STORE_EXTRAS = {
   developerName: 'Aziz Tounsi',
   developerUrl: 'https://aziz-tounsi.github.io/',
   weeklyHours: DEFAULT_WEEKLY_HOURS,
+  latitude: 35.6769,
+  longitude: 10.0965,
+  proximityRadiusMeters: 450,
 };
 
 const DEFAULT_LOYALTY_CONFIG = {
@@ -140,20 +143,57 @@ async function sendWebPushBatch(subscriptions, payload) {
 }
 
 function getEmailProviderInfo() {
+  const explicitFrom = String(process.env.EMAIL_FROM || '').trim();
   if (process.env.RESEND_API_KEY) {
-    return { configured: true, provider: 'resend' };
+    const fromAddress = explicitFrom || "Click'airouan <onboarding@resend.dev>";
+    return {
+      configured: true,
+      provider: 'resend',
+      fromAddress,
+      senderIsSandbox: fromAddress.includes('onboarding@resend.dev'),
+    };
   }
   if (process.env.SENDGRID_API_KEY) {
-    return { configured: true, provider: 'sendgrid' };
+    const fromAddress = explicitFrom || "Click'airouan <club@clickairouan.com>";
+    return {
+      configured: true,
+      provider: 'sendgrid',
+      fromAddress,
+      senderIsSandbox: false,
+    };
   }
   if (process.env.SMTP_USER && process.env.SMTP_PASS) {
-    return { configured: true, provider: 'smtp' };
+    const fromAddress = explicitFrom || `Click'airouan <${process.env.SMTP_USER}>`;
+    return {
+      configured: true,
+      provider: 'smtp',
+      fromAddress,
+      senderIsSandbox: false,
+    };
   }
-  return { configured: false, provider: 'none' };
+  return { configured: false, provider: 'none', fromAddress: '', senderIsSandbox: false };
 }
 
-function buildBrandedEmailHtml({ memberName, cardNumber, stamps, stampsRequired, points, title, body, ctaLabel = 'Ouvrir ma carte Fidélité' }) {
-  const safeTitle = String(title || "Click’airouan Club").trim();
+function buildBrandedEmailHtml({
+  memberName,
+  cardNumber,
+  stamps,
+  stampsRequired,
+  points,
+  title,
+  body,
+  badgeTag = 'CLICK’AIROUAN CLUB',
+  ctaLabel = 'Ouvrir ma carte Fidélité',
+}) {
+  const safeTitle = String(title || 'Click’airouan Club').trim();
+  const safeTag = String(badgeTag || 'CLICK’AIROUAN CLUB').trim();
+  const orgSchema = JSON.stringify({
+    '@context': 'http://schema.org',
+    '@type': 'Organization',
+    name: "Click'airouan",
+    url: PUBLIC_APP_URL,
+    logo: `${PUBLIC_APP_URL}/images/brand/clickairouan-icon.png`,
+  });
   return `<!doctype html>
 <html lang="fr" xmlns="http://www.w3.org/1999/xhtml">
 <head>
@@ -161,6 +201,7 @@ function buildBrandedEmailHtml({ memberName, cardNumber, stamps, stampsRequired,
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <meta name="color-scheme" content="light only" />
   <meta name="supported-color-schemes" content="light only" />
+  <script type="application/ld+json">${orgSchema}</script>
   <style>
     :root { color-scheme: light only; supported-color-schemes: light only; }
     u + .body-wrap .header-cell { background-color: #003F2F !important; }
@@ -179,8 +220,8 @@ function buildBrandedEmailHtml({ memberName, cardNumber, stamps, stampsRequired,
                     <img src="${PUBLIC_APP_URL}/images/brand/clickairouan-icon.png" width="38" height="38" alt="Click'airouan" style="display:block;width:38px;height:38px;border-radius:10px;border:1px solid #DFAF71;background-color:#003F2F;" />
                   </td>
                   <td valign="middle" style="padding-left:12px;">
-                    <div style="font-size:11px;letter-spacing:0.16em;text-transform:uppercase;color:#DFAF71;font-weight:700;line-height:1.2;">CLICK’AIROUAN CLUB</div>
-                    <div style="font-size:12px;color:#FFFFFF;margin-top:2px;line-height:1.2;">Rue De La Kasbah · Kairouan</div>
+                    <div style="font-size:11px;letter-spacing:0.16em;text-transform:uppercase;color:#DFAF71;font-weight:700;line-height:1.2;">${safeTag}</div>
+                    <div style="font-size:12px;color:#FFFFFF;margin-top:2px;line-height:1.2;">Click’airouan · Kairouan</div>
                   </td>
                 </tr>
               </table>
@@ -225,13 +266,8 @@ function buildBrandedEmailHtml({ memberName, cardNumber, stamps, stampsRequired,
 async function sendMarketingEmail({ to, subject, html, text }) {
   const info = getEmailProviderInfo();
   if (!info.configured || !to) return { sent: false, reason: 'not_configured' };
-  const from =
-    process.env.EMAIL_FROM ||
-    (info.provider === 'resend'
-      ? "Click'airouan <onboarding@resend.dev>"
-      : process.env.SMTP_USER
-      ? `Click'airouan <${process.env.SMTP_USER}>`
-      : "Click'airouan <club@clickairouan.com>");
+  const from = info.fromAddress;
+  const replyTo = process.env.EMAIL_REPLY_TO || DEFAULT_STORE_EXTRAS.email;
 
   try {
     if (info.provider === 'resend') {
@@ -241,7 +277,7 @@ async function sendMarketingEmail({ to, subject, html, text }) {
           Authorization: `Bearer ${process.env.RESEND_API_KEY}`,
           'Content-Type': 'application/json',
         },
-        body: JSON.stringify({ from, to: [to], subject, html, text }),
+        body: JSON.stringify({ from, to: [to], reply_to: replyTo, subject, html, text }),
       });
       if (!r.ok) {
         const errBody = await r.text().catch(() => '');
@@ -259,6 +295,7 @@ async function sendMarketingEmail({ to, subject, html, text }) {
         body: JSON.stringify({
           personalizations: [{ to: [{ email: to }] }],
           from: { email: from.match(/<([^>]+)>/)?.[1] || from, name: "Click'airouan" },
+          reply_to: { email: replyTo },
           subject,
           content: [
             { type: 'text/plain', value: text || subject },
@@ -282,7 +319,7 @@ async function sendMarketingEmail({ to, subject, html, text }) {
         secure: port === 465,
         auth: { user, pass: process.env.SMTP_PASS },
       });
-      await transporter.sendMail({ from, to, subject, text, html });
+      await transporter.sendMail({ from, replyTo, to, subject, text, html });
       return { sent: true };
     }
   } catch (err) {
@@ -315,6 +352,167 @@ function computeMemberSegments(members = [], cfg = DEFAULT_LOYALTY_CONFIG) {
     if (s.isVip) vipCount += 1;
   }
   return { engagedCount, coldCount, nearRewardCount, vipCount };
+}
+
+const EMAIL_CAMPAIGN_TEMPLATES = [
+  { key: 'morning_espresso', label: 'Matin Espresso', badge: 'MATIN 07H–11H', cadence: 'Quotidien matin' },
+  { key: 'afternoon_matcha', label: 'Pause Matcha & Crêpes', badge: 'GOÛTER 14H–18H', cadence: 'Après-midi' },
+  { key: 'evening_lounge', label: 'Soirée Kasbah', badge: 'SOIRÉE 19H–23H', cadence: 'Soirée lounge' },
+  { key: 'weekend_brunch', label: 'Brunch Week-end', badge: 'WEEK-END', cadence: 'Sam & Dim' },
+  { key: 'streak_near', label: 'Proche Cadeau', badge: 'SÉRIE VIP', cadence: '8–9 tampons' },
+  { key: 'reward_ready', label: 'Boisson Offerte Prête', badge: 'CADEAU PRÊT', cadence: 'Dès déblocage' },
+  { key: 'birthday_vip', label: 'Anniversaire VIP', badge: 'ANNIVERSAIRE', cadence: 'J-7 à J-0' },
+  { key: 'winback_cold', label: 'Relance Inactifs', badge: 'RETOUR VIP', cadence: '10+ jours' },
+  { key: 'geofence_nearby', label: 'Proximité Café GPS', badge: 'À PROXIMITÉ', cadence: 'Dès approche < 450m' },
+];
+
+function getKairouanClock(nowDate = new Date()) {
+  try {
+    const parts = new Intl.DateTimeFormat('en-GB', {
+      timeZone: 'Africa/Tunis',
+      hour: 'numeric',
+      weekday: 'short',
+      hour12: false,
+    }).formatToParts(nowDate);
+    const hour = Number(parts.find((p) => p.type === 'hour')?.value || nowDate.getHours());
+    const wd = (parts.find((p) => p.type === 'weekday')?.value || '').toLowerCase();
+    return { hour, isWeekend: wd === 'sat' || wd === 'sun' || wd === 'fri' };
+  } catch {
+    const hour = (nowDate.getUTCHours() + 1) % 24;
+    const day = nowDate.getUTCDay();
+    return { hour, isWeekend: day === 0 || day === 5 || day === 6 };
+  }
+}
+
+function haversineMeters(lat1, lon1, lat2, lon2) {
+  const R = 6371000;
+  const toRad = (d) => (Number(d) * Math.PI) / 180;
+  const dLat = toRad(lat2 - lat1);
+  const dLon = toRad(lon2 - lon1);
+  const a =
+    Math.sin(dLat / 2) ** 2 +
+    Math.cos(toRad(lat1)) * Math.cos(toRad(lat2)) * Math.sin(dLon / 2) ** 2;
+  return 2 * R * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a));
+}
+
+function pickAutoTemplateKey(member, cfg, clock = getKairouanClock()) {
+  const stampsReq = Number(cfg?.stampsRequired || 10);
+  const seg = classifyMemberSegment(member, cfg);
+  const bday = getBirthdayStatus(member.birthday, cfg?.birthdayWindowDays);
+  if (bday.isBirthdayNear) return 'birthday_vip';
+  if ((member.freeRewardsAvailable || 0) > 0) return 'reward_ready';
+  if (seg.isNearReward && (member.stamps || 0) < stampsReq) return 'streak_near';
+  if (seg.isCold) return 'winback_cold';
+
+  // Rotate time-based and weekend highlights without repeating the last template
+  const pool = [];
+  if (clock.isWeekend) pool.push('weekend_brunch');
+  if (clock.hour < 12) pool.push('morning_espresso', 'afternoon_matcha');
+  else if (clock.hour < 18) pool.push('afternoon_matcha', 'evening_lounge');
+  else pool.push('evening_lounge', 'morning_espresso');
+  const next = pool.find((k) => k !== member.lastTemplateKey);
+  return next || pool[0] || 'morning_espresso';
+}
+
+function composeCampaignMessage(templateKey, member, cfg, _store, clock = getKairouanClock()) {
+  const stampsReq = Number(cfg?.stampsRequired || 10);
+  const stamps = Number(member.stamps || 0);
+  const points = Number(member.points || 0);
+  const left = Math.max(1, stampsReq - stamps);
+  const firstName = String(member.name || 'cher membre').split(' ')[0];
+  const bday = getBirthdayStatus(member.birthday, cfg?.birthdayWindowDays);
+  const seg = classifyMemberSegment(member, cfg);
+  const rewardTitle = cfg?.rewardTitle || '1 Boisson Barista Offerte';
+
+  const builders = {
+    morning_espresso: () => ({
+      flowType: 'offer',
+      badgeTag: 'MATIN BARISTA',
+      title: 'Votre Espresso du Matin',
+      subject: `Espresso frais & croissant — Click’airouan`,
+      body: `Commencez la journée du bon pied avec un espresso de spécialité ou un cappuccino crémeux. Chaque passage valide <strong>+1 tampon</strong> (${stamps}/${stampsReq}).`,
+      ctaLabel: 'Voir le menu du matin',
+    }),
+    afternoon_matcha: () => ({
+      flowType: 'offer',
+      badgeTag: 'GOÛTER & MATCHA',
+      title: 'Pause Matcha & Crêpes',
+      subject: `Pause gourmande chez Click’airouan`,
+      body: `L’heure parfaite pour un Iced Matcha Latte ou une crêpe artisanale rue De La Kasbah. Vous avez déjà <strong>${points} points</strong> disponibles sur votre carte.`,
+      ctaLabel: 'Découvrir les douceurs',
+    }),
+    evening_lounge: () => ({
+      flowType: 'offer',
+      badgeTag: 'SOIRÉE KASBAH',
+      title: 'Votre Soirée au Salon',
+      subject: `Ambiance lounge ce soir — Click’airouan`,
+      body: `Installez-vous dans notre salon ce soir pour nos boissons signatures et desserts maison. Encore <strong>${left} tampon${left > 1 ? 's' : ''}</strong> avant votre boisson offerte.`,
+      ctaLabel: 'Ouvrir ma carte VIP',
+    }),
+    weekend_brunch: () => ({
+      flowType: 'offer',
+      badgeTag: 'BRUNCH WEEK-END',
+      title: 'Brunch Signature Week-end',
+      subject: `Petit-déjeuner & Brunch du week-end`,
+      body: `Profitez du week-end autour de nos formules Breakfast, jus frais pressés et viennoiseries chaudes avec vos proches.`,
+      ctaLabel: 'Explorer le brunch',
+    }),
+    streak_near: () => ({
+      flowType: 'streak',
+      badgeTag: 'DERNIER EFFORT VIP',
+      title: `Plus que ${left} tampon${left > 1 ? 's' : ''}`,
+      subject: `Plus que ${left} tampon${left > 1 ? 's' : ''} pour votre cadeau`,
+      body: `Vous êtes tout près de débloquer <strong>${rewardTitle}</strong> ! Scannez votre code QR lors de votre prochaine pause au comptoir.`,
+      ctaLabel: 'Afficher mon QR Code',
+    }),
+    reward_ready: () => ({
+      flowType: 'offer',
+      badgeTag: 'CADEAU DISPONIBLE',
+      title: 'Boisson Offerte Prête',
+      subject: `Votre boisson offerte vous attend !`,
+      body: `Bonne nouvelle : vous avez <strong>${Math.max(1, member.freeRewardsAvailable || 1)} récompense(s)</strong> active(s) (<em>${rewardTitle}</em>). Présentez votre QR au comptoir.`,
+      ctaLabel: 'Utiliser mon cadeau',
+    }),
+    birthday_vip: () => ({
+      flowType: 'birthday',
+      badgeTag: 'PRIVILÈGE ANNIVERSAIRE',
+      title: bday.isBirthdayToday ? `Joyeux Anniversaire ${firstName} !` : 'Votre Cadeau Anniversaire',
+      subject: `Cadeau d’anniversaire réservé — Click’airouan`,
+      body: `Pour célébrer votre anniversaire, Click’airouan vous invite : <strong>${cfg?.birthdayGiftTitle || 'Crêpe ou Latte Offert'}</strong> sur simple présentation de votre carte.`,
+      ctaLabel: 'Récupérer mon cadeau',
+    }),
+    winback_cold: () => ({
+      flowType: 'offer',
+      badgeTag: 'ON VOUS ATTEND',
+      title: 'Vous nous manquez au café',
+      subject: `Votre table & vos ${points} pts vous attendent`,
+      body: `Cela fait ${Math.max(1, seg.daysSince)} jours depuis votre dernière pause. Vos <strong>${stamps}/${stampsReq} tampons</strong> et <strong>${points} points</strong> sont toujours prêts !`,
+      ctaLabel: 'Revenir au salon',
+    }),
+    geofence_nearby: () => {
+      const slotHint =
+        clock.hour < 12
+          ? 'un espresso ou petit-déjeuner chaud'
+          : clock.hour < 18
+          ? 'un matcha glacé ou une crêpe artisanale'
+          : 'une pause café ou un dessert maison';
+      const rewardLine =
+        (member.freeRewardsAvailable || 0) > 0
+          ? `Votre cadeau <strong>${rewardTitle}</strong> est prêt à être offert dès maintenant !`
+          : `Il ne vous manque que <strong>${left} tampon${left > 1 ? 's' : ''}</strong> pour débloquer : <strong>${rewardTitle}</strong>.`;
+      return {
+        flowType: 'offer',
+        badgeTag: 'À PROXIMITÉ DU CAFÉ',
+        title: 'Vous passez tout près ?',
+        subject: `Vous êtes à deux pas de Click’airouan !`,
+        body: `Vous approchez de la rue De La Kasbah — entrez savourer ${slotHint}. ${rewardLine}`,
+        ctaLabel: 'Présenter ma carte',
+      };
+    },
+  };
+
+  const fn = builders[templateKey] || builders.morning_espresso;
+  return { templateKey, ...fn() };
 }
 
 function normalizeDb(raw = {}) {
@@ -437,6 +635,12 @@ function buildGoogleWalletSaveUrl(member, cfg, store) {
               },
             },
             hexBackgroundColor: '#003F2F',
+            locations: [
+              {
+                latitude: Number(store?.latitude || DEFAULT_STORE_EXTRAS.latitude),
+                longitude: Number(store?.longitude || DEFAULT_STORE_EXTRAS.longitude),
+              },
+            ],
           },
         ],
         loyaltyObjects: [
@@ -895,6 +1099,14 @@ export async function buildApplePkpassBuffer(member, cfg, store, env = process.e
         message: `CLICKAIROUAN:${member.id}:${member.cardNumber}`,
         messageEncoding: 'iso-8859-1',
         altText: member.cardNumber,
+      },
+    ],
+    maxDistance: Number(store?.proximityRadiusMeters || DEFAULT_STORE_EXTRAS.proximityRadiusMeters),
+    locations: [
+      {
+        latitude: Number(store?.latitude || DEFAULT_STORE_EXTRAS.latitude),
+        longitude: Number(store?.longitude || DEFAULT_STORE_EXTRAS.longitude),
+        relevantText: `Vous passez près de Click’airouan ! Carte fidélité (${member.stamps || 0}/${stampsReq} tampons).`,
       },
     ],
   };
@@ -1612,6 +1824,12 @@ export function createApiApp({ loadDb, saveDb, handleUpload, storageMode = 'pers
       segments: computeMemberSegments(db.loyaltyMembers, db.loyaltyConfig),
       emailStatus: getEmailProviderInfo(),
       pushSubscriberCount: (db.pushSubscriptions || []).filter((s) => s.target !== 'admin_staff').length,
+      templates: EMAIL_CAMPAIGN_TEMPLATES,
+      geofence: {
+        latitude: Number(db.store?.latitude || DEFAULT_STORE_EXTRAS.latitude),
+        longitude: Number(db.store?.longitude || DEFAULT_STORE_EXTRAS.longitude),
+        radiusMeters: Number(db.store?.proximityRadiusMeters || DEFAULT_STORE_EXTRAS.proximityRadiusMeters),
+      },
     });
   });
 
@@ -1805,91 +2023,78 @@ export function createApiApp({ loadDb, saveDb, handleUpload, storageMode = 'pers
     });
   });
 
-  // Automated Email Marketing & Push Retention Flow (Cron + Manual Admin trigger)
-  const executeRetentionFlows = async ({ force = false } = {}) => {
+  // Automated Multi-Template Email Marketing & Push Retention Flow (Cron + Admin + Geofence)
+  const executeRetentionFlows = async ({ force = false, templateKey = 'auto', memberId = null } = {}) => {
     const db = normalizeDb(await loadDb());
     const cfg = db.loyaltyConfig;
     const stampsReq = Number(cfg.stampsRequired || 10);
+    const clock = getKairouanClock();
     const now = Date.now();
     let processed = 0;
     let pushSent = 0;
     let emailsSent = 0;
     let notificationsCreated = 0;
+    const dispatchedTemplates = [];
 
     for (let i = 0; i < db.loyaltyMembers.length; i += 1) {
       const m = { ...db.loyaltyMembers[i] };
+      if (memberId && m.id !== memberId) continue;
       if (m.notificationsEnabled === false) continue;
 
       const lastCampaignMs = m.lastAutoCampaignAt ? new Date(m.lastAutoCampaignAt).getTime() : 0;
       const daysSinceAuto = lastCampaignMs ? (now - lastCampaignMs) / 86400000 : 999;
-      if (!force && daysSinceAuto < 5) continue;
+      if (!force && daysSinceAuto < 3) continue;
 
-      const seg = classifyMemberSegment(m, cfg);
-      const bday = getBirthdayStatus(m.birthday, cfg.birthdayWindowDays);
+      const chosenKey =
+        templateKey && templateKey !== 'auto'
+          ? String(templateKey)
+          : pickAutoTemplateKey(m, cfg, clock);
+      const composed = composeCampaignMessage(chosenKey, m, cfg, db.store, clock);
 
-      let flowTitle = '';
-      let flowBody = '';
-      let flowType = 'offer';
-
-      if (bday.isBirthdayNear) {
-        flowType = 'birthday';
-        flowTitle = bday.isBirthdayToday
-          ? `Joyeux Anniversaire ${m.name.split(' ')[0]} !`
-          : `Votre Cadeau Anniversaire`;
-        flowBody = `Pour fêter votre anniversaire${
-          bday.isBirthdayToday ? ' aujourd’hui' : ` dans ${bday.daysUntil} jour(s)`
-        }, profitez de : ${cfg.birthdayGiftTitle} sur présentation de votre carte QR au comptoir.`;
-      } else if (seg.isNearReward && (m.stamps || 0) < stampsReq) {
-        const left = stampsReq - (m.stamps || 0);
-        flowType = 'streak';
-        flowTitle = `Plus que ${left} tampon${left > 1 ? 's' : ''}`;
-        flowBody = `Vous êtes tout près de débloquer : ${cfg.rewardTitle}. Passez prendre un café ou une crêpe cette semaine !`;
-      } else if (seg.isCold) {
-        flowType = 'offer';
-        flowTitle = `On vous attend au café`;
-        flowBody = `Cela fait ${seg.daysSince} jours depuis votre dernière visite. Vos ${m.points || 0} points et ${m.stamps || 0}/${stampsReq} tampons vous attendent toujours !`;
-      } else if (daysSinceAuto >= 7 || force) {
-        flowType = 'offer';
-        flowTitle = `Sélection Barista de la semaine`;
-        flowBody = `Continuez votre série fidélité (${m.stamps || 0}/${stampsReq} tampons) et cumulez vos points à chaque pause.`;
-      }
-
-      if (!flowTitle) continue;
       processed += 1;
+      dispatchedTemplates.push(chosenKey);
       m.lastAutoCampaignAt = new Date().toISOString();
+      m.lastTemplateKey = chosenKey;
       db.loyaltyMembers[i] = m;
 
       db.loyaltyNotifications.unshift({
         id: `notif_auto_${Date.now()}_${i}`,
         memberId: m.id,
-        type: flowType,
-        title: flowTitle,
-        message: flowBody,
+        type: composed.flowType,
+        title: composed.title,
+        message: composed.body.replace(/<[^>]+>/g, ''),
         read: false,
         createdAt: new Date().toISOString(),
       });
       notificationsCreated += 1;
 
+      const plainBody = composed.body.replace(/<[^>]+>/g, '');
       const subs = db.pushSubscriptions
         .filter((s) => s.target === m.id)
         .map((s) => s.subscription);
       if (subs.length > 0) {
-        pushSent += await sendWebPushBatch(subs, { title: flowTitle, body: flowBody, url: '/' });
+        pushSent += await sendWebPushBatch(subs, {
+          title: composed.title,
+          body: plainBody,
+          url: '/',
+        });
       }
 
       if (m.email) {
         const er = await sendMarketingEmail({
           to: m.email,
-          subject: `${flowTitle} — Click’airouan`,
-          text: flowBody,
+          subject: composed.subject,
+          text: plainBody,
           html: buildBrandedEmailHtml({
             memberName: m.name,
             cardNumber: m.cardNumber,
             stamps: m.stamps,
             stampsRequired: stampsReq,
             points: m.points,
-            title: flowTitle,
-            body: flowBody,
+            title: composed.title,
+            body: composed.body,
+            badgeTag: composed.badgeTag,
+            ctaLabel: composed.ctaLabel,
           }),
         });
         if (er.sent) emailsSent += 1;
@@ -1904,20 +2109,150 @@ export function createApiApp({ loadDb, saveDb, handleUpload, storageMode = 'pers
       notificationsCreated,
       pushSent,
       emailsSent,
+      dispatchedTemplates: Array.from(new Set(dispatchedTemplates)),
       emailStatus: getEmailProviderInfo(),
       segments: computeMemberSegments(db.loyaltyMembers, db.loyaltyConfig),
     };
   };
 
-  app.get('/api/cron/retention', async (_req, res) => {
-    const summary = await executeRetentionFlows({ force: false });
+  app.get('/api/cron/retention', async (req, res) => {
+    const templateKey = req.query?.template ? String(req.query.template) : 'auto';
+    const force = req.query?.force === '1' || req.query?.force === 'true';
+    const summary = await executeRetentionFlows({ force, templateKey });
     res.json(summary);
   });
 
   app.post('/api/loyalty/campaigns/run', async (req, res) => {
     const force = Boolean(req.body?.force ?? true);
-    const summary = await executeRetentionFlows({ force });
+    const templateKey = req.body?.templateKey ? String(req.body.templateKey) : 'auto';
+    const memberId = req.body?.memberId ? String(req.body.memberId) : null;
+    const summary = await executeRetentionFlows({ force, templateKey, memberId });
     res.json(summary);
+  });
+
+  // Automatic Geofence / Proximity Email + Web Push Trigger when approaching Click'airouan
+  app.post('/api/loyalty/proximity', async (req, res) => {
+    const db = normalizeDb(await loadDb());
+    const memberId = String(req.body?.memberId || '').trim();
+    const lat = Number(req.body?.lat);
+    const lng = Number(req.body?.lng);
+    const forceTest = Boolean(req.body?.forceTest);
+
+    if (!memberId) {
+      return res.status(400).json({ ok: false, error: 'memberId requis.' });
+    }
+    const idx = db.loyaltyMembers.findIndex((m) => m.id === memberId);
+    if (idx === -1) {
+      return res.status(404).json({ ok: false, error: 'Membre introuvable.' });
+    }
+
+    const member = { ...db.loyaltyMembers[idx] };
+    if (member.notificationsEnabled === false) {
+      return res.json({ ok: true, triggered: false, reason: 'notifications_disabled' });
+    }
+
+    const storeLat = Number(db.store?.latitude || DEFAULT_STORE_EXTRAS.latitude);
+    const storeLng = Number(db.store?.longitude || DEFAULT_STORE_EXTRAS.longitude);
+    const radiusMeters = Math.max(
+      50,
+      Number(db.store?.proximityRadiusMeters || DEFAULT_STORE_EXTRAS.proximityRadiusMeters)
+    );
+
+    const hasCoords = Number.isFinite(lat) && Number.isFinite(lng);
+    if (!forceTest && !hasCoords) {
+      return res.status(400).json({ ok: false, error: 'Coordonnées GPS lat/lng requises.' });
+    }
+
+    const distanceMeters = hasCoords
+      ? Math.round(haversineMeters(lat, lng, storeLat, storeLng))
+      : 0;
+
+    if (!forceTest && distanceMeters > radiusMeters) {
+      return res.json({
+        ok: true,
+        triggered: false,
+        reason: 'outside_radius',
+        distanceMeters,
+        radiusMeters,
+      });
+    }
+
+    const lastProxMs = member.lastProximityAt ? new Date(member.lastProximityAt).getTime() : 0;
+    const hoursSinceProx = lastProxMs ? (Date.now() - lastProxMs) / 3600000 : 999;
+    if (!forceTest && hoursSinceProx < 20) {
+      return res.json({
+        ok: true,
+        triggered: false,
+        reason: 'cooldown',
+        distanceMeters,
+        radiusMeters,
+      });
+    }
+
+    const cfg = db.loyaltyConfig;
+    const stampsReq = Number(cfg.stampsRequired || 10);
+    const composed = composeCampaignMessage('geofence_nearby', member, cfg, db.store, getKairouanClock());
+    const plainBody = composed.body.replace(/<[^>]+>/g, '');
+
+    member.lastProximityAt = new Date().toISOString();
+    member.lastTemplateKey = 'geofence_nearby';
+    db.loyaltyMembers[idx] = member;
+
+    db.loyaltyNotifications.unshift({
+      id: `notif_prox_${Date.now()}`,
+      memberId: member.id,
+      type: 'offer',
+      title: composed.title,
+      message: plainBody,
+      read: false,
+      createdAt: new Date().toISOString(),
+    });
+    db.loyaltyNotifications = db.loyaltyNotifications.slice(0, 200);
+    await saveDb(db);
+
+    const subs = (db.pushSubscriptions || [])
+      .filter((s) => s.target === member.id)
+      .map((s) => s.subscription);
+    const pushSent =
+      subs.length > 0
+        ? await sendWebPushBatch(subs, { title: composed.title, body: plainBody, url: '/' })
+        : 0;
+
+    let emailSent = false;
+    let emailReason = 'no_email';
+    if (member.email) {
+      const er = await sendMarketingEmail({
+        to: member.email,
+        subject: composed.subject,
+        text: plainBody,
+        html: buildBrandedEmailHtml({
+          memberName: member.name,
+          cardNumber: member.cardNumber,
+          stamps: member.stamps,
+          stampsRequired: stampsReq,
+          points: member.points,
+          title: composed.title,
+          body: composed.body,
+          badgeTag: composed.badgeTag,
+          ctaLabel: composed.ctaLabel,
+        }),
+      });
+      emailSent = Boolean(er.sent);
+      emailReason = er.reason || (emailSent ? 'ok' : 'failed');
+    }
+
+    res.json({
+      ok: true,
+      triggered: true,
+      distanceMeters,
+      radiusMeters,
+      pushSent,
+      emailSent,
+      emailReason,
+      templateKey: 'geofence_nearby',
+      title: composed.title,
+      message: plainBody,
+    });
   });
 
   app.post('/api/loyalty/test-channels', async (req, res) => {

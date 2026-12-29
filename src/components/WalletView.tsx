@@ -13,6 +13,7 @@ import {
   Heart,
   Info,
   LogOut,
+  MapPin,
   Plus,
   QrCode,
   RotateCcw,
@@ -35,6 +36,7 @@ import { BackButton, BouncyButton, RollingNumber, SPRING_BOUNCY, SPRING_SMOOTH }
 import { useT } from '../i18n';
 import {
   fetchLoyaltyMember,
+  reportMemberProximity,
   requestNativeWalletPass,
   saveLocalLoyaltyMember,
   subscribeWebPush,
@@ -371,6 +373,13 @@ export const WalletView: React.FC<WalletViewProps> = ({
   const [showBackInfo, setShowBackInfo] = useState(false);
   const [showProfileEdit, setShowProfileEdit] = useState(false);
   const [walletStatusMsg, setWalletStatusMsg] = useState<string | null>(null);
+  const [proximityArmed, setProximityArmed] = useState<boolean>(() => {
+    try {
+      return localStorage.getItem('ck_proximity_armed') === '1';
+    } catch {
+      return false;
+    }
+  });
   const [busyAction, setBusyAction] = useState<'apple' | 'google' | 'share' | null>(null);
   const [deferredInstallPrompt, setDeferredInstallPrompt] = useState<{
     prompt: () => Promise<void>;
@@ -545,6 +554,53 @@ export const WalletView: React.FC<WalletViewProps> = ({
     });
     if (updated) onSessionUpdate(updated);
     setTimeout(() => setWalletStatusMsg(null), 4000);
+  };
+
+  const handleEnableProximityAlerts = async () => {
+    if (!member) {
+      onOpenAuth();
+      return;
+    }
+    if (typeof navigator === 'undefined' || !('geolocation' in navigator)) {
+      setWalletStatusMsg(t.walletProximityDenied);
+      setTimeout(() => setWalletStatusMsg(null), 4000);
+      return;
+    }
+    if (typeof Notification !== 'undefined' && Notification.permission === 'default') {
+      subscribeWebPush(member.id).catch(() => {});
+    }
+    navigator.geolocation.getCurrentPosition(
+      async (pos) => {
+        try {
+          localStorage.setItem('ck_proximity_armed', '1');
+        } catch {
+          // ignore storage quota errors
+        }
+        setProximityArmed(true);
+        try {
+          const prox = await reportMemberProximity({
+            memberId: member.id,
+            lat: pos.coords.latitude,
+            lng: pos.coords.longitude,
+          });
+          if (prox.triggered) {
+            setWalletStatusMsg(t.walletProximityTriggered);
+            const refreshed = await fetchLoyaltyMember(member.id);
+            if (refreshed) onSessionUpdate(refreshed);
+          } else {
+            setWalletStatusMsg(t.walletProximityArmed);
+          }
+        } catch {
+          setWalletStatusMsg(t.walletProximityArmed);
+        }
+        setTimeout(() => setWalletStatusMsg(null), 4500);
+      },
+      () => {
+        setWalletStatusMsg(t.walletProximityDenied);
+        setTimeout(() => setWalletStatusMsg(null), 4000);
+      },
+      { enableHighAccuracy: false, timeout: 8000, maximumAge: 60000 }
+    );
   };
 
   const handleSaveProfile = async (e: React.FormEvent) => {
@@ -1158,6 +1214,27 @@ export const WalletView: React.FC<WalletViewProps> = ({
             }`}
           >
             <BellRing className="w-3.5 h-3.5" />
+          </BouncyButton>
+        </div>
+
+        {/* Cafe Proximity GPS Alerts Activation Bar */}
+        <div className="rounded-2xl bg-[#DFAF71]/[0.11] p-3 flex items-center justify-between gap-2.5 border border-[#DFAF71]/30">
+          <div className="min-w-0">
+            <div className="text-xs font-bold text-[#003F2F]">{t.walletProximityTitle}</div>
+            <p className="text-[10px] text-[#66706B] leading-snug mt-0.5">
+              {proximityArmed ? t.walletProximityActive : t.walletProximityHint}
+            </p>
+          </div>
+          <BouncyButton
+            onClick={handleEnableProximityAlerts}
+            aria-label={t.walletProximityTitle}
+            className={`shrink-0 px-3 py-2 rounded-full text-[11px] font-extrabold ${
+              proximityArmed
+                ? 'bg-[#61CE70]/25 text-[#003F2F]'
+                : 'bg-[#003F2F] text-[#DFAF71]'
+            }`}
+          >
+            <MapPin className="w-3.5 h-3.5" />
           </BouncyButton>
         </div>
 

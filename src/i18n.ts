@@ -182,6 +182,12 @@ export interface Translations {
   walletPushEnabled: string;
   walletPushEnableBtn: string;
   walletPushClosedHint: string;
+  walletProximityTitle: string;
+  walletProximityHint: string;
+  walletProximityActive: string;
+  walletProximityTriggered: string;
+  walletProximityArmed: string;
+  walletProximityDenied: string;
   walletNotificationsTitle: string;
   walletNoNotifications: string;
   walletOffersTitle: string;
@@ -378,6 +384,12 @@ export const TRANSLATIONS: Record<AppLang, Translations> = {
     walletPushEnabled: 'Notifications actives (même app fermée)',
     walletPushEnableBtn: 'Activer les notifications',
     walletPushClosedHint: 'Recevez vos tampons et invitations en temps réel sur l’écran verrouillé.',
+    walletProximityTitle: 'Offres de Proximité GPS',
+    walletProximityHint: 'Recevez un e-mail & rappel automatique quand vous passez près du café.',
+    walletProximityActive: 'Proximité GPS activée',
+    walletProximityTriggered: 'Vous êtes près du salon — offre envoyée par e-mail !',
+    walletProximityArmed: 'Alertes proximité prêtes dès que vous approchez du café.',
+    walletProximityDenied: 'Activez la localisation dans votre navigateur pour recevoir les offres de proximité.',
     walletNotificationsTitle: 'Messages du café',
     walletNoNotifications: 'Aucune alerte pour le moment.',
     walletOffersTitle: 'Avantages du Club',
@@ -573,6 +585,12 @@ export const TRANSLATIONS: Record<AppLang, Translations> = {
     walletPushEnabled: 'Push active (works when closed)',
     walletPushEnableBtn: 'Enable closed-app push',
     walletPushClosedHint: 'Receive stamps and VIP drops right on your lock screen.',
+    walletProximityTitle: 'Nearby GPS Offers',
+    walletProximityHint: 'Get automatic emails & invites whenever you approach the cafe.',
+    walletProximityActive: 'GPS Proximity Armed',
+    walletProximityTriggered: 'You are near the cafe — VIP invite sent to your inbox!',
+    walletProximityArmed: 'Nearby alerts armed for your next walk past the cafe.',
+    walletProximityDenied: 'Allow location access in browser settings for nearby cafe alerts.',
     walletNotificationsTitle: 'Cafe Inbox',
     walletNoNotifications: 'No messages yet.',
     walletOffersTitle: 'Club Rewards',
@@ -768,6 +786,12 @@ export const TRANSLATIONS: Record<AppLang, Translations> = {
     walletPushEnabled: 'الإشعارات مفعّلة (تعمل عند إغلاق التطبيق)',
     walletPushEnableBtn: 'تفعيل الإشعارات الفورية',
     walletPushClosedHint: 'تلقّ أختامك والدعوات الخاصة مباشرة على شاشة القفل.',
+    walletProximityTitle: 'عروض القرب من المقهى',
+    walletProximityHint: 'استلم رسالة بريد إلكتروني ودعوة تلقائية عند مرورك قرب المقهى.',
+    walletProximityActive: 'تنبيهات القرب مفعّلة',
+    walletProximityTriggered: 'أنت قريب من المقهى — تم إرسال دعوتك عبر البريد الإلكتروني!',
+    walletProximityArmed: 'التنبيهات التلقائية جاهزة عند اقترابك من المقهى.',
+    walletProximityDenied: 'يرجى السماح بتحديد الموقع في المتصفح لتفعيل عروض القرب.',
     walletNotificationsTitle: 'رسائل المقهى',
     walletNoNotifications: 'لا توجد إشعارات حالياً.',
     walletOffersTitle: 'مزايا النادي',

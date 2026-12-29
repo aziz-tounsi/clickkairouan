@@ -650,13 +650,27 @@ export async function subscribeWebPush(target: string): Promise<{
   }
 }
 
+export interface EmailCampaignTemplateMeta {
+  key: string;
+  label: string;
+  badge: string;
+  cadence: string;
+}
+
 export async function fetchLoyaltyAdminData(): Promise<{
   loyaltyConfig: LoyaltyConfig;
   members: LoyaltyMember[];
   notifications: LoyaltyNotification[];
   segments?: { engagedCount: number; coldCount: number; nearRewardCount: number; vipCount: number };
-  emailStatus?: { configured: boolean; provider: string };
+  emailStatus?: {
+    configured: boolean;
+    provider: string;
+    fromAddress?: string;
+    senderIsSandbox?: boolean;
+  };
   pushSubscriberCount?: number;
+  templates?: EmailCampaignTemplateMeta[];
+  geofence?: { latitude: number; longitude: number; radiusMeters: number };
 }> {
   const res = await fetch('/api/loyalty/admin', { cache: 'no-store' });
   if (isJsonResponse(res)) {
@@ -665,8 +679,15 @@ export async function fetchLoyaltyAdminData(): Promise<{
       members: LoyaltyMember[];
       notifications: LoyaltyNotification[];
       segments?: { engagedCount: number; coldCount: number; nearRewardCount: number; vipCount: number };
-      emailStatus?: { configured: boolean; provider: string };
+      emailStatus?: {
+        configured: boolean;
+        provider: string;
+        fromAddress?: string;
+        senderIsSandbox?: boolean;
+      };
       pushSubscriberCount?: number;
+      templates?: EmailCampaignTemplateMeta[];
+      geofence?: { latitude: number; longitude: number; radiusMeters: number };
     };
   }
   return { loyaltyConfig: DEFAULT_LOYALTY_CONFIG, members: [], notifications: [] };
@@ -727,17 +748,25 @@ export async function sendLoyaltyNotification(payload: {
   };
 }
 
-export async function runRetentionCampaigns(force = true): Promise<{
+export async function runRetentionCampaigns(
+  force = true,
+  options?: { templateKey?: string; memberId?: string }
+): Promise<{
   ok: boolean;
   processed: number;
   notificationsCreated: number;
   pushSent: number;
   emailsSent: number;
+  dispatchedTemplates?: string[];
 }> {
   const res = await fetch('/api/loyalty/campaigns/run', {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ force }),
+    body: JSON.stringify({
+      force,
+      ...(options?.templateKey ? { templateKey: options.templateKey } : {}),
+      ...(options?.memberId ? { memberId: options.memberId } : {}),
+    }),
   });
   if (!isJsonResponse(res)) {
     throw new Error('Retention campaign failed');
@@ -748,7 +777,32 @@ export async function runRetentionCampaigns(force = true): Promise<{
     notificationsCreated: number;
     pushSent: number;
     emailsSent: number;
+    dispatchedTemplates?: string[];
   };
+}
+
+export async function reportMemberProximity(payload: {
+  memberId: string;
+  lat?: number;
+  lng?: number;
+  forceTest?: boolean;
+}): Promise<{
+  ok: boolean;
+  triggered: boolean;
+  reason?: string;
+  distanceMeters?: number;
+  radiusMeters?: number;
+  pushSent?: number;
+  emailSent?: boolean;
+  title?: string;
+  message?: string;
+}> {
+  const res = await fetch('/api/loyalty/proximity', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(payload),
+  });
+  return assertOkJson(res, 'Erreur détection proximité');
 }
 
 export async function testLoyaltyChannels(payload: {

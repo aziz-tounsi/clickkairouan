@@ -29,6 +29,9 @@ export interface StoreConfig {
   wifiPassword?: string;
   developerName?: string;
   developerUrl?: string;
+  latitude?: number;
+  longitude?: number;
+  proximityRadiusMeters?: number;
 }
 
 export interface LoyaltyOffer {

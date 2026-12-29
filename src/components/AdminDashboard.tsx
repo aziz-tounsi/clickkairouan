@@ -23,6 +23,7 @@ import {
   KeyRound,
   Layers,
   Lock,
+  MapPin,
   MoreVertical,
   Pencil,
   Plus,
@@ -1172,10 +1173,18 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
     nearRewardCount: 0,
     vipCount: 0,
   });
-  const [emailStatus, setEmailStatus] = useState<{ configured: boolean; provider: string }>({
+  const [emailStatus, setEmailStatus] = useState<{
+    configured: boolean;
+    provider: string;
+    fromAddress?: string;
+    senderIsSandbox?: boolean;
+  }>({
     configured: false,
     provider: 'none',
   });
+  const [campaignTemplates, setCampaignTemplates] = useState<api.EmailCampaignTemplateMeta[]>([]);
+  const [selectedTemplateKey, setSelectedTemplateKey] = useState<string>('auto');
+  const [testingProximity, setTestingProximity] = useState(false);
   const [pushSubscriberCount, setPushSubscriberCount] = useState(0);
   const [runningCampaigns, setRunningCampaigns] = useState(false);
   const [loadingLoyalty, setLoadingLoyalty] = useState(false);
@@ -1390,6 +1399,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
       setLoyaltyNotifications(data.notifications);
       if (data.segments) setLoyaltySegments(data.segments);
       if (data.emailStatus) setEmailStatus(data.emailStatus);
+      if (Array.isArray(data.templates)) setCampaignTemplates(data.templates);
       if (typeof data.pushSubscriberCount === 'number') {
         setPushSubscriberCount(data.pushSubscriberCount);
       }
@@ -2968,7 +2978,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                   }
                   icon={<Sparkles className="w-4 h-4" />}
                   title="2. Funnel de Rétention & Test E-mail"
-                  subtitle="Relances automatiques Cold, Anniversaire, Proche Cadeau & Test"
+                  subtitle="E-mails programmés multi-scénarios, Proximité GPS & Test"
                   badge={
                     <span
                       className={`px-2.5 py-0.5 rounded-full text-[10px] font-extrabold ${
@@ -2982,39 +2992,117 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                   }
                 >
                   <div className="space-y-3">
-                    <div className="rounded-2xl bg-[#003F2F]/[0.04] border border-[#003F2F]/10 p-3 text-[11px] text-[#003F2F]/85 space-y-1">
-                      <div className="font-bold text-[#003F2F]">
-                        Funnel de Rétention Automatique :
+                    <div className="rounded-2xl bg-[#003F2F]/[0.04] border border-[#003F2F]/10 p-3 text-[11px] text-[#003F2F]/85 space-y-2">
+                      <div className="flex flex-wrap items-center justify-between gap-2">
+                        <span className="font-bold text-[#003F2F]">
+                          Funnel de Rétention Automatique :
+                        </span>
+                        <span className="text-[10px] font-semibold text-[#66706B]">
+                          Cron auto · Kairouan GPS ({storeDraft.proximityRadiusMeters || 450}m)
+                        </span>
                       </div>
-                      <p className="text-[#66706B]">
-                        Anniversaire VIP · Proche Récompense (8–9 tampons) · Relance Inactifs (+10j) · Cadeau Débloqué · Hebdo VIP.
-                      </p>
+
+                      <div className="flex flex-wrap gap-1.5">
+                        <button
+                          type="button"
+                          onClick={() => setSelectedTemplateKey('auto')}
+                          className={`px-2.5 py-1.5 rounded-full text-[10px] font-bold transition-all cursor-pointer ${
+                            selectedTemplateKey === 'auto'
+                              ? 'bg-[#003F2F] text-[#DFAF71] shadow-xs'
+                              : 'bg-white/90 text-[#003F2F] border border-[#003F2F]/15'
+                          }`}
+                        >
+                          Auto Smart (Rotation)
+                        </button>
+                        {campaignTemplates.map((tpl) => (
+                          <button
+                            key={tpl.key}
+                            type="button"
+                            onClick={() => setSelectedTemplateKey(tpl.key)}
+                            className={`px-2.5 py-1.5 rounded-full text-[10px] font-bold transition-all cursor-pointer ${
+                              selectedTemplateKey === tpl.key
+                                ? 'bg-[#003F2F] text-[#DFAF71] shadow-xs'
+                                : 'bg-white/90 text-[#003F2F] border border-[#003F2F]/15'
+                            }`}
+                          >
+                            {tpl.label}
+                          </button>
+                        ))}
+                      </div>
+
+                      {emailStatus.senderIsSandbox && (
+                        <p className="text-[10px] leading-snug text-[#8C5B1A] bg-[#DFAF71]/20 rounded-xl px-2.5 py-1.5">
+                          Expéditeur Resend sandbox ({emailStatus.fromAddress}). Ajoutez EMAIL_FROM sur domaine vérifié ou Gmail SMTP pour afficher le logo sur l’avatar expéditeur.
+                        </p>
+                      )}
                     </div>
 
-                    <BouncyButton
-                      onClick={async () => {
-                        if (runningCampaigns) return;
-                        setRunningCampaigns(true);
-                        try {
-                          const res = await api.runRetentionCampaigns(true);
-                          await loadLoyalty();
-                          showToast(
-                            `Campagne exécutée : ${res.notificationsCreated} alertes · ${res.pushSent} push · ${res.emailsSent} e-mails`
-                          );
-                        } catch (err) {
-                          showFailure(err instanceof Error ? err.message : 'Échec campagne auto');
-                        } finally {
-                          setRunningCampaigns(false);
-                        }
-                      }}
-                      disabled={runningCampaigns}
-                      className="w-full py-3 rounded-full bg-gradient-to-r from-[#003F2F] to-[#1D352B] text-[#DFAF71] font-extrabold text-xs shadow-md flex items-center justify-center gap-2 disabled:opacity-60"
-                    >
-                      <Sparkles className="w-4 h-4" />
-                      {runningCampaigns
-                        ? 'Exécution du funnel de rétention...'
-                        : 'Lancer Campagne Auto (Cold, Anniversaire, Proche Cadeau)'}
-                    </BouncyButton>
+                    <div className="flex flex-col sm:flex-row gap-2">
+                      <BouncyButton
+                        onClick={async () => {
+                          if (runningCampaigns) return;
+                          setRunningCampaigns(true);
+                          try {
+                            const res = await api.runRetentionCampaigns(true, {
+                              templateKey: selectedTemplateKey,
+                            });
+                            await loadLoyalty();
+                            showToast(
+                              `Campagne (${selectedTemplateKey}) : ${res.notificationsCreated} alertes · ${res.pushSent} push · ${res.emailsSent} e-mails`
+                            );
+                          } catch (err) {
+                            showFailure(err instanceof Error ? err.message : 'Échec campagne auto');
+                          } finally {
+                            setRunningCampaigns(false);
+                          }
+                        }}
+                        disabled={runningCampaigns}
+                        className="flex-1 py-3 px-4 rounded-full bg-gradient-to-r from-[#003F2F] to-[#1D352B] text-[#DFAF71] font-extrabold text-xs shadow-md flex items-center justify-center gap-2 disabled:opacity-60"
+                      >
+                        <Sparkles className="w-4 h-4 shrink-0" />
+                        {runningCampaigns
+                          ? 'Exécution du funnel de rétention...'
+                          : selectedTemplateKey === 'auto'
+                          ? 'Lancer Campagne Auto Multi-Scénarios'
+                          : `Envoyer : ${
+                              campaignTemplates.find((t) => t.key === selectedTemplateKey)?.label ||
+                              selectedTemplateKey
+                            }`}
+                      </BouncyButton>
+
+                      <BouncyButton
+                        type="button"
+                        disabled={testingProximity || loyaltyMembers.length === 0}
+                        onClick={async () => {
+                          const targetMember =
+                            loyaltyMembers.find((m) => Boolean(m.email)) || loyaltyMembers[0];
+                          if (!targetMember) return;
+                          setTestingProximity(true);
+                          try {
+                            const r = await api.reportMemberProximity({
+                              memberId: targetMember.id,
+                              lat: Number(storeDraft.latitude || 35.6769),
+                              lng: Number(storeDraft.longitude || 10.0965),
+                              forceTest: true,
+                            });
+                            await loadLoyalty();
+                            showToast(
+                              `Proximité simulée (${targetMember.name}) : Push ${r.pushSent || 0} · E-mail ${
+                                r.emailSent ? 'ENVOYÉ' : 'non'
+                              }`
+                            );
+                          } catch (err) {
+                            showFailure(err instanceof Error ? err.message : 'Échec simulation GPS');
+                          } finally {
+                            setTestingProximity(false);
+                          }
+                        }}
+                        className="py-3 px-4 rounded-full glass-card border border-[#003F2F]/20 text-[#003F2F] font-bold text-xs flex items-center justify-center gap-1.5 shrink-0 disabled:opacity-50"
+                      >
+                        <MapPin className="w-3.5 h-3.5 text-[#BC7E34]" />
+                        {testingProximity ? 'GPS...' : 'Simuler Proximité GPS'}
+                      </BouncyButton>
+                    </div>
 
                     <div className="pt-2 border-t border-[#003F2F]/10 space-y-2">
                       <div className="text-[11px] font-bold text-[#003F2F]">
@@ -3678,6 +3766,65 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                                 setStoreDraft({ ...storeDraft, currency: e.target.value })
                               }
                               placeholder="Ex: DT"
+                              className="w-full min-w-0 px-3.5 py-2.5 rounded-2xl glass-panel border border-[#003F2F]/22 text-sm"
+                            />
+                          </label>
+                          <label className="space-y-1 text-xs font-semibold text-[#003F2F]">
+                            Latitude GPS Café
+                            <input
+                              type="number"
+                              step="0.0001"
+                              value={storeDraft.latitude ?? 35.6769}
+                              onChange={(e) =>
+                                setStoreDraft({
+                                  ...storeDraft,
+                                  latitude: Number(e.target.value) || 35.6769,
+                                })
+                              }
+                              placeholder="35.6769"
+                              className="w-full min-w-0 px-3.5 py-2.5 rounded-2xl glass-panel border border-[#003F2F]/22 text-sm"
+                            />
+                          </label>
+                          <label className="space-y-1 text-xs font-semibold text-[#003F2F]">
+                            Longitude GPS Café
+                            <input
+                              type="number"
+                              step="0.0001"
+                              value={storeDraft.longitude ?? 10.0965}
+                              onChange={(e) =>
+                                setStoreDraft({
+                                  ...storeDraft,
+                                  longitude: Number(e.target.value) || 10.0965,
+                                })
+                              }
+                              placeholder="10.0965"
+                              className="w-full min-w-0 px-3.5 py-2.5 rounded-2xl glass-panel border border-[#003F2F]/22 text-sm"
+                            />
+                          </label>
+                          <label className="space-y-1 text-xs font-semibold text-[#003F2F] sm:col-span-2">
+                            Rayon Proximité E-mail/Wallet (mètres)
+                            <input
+                              type="text"
+                              inputMode="numeric"
+                              pattern="[0-9]*"
+                              value={String(storeDraft.proximityRadiusMeters ?? 450)}
+                              onChange={(e) => {
+                                const clean = onlyDigits(e.target.value);
+                                setStoreDraft({
+                                  ...storeDraft,
+                                  proximityRadiusMeters: clean ? Math.min(5000, Number(clean)) : 0,
+                                });
+                              }}
+                              onBlur={() =>
+                                setStoreDraft((s) => ({
+                                  ...s,
+                                  proximityRadiusMeters: Math.max(
+                                    100,
+                                    s.proximityRadiusMeters || 450
+                                  ),
+                                }))
+                              }
+                              placeholder="450"
                               className="w-full min-w-0 px-3.5 py-2.5 rounded-2xl glass-panel border border-[#003F2F]/22 text-sm"
                             />
                           </label>
