@@ -380,7 +380,7 @@ export const WaiterCallModal: React.FC<WaiterCallModalProps> = ({
                     value={note}
                     onChange={(e) => setNote(e.target.value)}
                     placeholder="Ex: Paiement par carte, 2 verres d'eau..."
-                    className="w-full rounded-2xl bg-white/90 border border-[#003F2F]/10 px-4 py-3 text-sm text-[#003F2F] placeholder:text-[#66706B]/60 focus:outline-none focus:ring-2 focus:ring-[#DFAF71]"
+                    className="w-full rounded-2xl bg-white/90 border border-[#003F2F]/22 px-4 py-3 text-sm text-[#003F2F] placeholder:text-[#66706B]/60 focus:outline-none focus:border-[#003F2F]/60"
                   />
                 </div>
 

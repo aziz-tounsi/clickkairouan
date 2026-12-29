@@ -192,3 +192,40 @@ export function WalletSkeleton() {
     </div>
   );
 }
+
+export function AdminSkeleton() {
+  return (
+    <div className="max-w-6xl mx-auto px-4 sm:px-6 lg:px-10 py-5 space-y-4" aria-busy="true">
+      <div className="glass-card rounded-[24px] p-4 space-y-3">
+        <div className="flex items-center justify-between">
+          <div className="w-36 h-6 rounded-full skeleton-shimmer" />
+          <div className="w-9 h-9 rounded-full skeleton-shimmer" />
+        </div>
+        <div className="grid grid-cols-5 gap-1.5">
+          {[0, 1, 2, 3, 4].map((idx) => (
+            <div key={idx} className="h-10 rounded-2xl skeleton-shimmer" />
+          ))}
+        </div>
+      </div>
+
+      <div className="flex gap-2.5">
+        <div className="flex-1 h-11 rounded-full skeleton-shimmer" />
+        <div className="w-32 h-11 rounded-full skeleton-shimmer" />
+      </div>
+
+      <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+        {[0, 1, 2, 3, 4, 5].map((idx) => (
+          <div key={idx} className="glass-card rounded-[24px] p-4 flex items-center gap-3.5">
+            <div className="w-16 h-16 rounded-2xl skeleton-shimmer shrink-0" />
+            <div className="flex-1 space-y-2">
+              <div className="w-3/4 h-4 rounded-full skeleton-shimmer" />
+              <div className="w-1/2 h-3 rounded-full skeleton-shimmer" />
+              <div className="w-20 h-3.5 rounded-full skeleton-shimmer" />
+            </div>
+          </div>
+        ))}
+      </div>
+    </div>
+  );
+}
+

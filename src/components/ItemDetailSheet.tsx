@@ -329,7 +329,7 @@ export const ItemDetailSheet: React.FC<ItemDetailSheetProps> = ({
                 value={note}
                 onChange={(e) => setNote(e.target.value)}
                 placeholder="Note pour le serveur / cuisine (optionnel)..."
-                className="w-full px-4 py-3 rounded-[18px] glass-card text-xs sm:text-sm text-[#003F2F] placeholder:text-[#66706B]/70 focus:outline-none focus:ring-2 focus:ring-[#003F2F]/25"
+                className="w-full px-4 py-3 rounded-[18px] glass-card border border-[#003F2F]/22 text-xs sm:text-sm text-[#003F2F] placeholder:text-[#66706B]/70 focus:outline-none focus:border-[#003F2F]/60"
               />
             </div>
           </div>

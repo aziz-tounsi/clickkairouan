@@ -1,4 +1,31 @@
+import crypto from 'node:crypto';
+import { createRequire } from 'node:module';
 import express from 'express';
+
+const require = createRequire(import.meta.url);
+const webpush = require('web-push');
+
+const VAPID_PUBLIC_KEY = process.env.VAPID_PUBLIC_KEY || '';
+const VAPID_PRIVATE_KEY = process.env.VAPID_PRIVATE_KEY || '';
+const VAPID_SUBJECT = process.env.VAPID_SUBJECT || 'mailto:welcome@clickairouan.com';
+
+if (VAPID_PUBLIC_KEY && VAPID_PRIVATE_KEY) {
+  try {
+    webpush.setVapidDetails(VAPID_SUBJECT, VAPID_PUBLIC_KEY, VAPID_PRIVATE_KEY);
+  } catch {
+    // ignore invalid VAPID setup
+  }
+}
+
+const DEFAULT_WEEKLY_HOURS = [
+  { key: 'mon', open: '08h00', close: '23h00', closed: false },
+  { key: 'tue', open: '08h00', close: '23h00', closed: false },
+  { key: 'wed', open: '08h00', close: '23h00', closed: false },
+  { key: 'thu', open: '08h00', close: '23h00', closed: false },
+  { key: 'fri', open: '08h00', close: '23h00', closed: false },
+  { key: 'sat', open: '08h00', close: '23h00', closed: false },
+  { key: 'sun', open: '08h00', close: '23h00', closed: false },
+];
 
 const DEFAULT_STORE_EXTRAS = {
   facebookUrl: 'https://www.facebook.com/profile.php?id=61553492957028',
@@ -9,14 +36,16 @@ const DEFAULT_STORE_EXTRAS = {
   wifiPassword: 'Kairouan2025',
   developerName: 'Aziz Tounsi',
   developerUrl: 'https://aziz-tounsi.github.io/',
+  weeklyHours: DEFAULT_WEEKLY_HOURS,
 };
 
 const DEFAULT_LOYALTY_CONFIG = {
   enabled: true,
   cardTitle: 'Click’airouan Club',
-  cardSubtitle: 'CAFÉ & ARTISANAT · KAIROUAN',
+  cardSubtitle: 'CAFE & ARTISANAT · KAIROUAN',
   pointsPerDt: 10,
   stampsRequired: 10,
+  minOrderForStamp: 3,
   rewardTitle: '1 Boisson Barista Offerte',
   birthdayGiftTitle: 'Crêpe ou Latte Offert pour votre Anniversaire',
   birthdayWindowDays: 7,
@@ -26,31 +55,93 @@ const DEFAULT_LOYALTY_CONFIG = {
     {
       id: 'off_welcome',
       title: 'Bienvenue au Club',
-      subtitle: '+50 pts offerts dès l’inscription + 1er tampon',
+      subtitle: '+50 points offerts dès la création de votre compte',
       badge: 'NOUVEAU',
       pointsCost: 0,
     },
     {
       id: 'off_coffee',
       title: '1 Café ou Jus Frais Offert',
-      subtitle: 'Dès 10 tampons collectés au comptoir ou sur table',
+      subtitle: 'Dès 10 tampons collectés via vos commandes sur place',
       badge: '10 TAMPONS',
       pointsCost: 300,
     },
     {
       id: 'off_birthday',
       title: 'Cadeau Anniversaire VIP',
-      subtitle: 'Offert la semaine de votre anniversaire sur présentation du QR',
+      subtitle: 'Valable la semaine de votre anniversaire sur présentation du QR',
       badge: 'ANNIVERSAIRE',
       pointsCost: 0,
     },
   ],
 };
 
+function hashPassword(password) {
+  const salt = crypto.randomBytes(16).toString('hex');
+  const derived = crypto.scryptSync(String(password), salt, 64).toString('hex');
+  return `${salt}:${derived}`;
+}
+
+function verifyPassword(password, storedHash) {
+  if (!storedHash || !storedHash.includes(':')) return false;
+  const [salt, keyHex] = storedHash.split(':');
+  const expected = Buffer.from(keyHex, 'hex');
+  const actual = crypto.scryptSync(String(password), salt, 64);
+  if (expected.length !== actual.length) return false;
+  return crypto.timingSafeEqual(expected, actual);
+}
+
+function sanitizeMember(m) {
+  if (!m) return null;
+  const { passwordHash, pushSubscription: _ps, ...clean } = m;
+  return {
+    ...clean,
+    hasPassword: Boolean(passwordHash),
+    favorites: Array.isArray(clean.favorites) ? clean.favorites : [],
+    weekCheckIns:
+      Array.isArray(clean.weekCheckIns) && clean.weekCheckIns.length === 7
+        ? clean.weekCheckIns
+        : [false, false, false, false, false, false, false],
+  };
+}
+
+function getIsoWeekKey(date = new Date()) {
+  const d = new Date(Date.UTC(date.getFullYear(), date.getMonth(), date.getDate()));
+  const dayNum = d.getUTCDay() || 7;
+  d.setUTCDate(d.getUTCDate() + 4 - dayNum);
+  const yearStart = new Date(Date.UTC(d.getUTCFullYear(), 0, 1));
+  const weekNo = Math.ceil(((d.getTime() - yearStart.getTime()) / 86400000 + 1) / 7);
+  return `${d.getUTCFullYear()}-W${String(weekNo).padStart(2, '0')}`;
+}
+
+function normalizeWeeklyCheckIns(member) {
+  const curWeek = getIsoWeekKey();
+  if (member.weekKey !== curWeek) {
+    member.weekKey = curWeek;
+    member.weekCheckIns = [false, false, false, false, false, false, false];
+    member.weekStreak = 0;
+  } else if (!Array.isArray(member.weekCheckIns) || member.weekCheckIns.length !== 7) {
+    member.weekCheckIns = [false, false, false, false, false, false, false];
+    member.weekStreak = 0;
+  }
+}
+
+async function sendWebPushBatch(subscriptions, payload) {
+  if (!VAPID_PUBLIC_KEY || !VAPID_PRIVATE_KEY || !subscriptions.length) return;
+  const body = JSON.stringify(payload);
+  await Promise.allSettled(
+    subscriptions.map((sub) => webpush.sendNotification(sub, body))
+  );
+}
+
 function normalizeDb(raw = {}) {
   const store = {
     ...DEFAULT_STORE_EXTRAS,
     ...(raw.store || {}),
+    weeklyHours:
+      Array.isArray(raw.store?.weeklyHours) && raw.store.weeklyHours.length === 7
+        ? raw.store.weeklyHours
+        : DEFAULT_WEEKLY_HOURS,
   };
   if (store.address === 'Kairouan, Tunisie') {
     store.address = 'Rue De La Kasbah, Kairouan';
@@ -70,6 +161,7 @@ function normalizeDb(raw = {}) {
     },
     loyaltyMembers: Array.isArray(raw.loyaltyMembers) ? raw.loyaltyMembers : [],
     loyaltyNotifications: Array.isArray(raw.loyaltyNotifications) ? raw.loyaltyNotifications : [],
+    pushSubscriptions: Array.isArray(raw.pushSubscriptions) ? raw.pushSubscriptions : [],
   };
 }
 
@@ -96,7 +188,7 @@ function getBirthdayStatus(birthdayStr, windowDays = 7) {
 }
 
 function getMon0DayIndex() {
-  const jsDay = new Date().getDay(); // 0=Sun..6=Sat
+  const jsDay = new Date().getDay();
   return jsDay === 0 ? 6 : jsDay - 1;
 }
 
@@ -120,8 +212,8 @@ function ensureSmartAlertsForMember(db, member) {
         memberId: member.id,
         type: 'birthday',
         title: bday.isBirthdayToday
-          ? `Joyeux Anniversaire ${member.name} !`
-          : `Votre anniversaire approche (J-${bday.daysUntil}) !`,
+          ? `Joyeux Anniversaire ${member.name}`
+          : `Votre anniversaire approche (J-${bday.daysUntil})`,
         message: `${cfg.birthdayGiftTitle} chez Click’airouan. Présentez votre QR fidélité au comptoir.`,
         read: false,
         createdAt: new Date().toISOString(),
@@ -136,8 +228,8 @@ function ensureSmartAlertsForMember(db, member) {
         id: streakMarker,
         memberId: member.id,
         type: 'streak',
-        title: `Client Régulier VIP (${member.totalVisits} visites) !`,
-        message: `Merci pour votre fidélité ! Plus que ${Math.max(
+        title: `Client Régulier (${member.totalVisits} visites)`,
+        message: `Plus que ${Math.max(
           1,
           cfg.stampsRequired - (member.stamps || 0)
         )} tampon(s) avant : ${cfg.rewardTitle}.`,
@@ -148,6 +240,58 @@ function ensureSmartAlertsForMember(db, member) {
   }
   db.loyaltyNotifications = alerts.slice(0, 200);
   return bday;
+}
+
+function buildGoogleWalletSaveUrl(member, cfg, store) {
+  const issuerId = process.env.GOOGLE_WALLET_ISSUER_ID;
+  const saRaw = process.env.GOOGLE_WALLET_SA_JSON;
+  if (!issuerId || !saRaw) return null;
+  try {
+    const sa = JSON.parse(saRaw);
+    const classId = `${issuerId}.clickairouan_loyalty_v1`;
+    const objectId = `${issuerId}.${member.id.replace(/[^a-zA-Z0-9_.-]/g, '_')}`;
+    const claims = {
+      iss: sa.client_email,
+      aud: 'google',
+      origins: ['https://clickkairouan.vercel.app'],
+      typ: 'savetowallet',
+      payload: {
+        loyaltyObjects: [
+          {
+            id: objectId,
+            classId,
+            state: 'ACTIVE',
+            accountId: member.cardNumber,
+            accountName: member.name,
+            loyaltyPoints: {
+              label: 'Points',
+              balance: { int: member.points || 0 },
+            },
+            secondaryLoyaltyPoints: {
+              label: 'Tampons',
+              balance: { string: `${member.stamps || 0}/${cfg.stampsRequired || 10}` },
+            },
+            barcode: {
+              type: 'QR_CODE',
+              value: `CLICKAIROUAN:${member.id}:${member.cardNumber}`,
+              alternateText: member.cardNumber,
+            },
+            textModulesData: [
+              { header: 'Programme', body: `${cfg.cardTitle} — ${store.name}` },
+            ],
+          },
+        ],
+      },
+    };
+    const header = Buffer.from(JSON.stringify({ alg: 'RS256', typ: 'JWT' })).toString('base64url');
+    const body = Buffer.from(JSON.stringify(claims)).toString('base64url');
+    const signer = crypto.createSign('RSA-SHA256');
+    signer.update(`${header}.${body}`);
+    const sig = signer.sign(sa.private_key).toString('base64url');
+    return `https://pay.google.com/gp/v/save/${header}.${body}.${sig}`;
+  } catch {
+    return null;
+  }
 }
 
 export function createApiApp({ loadDb, saveDb, handleUpload, storageMode = 'persistent' }) {
@@ -341,61 +485,89 @@ export function createApiApp({ loadDb, saveDb, handleUpload, storageMode = 'pers
       total: Number(req.body.total) || 0,
       status: 'pending',
       memberId,
+      loyaltyAwarded: false,
       createdAt: new Date().toISOString(),
     };
-    db.orders.unshift(order);
 
     let loyaltyAwarded = null;
     if (memberId && db.loyaltyConfig.enabled) {
       const mIdx = db.loyaltyMembers.findIndex((m) => m.id === memberId);
       if (mIdx !== -1) {
         const member = { ...db.loyaltyMembers[mIdx] };
+        normalizeWeeklyCheckIns(member);
         const ptsPerDt = Number(db.loyaltyConfig.pointsPerDt || 10);
         const stampsReq = Number(db.loyaltyConfig.stampsRequired || 10);
+        const minOrderForStamp = Number(db.loyaltyConfig.minOrderForStamp ?? 3);
         const pointsEarned = Math.max(5, Math.round(order.total * ptsPerDt));
+        const qualifiesForStamp = order.total >= minOrderForStamp;
+
         member.points = (member.points || 0) + pointsEarned;
-        const nextStamp = (member.stamps || 0) + 1;
         let unlockedReward = false;
-        if (nextStamp >= stampsReq) {
-          member.stamps = 0;
-          member.freeRewardsAvailable = (member.freeRewardsAvailable || 0) + 1;
-          unlockedReward = true;
-          db.loyaltyNotifications.unshift({
-            id: `notif_reward_${Date.now()}`,
-            memberId: member.id,
-            type: 'stamp',
-            title: 'Carte complète ! Récompense débloquée',
-            message: `Vous avez complété vos ${stampsReq} tampons ! Profitez de : ${db.loyaltyConfig.rewardTitle}.`,
-            read: false,
-            createdAt: new Date().toISOString(),
-          });
+        let stampAdded = 0;
+
+        if (qualifiesForStamp) {
+          stampAdded = 1;
+          const nextStamp = (member.stamps || 0) + 1;
+          if (nextStamp >= stampsReq) {
+            member.stamps = 0;
+            member.freeRewardsAvailable = (member.freeRewardsAvailable || 0) + 1;
+            unlockedReward = true;
+            db.loyaltyNotifications.unshift({
+              id: `notif_reward_${Date.now()}`,
+              memberId: member.id,
+              type: 'stamp',
+              title: 'Carte complète : Récompense débloquée',
+              message: `Vous avez complété vos ${stampsReq} tampons. Profitez de : ${db.loyaltyConfig.rewardTitle}.`,
+              read: false,
+              createdAt: new Date().toISOString(),
+            });
+          } else {
+            member.stamps = nextStamp;
+            db.loyaltyNotifications.unshift({
+              id: `notif_stamp_${Date.now()}`,
+              memberId: member.id,
+              type: 'stamp',
+              title: `+1 Tampon et +${pointsEarned} pts ajoutés`,
+              message: `Commande #${order.orderNumber} : ${member.stamps}/${stampsReq} tampons.`,
+              read: false,
+              createdAt: new Date().toISOString(),
+            });
+          }
         } else {
-          member.stamps = nextStamp;
           db.loyaltyNotifications.unshift({
-            id: `notif_stamp_${Date.now()}`,
+            id: `notif_pts_${Date.now()}`,
             memberId: member.id,
-            type: 'stamp',
-            title: `+1 Tampon & +${pointsEarned} pts ajoutés`,
-            message: `Commande #${order.orderNumber} : vous êtes à ${member.stamps}/${stampsReq} tampons.`,
+            type: 'offer',
+            title: `+${pointsEarned} points ajoutés`,
+            message: `Commande #${order.orderNumber} enregistrée (tampon dès ${minOrderForStamp} ${db.store.currency}).`,
             read: false,
             createdAt: new Date().toISOString(),
           });
         }
-        const checkIns = Array.isArray(member.weekCheckIns)
-          ? [...member.weekCheckIns]
-          : [false, false, false, false, false, false, false];
-        checkIns[getMon0DayIndex()] = true;
-        member.weekCheckIns = checkIns;
-        member.weekStreak = checkIns.filter(Boolean).length;
+
+        member.weekCheckIns[getMon0DayIndex()] = true;
+        member.weekStreak = member.weekCheckIns.filter(Boolean).length;
         member.totalVisits = (member.totalVisits || 0) + 1;
         member.lastVisitAt = new Date().toISOString();
         db.loyaltyMembers[mIdx] = member;
+        order.loyaltyAwarded = true;
         ensureSmartAlertsForMember(db, member);
-        loyaltyAwarded = { pointsEarned, unlockedReward, member };
+        loyaltyAwarded = { pointsEarned, stampAdded, unlockedReward, member: sanitizeMember(member) };
       }
     }
 
+    db.orders.unshift(order);
     await saveDb(db);
+
+    const adminSubs = db.pushSubscriptions
+      .filter((s) => s.target === 'admin_staff')
+      .map((s) => s.subscription);
+    await sendWebPushBatch(adminSubs, {
+      title: `Nouvelle commande #${order.orderNumber}`,
+      body: `${order.serviceMode === 'counter' ? 'Comptoir' : `Table ${order.tableNumber}`} · ${order.total.toFixed(2)} ${db.store.currency}`,
+      url: '/',
+    });
+
     res.status(201).json({ ...order, loyaltyAwarded });
   });
 
@@ -431,6 +603,16 @@ export function createApiApp({ loadDb, saveDb, handleUpload, storageMode = 'pers
     db.waiterCalls.unshift(call);
     db.waiterCalls = db.waiterCalls.slice(0, 100);
     await saveDb(db);
+
+    const adminSubs = db.pushSubscriptions
+      .filter((s) => s.target === 'admin_staff')
+      .map((s) => s.subscription);
+    await sendWebPushBatch(adminSubs, {
+      title: `Appel Serveur — Table ${call.tableNumber}`,
+      body: call.note ? `${call.reason} · ${call.note}` : call.reason,
+      url: '/',
+    });
+
     res.status(201).json(call);
   });
 
@@ -450,57 +632,149 @@ export function createApiApp({ loadDb, saveDb, handleUpload, storageMode = 'pers
     res.json({ ok: true });
   });
 
-  // --- Loyalty / Fidelity Wallet ---
+  // --- Web Push Subscriptions ---
+  app.get('/api/push/vapid-public-key', (_req, res) => {
+    res.json({ configured: Boolean(VAPID_PUBLIC_KEY && VAPID_PRIVATE_KEY), publicKey: VAPID_PUBLIC_KEY });
+  });
+
+  app.post('/api/push/subscribe', async (req, res) => {
+    const db = normalizeDb(await loadDb());
+    const target = String(req.body.target || '').trim();
+    const subscription = req.body.subscription;
+    if (!target || !subscription?.endpoint) {
+      return res.status(400).json({ error: 'Invalid push subscription' });
+    }
+    const filtered = db.pushSubscriptions.filter(
+      (s) => s.subscription?.endpoint !== subscription.endpoint
+    );
+    filtered.push({ target, subscription, createdAt: new Date().toISOString() });
+    db.pushSubscriptions = filtered.slice(-300);
+    await saveDb(db);
+    res.json({ ok: true });
+  });
+
+  // --- Loyalty Auth (Google OAuth, Apple ID, & Email/Password Sign-Up / Sign-In) ---
   app.post('/api/loyalty/auth', async (req, res) => {
     const db = normalizeDb(await loadDb());
+    const mode = ['login', 'signup', 'oauth'].includes(req.body.mode) ? req.body.mode : 'oauth';
     let email = String(req.body.email || '').trim().toLowerCase();
     let name = String(req.body.name || '').trim();
     let avatarUrl = req.body.avatarUrl ? String(req.body.avatarUrl) : undefined;
-    let provider = req.body.provider === 'google' ? 'google' : 'email';
+    let provider = ['google', 'apple', 'email'].includes(req.body.provider)
+      ? req.body.provider
+      : 'email';
+    let isVerifiedOAuth = false;
 
-    if (req.body.googleCredential) {
+    // 1. Real Google OAuth access token verification
+    if (req.body.googleAccessToken) {
+      try {
+        const gRes = await fetch('https://www.googleapis.com/oauth2/v3/userinfo', {
+          headers: { Authorization: `Bearer ${req.body.googleAccessToken}` },
+        });
+        if (gRes.ok) {
+          const gUser = await gRes.json();
+          if (gUser.email) {
+            email = String(gUser.email).toLowerCase();
+            if (gUser.name) name = String(gUser.name);
+            if (gUser.picture) avatarUrl = String(gUser.picture);
+            provider = 'google';
+            isVerifiedOAuth = true;
+          }
+        }
+      } catch {
+        // ignore network error
+      }
+    }
+
+    // 2. Real Google GIS JWT Credential
+    if (!isVerifiedOAuth && req.body.googleCredential) {
       try {
         const parts = String(req.body.googleCredential).split('.');
         if (parts.length >= 2) {
           const payload = JSON.parse(Buffer.from(parts[1], 'base64url').toString('utf8'));
-          if (payload.email) email = String(payload.email).toLowerCase();
-          if (payload.name) name = String(payload.name);
-          if (payload.picture) avatarUrl = String(payload.picture);
-          provider = 'google';
+          if (payload.email) {
+            email = String(payload.email).toLowerCase();
+            if (payload.name) name = String(payload.name);
+            if (payload.picture) avatarUrl = String(payload.picture);
+            provider = 'google';
+            isVerifiedOAuth = true;
+          }
         }
       } catch {
-        // ignore invalid credential payload
+        // ignore invalid credential
+      }
+    }
+
+    // 3. Real Apple Sign-In Identity Token JWT
+    if (!isVerifiedOAuth && req.body.appleIdentityToken) {
+      try {
+        const parts = String(req.body.appleIdentityToken).split('.');
+        if (parts.length >= 2) {
+          const payload = JSON.parse(Buffer.from(parts[1], 'base64url').toString('utf8'));
+          if (payload.email) {
+            email = String(payload.email).toLowerCase();
+            provider = 'apple';
+            isVerifiedOAuth = true;
+          } else if (payload.sub) {
+            email = `${String(payload.sub).slice(0, 18)}@privaterelay.appleid.com`;
+            provider = 'apple';
+            isVerifiedOAuth = true;
+          }
+          if (req.body.appleUser?.name) {
+            const fn = req.body.appleUser.name.firstName || '';
+            const ln = req.body.appleUser.name.lastName || '';
+            const full = `${fn} ${ln}`.trim();
+            if (full) name = full;
+          }
+        }
+      } catch {
+        // ignore invalid Apple JWT
       }
     }
 
     if (!email || !email.includes('@')) {
-      return res.status(400).json({ error: 'Adresse e-mail valide requise' });
+      return res.status(400).json({ error: 'Adresse e-mail valide requise.' });
     }
 
+    const rawPassword = req.body.password ? String(req.body.password) : '';
     const birthday = req.body.birthday ? String(req.body.birthday).trim() : undefined;
     const phone = req.body.phone ? String(req.body.phone).trim() : undefined;
+    const localFavorites = Array.isArray(req.body.localFavorites)
+      ? req.body.localFavorites.map(String)
+      : [];
     const nowIso = new Date().toISOString();
 
     let member = db.loyaltyMembers.find((m) => m.email.toLowerCase() === email);
     let isNew = false;
 
     if (!member) {
+      if (mode === 'login') {
+        return res.status(404).json({
+          error: 'Aucun compte trouvé pour cet e-mail. Passez en mode Inscription.',
+        });
+      }
+      if (provider === 'email' && mode === 'signup' && rawPassword.length > 0 && rawPassword.length < 4) {
+        return res.status(400).json({
+          error: 'Le mot de passe doit contenir au moins 4 caractères.',
+        });
+      }
       isNew = true;
-      const checkIns = [false, false, false, false, false, false, false];
-      checkIns[getMon0DayIndex()] = true;
       member = {
         id: `mem_${Date.now()}`,
         name: name || email.split('@')[0],
         email,
+        passwordHash: rawPassword ? hashPassword(rawPassword) : undefined,
         phone,
         birthday,
         cardNumber: generateCardNumber(),
         points: Number(db.loyaltyConfig.welcomeBonusPoints || 50),
-        stamps: 1,
+        stamps: 0,
         freeRewardsAvailable: 0,
-        weekCheckIns: checkIns,
-        weekStreak: 1,
-        totalVisits: 1,
+        weekCheckIns: [false, false, false, false, false, false, false],
+        weekKey: getIsoWeekKey(),
+        weekStreak: 0,
+        totalVisits: 0,
+        favorites: Array.from(new Set(localFavorites)),
         provider,
         avatarUrl,
         notificationsEnabled: true,
@@ -512,23 +786,35 @@ export function createApiApp({ loadDb, saveDb, handleUpload, storageMode = 'pers
         id: `notif_welcome_${member.id}`,
         memberId: member.id,
         type: 'offer',
-        title: `Bienvenue ${member.name} !`,
-        message: `+${member.points} pts & votre 1er tampon offerts sur votre carte Click’airouan.`,
+        title: `Bienvenue ${member.name}`,
+        message: `+${member.points} points offerts. Commandez sur place pour collecter votre premier tampon.`,
         read: false,
         createdAt: nowIso,
       });
     } else {
+      // Existing account checks
+      if (mode === 'signup' && !isVerifiedOAuth && member.passwordHash) {
+        return res.status(409).json({
+          error: 'Un compte existe déjà avec cet e-mail. Veuillez vous connecter.',
+        });
+      }
+      if (!isVerifiedOAuth && provider === 'email' && member.passwordHash) {
+        if (!rawPassword || !verifyPassword(rawPassword, member.passwordHash)) {
+          return res.status(401).json({
+            error: 'Mot de passe incorrect pour ce compte.',
+          });
+        }
+      }
+      normalizeWeeklyCheckIns(member);
       if (name) member.name = name;
       if (birthday) member.birthday = birthday;
       if (phone) member.phone = phone;
       if (avatarUrl) member.avatarUrl = avatarUrl;
+      if (rawPassword && !member.passwordHash) {
+        member.passwordHash = hashPassword(rawPassword);
+      }
       member.provider = provider;
-      const checkIns = Array.isArray(member.weekCheckIns)
-        ? [...member.weekCheckIns]
-        : [false, false, false, false, false, false, false];
-      checkIns[getMon0DayIndex()] = true;
-      member.weekCheckIns = checkIns;
-      member.weekStreak = checkIns.filter(Boolean).length;
+      member.favorites = Array.from(new Set([...(member.favorites || []), ...localFavorites]));
       member.lastVisitAt = nowIso;
     }
 
@@ -539,7 +825,7 @@ export function createApiApp({ loadDb, saveDb, handleUpload, storageMode = 'pers
       (n) => n.memberId === member.id || n.memberId === 'all'
     );
     res.status(isNew ? 201 : 200).json({
-      member,
+      member: sanitizeMember(member),
       loyaltyConfig: db.loyaltyConfig,
       notifications,
       birthdayStatus,
@@ -551,12 +837,13 @@ export function createApiApp({ loadDb, saveDb, handleUpload, storageMode = 'pers
     const db = normalizeDb(await loadDb());
     const member = db.loyaltyMembers.find((m) => m.id === req.params.id);
     if (!member) return res.status(404).json({ error: 'Member not found' });
+    normalizeWeeklyCheckIns(member);
     const birthdayStatus = ensureSmartAlertsForMember(db, member);
     const notifications = db.loyaltyNotifications.filter(
       (n) => n.memberId === member.id || n.memberId === 'all'
     );
     res.json({
-      member,
+      member: sanitizeMember(member),
       loyaltyConfig: db.loyaltyConfig,
       notifications,
       birthdayStatus,
@@ -567,12 +854,13 @@ export function createApiApp({ loadDb, saveDb, handleUpload, storageMode = 'pers
     const db = normalizeDb(await loadDb());
     const idx = db.loyaltyMembers.findIndex((m) => m.id === req.params.id);
     if (idx === -1) return res.status(404).json({ error: 'Member not found' });
-    const allowed = ['name', 'birthday', 'phone', 'notificationsEnabled'];
+    const allowed = ['name', 'birthday', 'phone', 'notificationsEnabled', 'favorites'];
     const patch = {};
     for (const key of allowed) {
       if (req.body[key] !== undefined) patch[key] = req.body[key];
     }
     db.loyaltyMembers[idx] = { ...db.loyaltyMembers[idx], ...patch };
+    normalizeWeeklyCheckIns(db.loyaltyMembers[idx]);
     if (req.body.markNotificationsRead) {
       db.loyaltyNotifications = db.loyaltyNotifications.map((n) =>
         n.memberId === req.params.id || n.memberId === 'all' ? { ...n, read: true } : n
@@ -584,7 +872,7 @@ export function createApiApp({ loadDb, saveDb, handleUpload, storageMode = 'pers
       (n) => n.memberId === db.loyaltyMembers[idx].id || n.memberId === 'all'
     );
     res.json({
-      member: db.loyaltyMembers[idx],
+      member: sanitizeMember(db.loyaltyMembers[idx]),
       loyaltyConfig: db.loyaltyConfig,
       notifications,
       birthdayStatus,
@@ -595,9 +883,9 @@ export function createApiApp({ loadDb, saveDb, handleUpload, storageMode = 'pers
     const db = normalizeDb(await loadDb());
     res.json({
       loyaltyConfig: db.loyaltyConfig,
-      members: [...db.loyaltyMembers].sort(
-        (a, b) => new Date(b.lastVisitAt).getTime() - new Date(a.lastVisitAt).getTime()
-      ),
+      members: [...db.loyaltyMembers]
+        .sort((a, b) => new Date(b.lastVisitAt).getTime() - new Date(a.lastVisitAt).getTime())
+        .map(sanitizeMember),
       notifications: db.loyaltyNotifications,
     });
   });
@@ -618,6 +906,7 @@ export function createApiApp({ loadDb, saveDb, handleUpload, storageMode = 'pers
     if (idx === -1) return res.status(404).json({ error: 'Member not found' });
 
     const member = { ...db.loyaltyMembers[idx] };
+    normalizeWeeklyCheckIns(member);
     const stampsReq = Number(db.loyaltyConfig.stampsRequired || 10);
     const addStamps = Number(req.body.addStamps ?? 1);
     const addPoints = Number(req.body.addPoints ?? 20);
@@ -631,7 +920,7 @@ export function createApiApp({ loadDb, saveDb, handleUpload, storageMode = 'pers
         memberId: member.id,
         type: 'offer',
         title: 'Récompense utilisée au comptoir',
-        message: `Profitez bien de votre cadeau : ${db.loyaltyConfig.rewardTitle} !`,
+        message: `Cadeau validé : ${db.loyaltyConfig.rewardTitle}.`,
         read: false,
         createdAt: new Date().toISOString(),
       });
@@ -640,17 +929,14 @@ export function createApiApp({ loadDb, saveDb, handleUpload, storageMode = 'pers
       const totalStamps = Math.max(0, (member.stamps || 0) + addStamps);
       if (totalStamps >= stampsReq) {
         member.stamps = totalStamps % stampsReq;
-        member.freeRewardsAvailable = (member.freeRewardsAvailable || 0) + Math.floor(totalStamps / stampsReq);
+        member.freeRewardsAvailable =
+          (member.freeRewardsAvailable || 0) + Math.floor(totalStamps / stampsReq);
         unlockedReward = true;
       } else {
         member.stamps = totalStamps;
       }
-      const checkIns = Array.isArray(member.weekCheckIns)
-        ? [...member.weekCheckIns]
-        : [false, false, false, false, false, false, false];
-      checkIns[getMon0DayIndex()] = true;
-      member.weekCheckIns = checkIns;
-      member.weekStreak = checkIns.filter(Boolean).length;
+      member.weekCheckIns[getMon0DayIndex()] = true;
+      member.weekStreak = member.weekCheckIns.filter(Boolean).length;
       if (addStamps > 0) {
         member.totalVisits = (member.totalVisits || 0) + 1;
       }
@@ -661,8 +947,8 @@ export function createApiApp({ loadDb, saveDb, handleUpload, storageMode = 'pers
         memberId: member.id,
         type: 'stamp',
         title: unlockedReward
-          ? 'Carte complète ! Récompense prête'
-          : `+${addStamps} tampon & +${addPoints} pts validés`,
+          ? 'Carte complète : Récompense prête'
+          : `+${addStamps} tampon et +${addPoints} pts validés`,
         message:
           String(req.body.reason || '').trim() ||
           `Solde actuel : ${member.stamps}/${stampsReq} tampons · ${member.points} pts.`,
@@ -674,7 +960,7 @@ export function createApiApp({ loadDb, saveDb, handleUpload, storageMode = 'pers
     db.loyaltyMembers[idx] = member;
     ensureSmartAlertsForMember(db, member);
     await saveDb(db);
-    res.json({ member, unlockedReward });
+    res.json({ member: sanitizeMember(member), unlockedReward });
   });
 
   app.post('/api/loyalty/notify', async (req, res) => {
@@ -693,6 +979,20 @@ export function createApiApp({ loadDb, saveDb, handleUpload, storageMode = 'pers
     db.loyaltyNotifications.unshift(notification);
     db.loyaltyNotifications = db.loyaltyNotifications.slice(0, 200);
     await saveDb(db);
+
+    const targetSubs = db.pushSubscriptions
+      .filter((s) =>
+        notification.memberId === 'all'
+          ? s.target !== 'admin_staff'
+          : s.target === notification.memberId
+      )
+      .map((s) => s.subscription);
+    await sendWebPushBatch(targetSubs, {
+      title: notification.title,
+      body: notification.message,
+      url: '/',
+    });
+
     res.status(201).json(notification);
   });
 
@@ -710,8 +1010,8 @@ export function createApiApp({ loadDb, saveDb, handleUpload, storageMode = 'pers
       cardNumber: member.cardNumber,
       qrData: `CLICKAIROUAN:${member.id}:${member.cardNumber}`,
       hint: configured
-        ? 'Apple Wallet signing ready.'
-        : 'Apple Developer Pass Type ID certificate non configuré ; téléchargement de la carte pass haute résolution prêt.',
+        ? 'Certificat Apple Pass Type ID configuré.'
+        : 'Pass Apple Wallet haute résolution prêt (ajoutez APPLE_PASS_CERT pour .pkpass natif).',
     });
   });
 
@@ -719,18 +1019,18 @@ export function createApiApp({ loadDb, saveDb, handleUpload, storageMode = 'pers
     const db = normalizeDb(await loadDb());
     const member = db.loyaltyMembers.find((m) => m.id === req.params.memberId);
     if (!member) return res.status(404).json({ error: 'Member not found' });
-    const configured = Boolean(
-      process.env.GOOGLE_WALLET_ISSUER_ID && process.env.GOOGLE_WALLET_SA_JSON
-    );
+    const saveUrl = buildGoogleWalletSaveUrl(member, db.loyaltyConfig, db.store);
+    const configured = Boolean(saveUrl);
     res.json({
       platform: 'google',
       configured,
+      saveUrl,
       memberId: member.id,
       cardNumber: member.cardNumber,
       qrData: `CLICKAIROUAN:${member.id}:${member.cardNumber}`,
       hint: configured
-        ? 'Google Wallet Issuer configured.'
-        : 'Google Wallet Issuer credentials non configurés ; téléchargement de la carte pass haute résolution prêt.',
+        ? 'Lien officiel Google Wallet généré.'
+        : 'Pass Google Wallet haute résolution prêt (ajoutez GOOGLE_WALLET_ISSUER_ID pour ajout natif).',
     });
   });
 
@@ -742,4 +1042,5 @@ export function createApiApp({ loadDb, saveDb, handleUpload, storageMode = 'pers
 
   return app;
 }
+
 

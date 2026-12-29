@@ -1,9 +1,17 @@
+export interface WeeklyDayHour {
+  key: 'mon' | 'tue' | 'wed' | 'thu' | 'fri' | 'sat' | 'sun';
+  open: string;
+  close: string;
+  closed?: boolean;
+}
+
 export interface StoreConfig {
   name: string;
   tagline: string;
   heroTitle: string;
   heroSubtitle: string;
   hours: string;
+  weeklyHours?: WeeklyDayHour[];
   phone: string;
   address: string;
   currency: string;
@@ -37,6 +45,7 @@ export interface LoyaltyConfig {
   cardSubtitle: string;
   pointsPerDt: number;
   stampsRequired: number;
+  minOrderForStamp?: number;
   rewardTitle: string;
   birthdayGiftTitle: string;
   birthdayWindowDays: number;
@@ -56,9 +65,12 @@ export interface LoyaltyMember {
   stamps: number;
   freeRewardsAvailable: number;
   weekCheckIns: boolean[];
+  weekKey?: string;
   weekStreak: number;
   totalVisits: number;
-  provider: 'email' | 'google';
+  favorites: string[];
+  provider: 'email' | 'google' | 'apple';
+  hasPassword?: boolean;
   avatarUrl?: string;
   notificationsEnabled: boolean;
   lastVisitAt: string;
@@ -147,5 +159,14 @@ export interface OrderRecord {
   createdAt: string;
 }
 
-export type AppView = 'home' | 'browse' | 'cart' | 'receipt' | 'tracking' | 'wallet' | 'admin';
+export type AppView =
+  | 'home'
+  | 'browse'
+  | 'cart'
+  | 'receipt'
+  | 'tracking'
+  | 'wallet'
+  | 'auth'
+  | 'admin';
 
+export type AppLang = 'fr' | 'en' | 'ar';

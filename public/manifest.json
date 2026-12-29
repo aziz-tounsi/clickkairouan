@@ -1,0 +1,21 @@
+{
+  "name": "Click’airouan — Menu & Club",
+  "short_name": "Click’airouan",
+  "description": "Menu interactif sur place & Carte Fidélité Click’airouan Kairouan",
+  "start_url": "/",
+  "display": "standalone",
+  "background_color": "#F6F5F0",
+  "theme_color": "#003F2F",
+  "icons": [
+    {
+      "src": "/images/brand/clickairouan-icon.png",
+      "sizes": "192x192",
+      "type": "image/png"
+    },
+    {
+      "src": "/images/brand/clickairouan-icon.png",
+      "sizes": "512x512",
+      "type": "image/png"
+    }
+  ]
+}

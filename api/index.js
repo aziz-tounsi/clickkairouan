@@ -1,11 +1,22 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { get, put } from '@vercel/blob';
+import { createClient } from '@supabase/supabase-js';
 import { createApiApp } from '../server/createApp.js';
 
 const INITIAL_DB_PATH = path.join(process.cwd(), 'server', 'data', 'initial-menu.json');
 const BLOB_DB_KEY = 'clickairouan/menu-db.json';
 const hasBlob = Boolean(process.env.BLOB_READ_WRITE_TOKEN);
+
+const SUPABASE_URL = process.env.SUPABASE_URL || process.env.VITE_SUPABASE_URL;
+const SUPABASE_KEY = process.env.SUPABASE_SERVICE_ROLE_KEY || process.env.SUPABASE_ANON_KEY;
+const hasSupabase = Boolean(SUPABASE_URL && SUPABASE_KEY);
+
+const supabase = hasSupabase
+  ? createClient(SUPABASE_URL, SUPABASE_KEY, {
+      auth: { persistSession: false, autoRefreshToken: false },
+    })
+  : null;
 
 const KV_URL = process.env.KV_REST_API_URL || process.env.UPSTASH_REDIS_REST_URL;
 const KV_TOKEN = process.env.KV_REST_API_TOKEN || process.env.UPSTASH_REDIS_REST_TOKEN;
@@ -16,6 +27,36 @@ let memoryDb = null;
 
 function readInitial() {
   return JSON.parse(fs.readFileSync(INITIAL_DB_PATH, 'utf-8'));
+}
+
+async function supabaseGetDb() {
+  if (!supabase) return null;
+  try {
+    const { data, error } = await supabase
+      .from('app_snapshots')
+      .select('payload')
+      .eq('key', 'clickairouan_main')
+      .maybeSingle();
+    if (error || !data?.payload) return null;
+    return data.payload;
+  } catch {
+    return null;
+  }
+}
+
+async function supabaseSetDb(db) {
+  if (!supabase) return;
+  const { error } = await supabase.from('app_snapshots').upsert(
+    {
+      key: 'clickairouan_main',
+      payload: db,
+      updated_at: new Date().toISOString(),
+    },
+    { onConflict: 'key' }
+  );
+  if (error) {
+    throw error;
+  }
 }
 
 async function kvGet() {
@@ -60,6 +101,23 @@ async function blobSetDb(db) {
 }
 
 async function loadDb({ forceReset = false } = {}) {
+  if (hasSupabase) {
+    if (!forceReset) {
+      const existing = await supabaseGetDb();
+      if (existing) return existing;
+      // Seamless migration: seed Supabase automatically from existing Blob DB if available!
+      if (hasBlob) {
+        const fromBlob = await blobGetDb();
+        if (fromBlob) {
+          await supabaseSetDb(fromBlob);
+          return fromBlob;
+        }
+      }
+    }
+    const seed = readInitial();
+    await supabaseSetDb(seed);
+    return seed;
+  }
   if (hasBlob) {
     if (!forceReset) {
       const existing = await blobGetDb();
@@ -85,7 +143,9 @@ async function loadDb({ forceReset = false } = {}) {
 }
 
 async function saveDb(db) {
-  if (hasBlob) {
+  if (hasSupabase) {
+    await supabaseSetDb(db);
+  } else if (hasBlob) {
     await blobSetDb(db);
   } else if (hasKv) {
     await kvSet(db);
@@ -97,7 +157,6 @@ async function saveDb(db) {
 async function handleUpload(dataUrl, filename) {
   const match = dataUrl.match(/^data:image\/(png|jpeg|jpg|webp|gif);base64,(.+)$/i);
   if (!match) throw new Error('Unsupported image format');
-  if (!hasBlob) return dataUrl;
 
   const rawExt = match[1].toLowerCase();
   const ext = rawExt === 'jpeg' ? 'jpg' : rawExt;
@@ -105,8 +164,24 @@ async function handleUpload(dataUrl, filename) {
   const safeBase = String(filename || 'upload')
     .replace(/[^a-z0-9_-]/gi, '_')
     .slice(0, 32);
-  const pathname = `clickairouan/uploads/${Date.now()}_${safeBase}.${ext}`;
 
+  if (hasSupabase && supabase) {
+    const objectPath = `uploads/${Date.now()}_${safeBase}.${ext}`;
+    const { error } = await supabase.storage
+      .from('clickairouan-media')
+      .upload(objectPath, Buffer.from(match[2], 'base64'), {
+        contentType,
+        upsert: true,
+      });
+    if (!error) {
+      const { data } = supabase.storage.from('clickairouan-media').getPublicUrl(objectPath);
+      if (data?.publicUrl) return data.publicUrl;
+    }
+  }
+
+  if (!hasBlob) return dataUrl;
+
+  const pathname = `clickairouan/uploads/${Date.now()}_${safeBase}.${ext}`;
   await put(pathname, Buffer.from(match[2], 'base64'), {
     access: 'private',
     contentType,
@@ -120,7 +195,7 @@ const app = createApiApp({
   loadDb,
   saveDb,
   handleUpload,
-  storageMode: hasBlob || hasKv ? 'persistent' : 'ephemeral',
+  storageMode: hasSupabase ? 'supabase' : hasBlob || hasKv ? 'persistent' : 'ephemeral',
 });
 
 // Stream private uploaded images cleanly for both client & admin hostings

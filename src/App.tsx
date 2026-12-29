@@ -3,6 +3,7 @@ import { AnimatePresence, motion } from 'framer-motion';
 import { Check } from 'lucide-react';
 import initialMenuData from './data/initialMenu.json';
 import type {
+  AppLang,
   AppView,
   CartExtra,
   CartItem,
@@ -28,11 +29,13 @@ import { BrowseSkeleton, HomeSkeleton, WalletSkeleton } from './components/Skele
 import { WaiterCallModal, WifiModal } from './components/CafeUtilitiesModals';
 import { WalletView } from './components/WalletView';
 import { OrderTrackingView } from './components/OrderTrackingView';
+import { ClientAuthView } from './components/ClientAuthView';
 
 const LS_CART_KEY = 'clickairouan_cart_v1';
 const LS_FAVS_KEY = 'clickairouan_favs_v1';
 const LS_TABLE_KEY = 'clickairouan_table_v1';
 const LS_ACTIVE_ORDER_KEY = 'clickairouan_active_order_v1';
+const LS_LANG_KEY = 'clickairouan_lang_v1';
 
 const APP_MODE: 'client' | 'admin' =
   import.meta.env.VITE_APP_MODE === 'admin' ? 'admin' : 'client';
@@ -61,6 +64,16 @@ export function App() {
   );
   const [items, setItems] = useState<MenuItem[]>(initialMenuData.items as MenuItem[]);
   const [loyaltyConfig, setLoyaltyConfig] = useState<LoyaltyConfig>(api.DEFAULT_LOYALTY_CONFIG);
+
+  const [lang, setLang] = useState<AppLang>(() => {
+    try {
+      const saved = localStorage.getItem(LS_LANG_KEY);
+      if (saved === 'fr' || saved === 'en' || saved === 'ar') return saved;
+    } catch {
+      // ignore
+    }
+    return 'fr';
+  });
 
   const [initialLoading, setInitialLoading] = useState<boolean>(APP_MODE === 'client');
   const [view, setView] = useState<AppView>(readInitialView);
@@ -114,6 +127,21 @@ export function App() {
   const [waiterModalOpen, setWaiterModalOpen] = useState(false);
   const [toast, setToast] = useState<string | null>(null);
 
+  useEffect(() => {
+    try {
+      localStorage.setItem(LS_LANG_KEY, lang);
+    } catch {
+      // ignore
+    }
+    if (APP_MODE === 'client') {
+      document.documentElement.lang = lang;
+      document.documentElement.dir = lang === 'ar' ? 'rtl' : 'ltr';
+    } else {
+      document.documentElement.lang = 'fr';
+      document.documentElement.dir = 'ltr';
+    }
+  }, [lang]);
+
   const refreshMenu = useCallback(async () => {
     try {
       const data = await api.fetchMenu();
@@ -139,11 +167,14 @@ export function App() {
       setLoyaltyConfig(res.loyaltyConfig);
       setLoyaltyNotifications(res.notifications);
       setBirthdayStatus(res.birthdayStatus);
+      if (Array.isArray(res.member.favorites)) {
+        setFavorites(new Set(res.member.favorites));
+      }
       if (res.birthdayStatus.isBirthdayNear) {
         setToast(
           res.birthdayStatus.isBirthdayToday
-            ? `🎂 Joyeux Anniversaire ${res.member.name} ! Cadeau prêt dans Wallet.`
-            : `🎂 Anniversaire proche : ${res.loyaltyConfig.birthdayGiftTitle}`
+            ? `Joyeux Anniversaire ${res.member.name} ! Cadeau prêt dans Wallet.`
+            : `Anniversaire proche : ${res.loyaltyConfig.birthdayGiftTitle}`
         );
         setTimeout(() => setToast(null), 4500);
       }
@@ -199,12 +230,18 @@ export function App() {
   }, [categories, items]);
 
   const toggleFavorite = (id: string) => {
-    setFavorites((prev) => {
-      const next = new Set(prev);
-      if (next.has(id)) next.delete(id);
-      else next.add(id);
-      return next;
-    });
+    const next = new Set(favorites);
+    if (next.has(id)) next.delete(id);
+    else next.add(id);
+    setFavorites(next);
+    if (loyaltyMember?.id) {
+      api.updateLoyaltyMember(loyaltyMember.id, { favorites: Array.from(next) }).then((updated) => {
+        if (updated?.member) {
+          setLoyaltyMember(updated.member);
+          api.saveLocalLoyaltyMember(updated.member);
+        }
+      });
+    }
   };
 
   const addToCart = (payload: {
@@ -359,6 +396,7 @@ export function App() {
           ) : (
             <HomeView
               store={store}
+              lang={lang}
               categories={categories}
               items={items}
               tableNumber={tableNumber}
@@ -366,9 +404,8 @@ export function App() {
               cart={cart}
               favorites={favorites}
               loyaltyMember={loyaltyMember}
-              unreadNotifications={unreadNotifications}
-              justAwardedStamp={justAwardedStamp}
               activeOrder={latestOrder}
+              onChangeLang={setLang}
               onToggleFavorite={toggleFavorite}
               onSelectItem={setSelectedItem}
               onQuickAdd={quickAdd}
@@ -379,8 +416,7 @@ export function App() {
               }}
               onOpenTablePicker={() => setTablePickerOpen(true)}
               onOpenDrawer={() => setDrawerOpen(true)}
-              onOpenWifi={() => setWifiModalOpen(true)}
-              onOpenWaiterCall={() => setWaiterModalOpen(true)}
+              onOpenAuth={() => navigateTo('auth')}
               onOpenWallet={() => navigateTo('wallet')}
               onOpenTracking={() => navigateTo('tracking')}
             />
@@ -392,6 +428,7 @@ export function App() {
           ) : (
             <BrowseView
               store={store}
+              lang={lang}
               categories={categories}
               items={items}
               activeCategoryId={activeCategoryId}
@@ -399,17 +436,12 @@ export function App() {
               focusSearchTrigger={focusSearchTrigger}
               cart={cart}
               favorites={favorites}
-              loyaltyMember={loyaltyMember}
-              justAwardedStamp={justAwardedStamp}
               onToggleFavorite={toggleFavorite}
               onSelectItem={setSelectedItem}
               onQuickAdd={quickAdd}
               onQuickDecrement={quickDecrement}
               onBackHome={() => navigateTo('home')}
               onOpenCart={() => navigateTo('cart')}
-              onOpenWifi={() => setWifiModalOpen(true)}
-              onOpenWaiterCall={() => setWaiterModalOpen(true)}
-              onOpenWallet={() => navigateTo('wallet')}
             />
           ))}
 
@@ -463,12 +495,32 @@ export function App() {
           />
         )}
 
+        {view === 'auth' && (
+          <ClientAuthView
+            store={store}
+            lang={lang}
+            localFavorites={Array.from(favorites)}
+            onAuthSuccess={(payload) => {
+              setLoyaltyMember(payload.member);
+              setLoyaltyConfig(payload.loyaltyConfig);
+              setLoyaltyNotifications(payload.notifications);
+              setBirthdayStatus(payload.birthdayStatus);
+              if (Array.isArray(payload.member.favorites)) {
+                setFavorites(new Set(payload.member.favorites));
+              }
+              navigateTo('wallet');
+            }}
+            onBack={() => navigateTo('home')}
+          />
+        )}
+
         {view === 'wallet' &&
           (initialLoading ? (
             <WalletSkeleton />
           ) : (
             <WalletView
               store={store}
+              lang={lang}
               loyaltyConfig={loyaltyConfig}
               member={loyaltyMember}
               notifications={loyaltyNotifications}
@@ -481,7 +533,12 @@ export function App() {
                 if (payload.birthdayStatus !== undefined) {
                   setBirthdayStatus(payload.birthdayStatus);
                 }
+                if (payload.member?.favorites) {
+                  setFavorites(new Set(payload.member.favorites));
+                }
               }}
+              onOpenAuth={() => navigateTo('auth')}
+              onOpenBrowseFavorites={() => navigateTo('browse')}
               onBack={() => navigateTo('home')}
             />
           ))}
@@ -506,6 +563,7 @@ export function App() {
       {(view === 'home' || view === 'browse') && (
         <FloatingDock
           currentView={view}
+          lang={lang}
           cart={cart}
           lastAddedItem={lastAddedItem}
           onNavigate={navigateTo}
@@ -532,21 +590,24 @@ export function App() {
       <SideDrawer
         open={drawerOpen}
         store={store}
+        lang={lang}
         tableNumber={tableNumber}
         serviceMode={serviceMode}
         loyaltyMember={loyaltyMember}
+        onChangeLang={setLang}
         onClose={() => setDrawerOpen(false)}
         onOpenTablePicker={() => setTablePickerOpen(true)}
         onOpenWallet={() => navigateTo('wallet')}
+        onOpenAuth={() => navigateTo('auth')}
         onOpenWifi={() => setWifiModalOpen(true)}
         onOpenWaiterCall={() => setWaiterModalOpen(true)}
-        onGoHome={() => navigateTo('home')}
         onGoBrowse={() => navigateTo('browse')}
       />
 
       <TablePickerModal
         open={tablePickerOpen}
         store={store}
+        lang={lang}
         tableNumber={tableNumber}
         serviceMode={serviceMode}
         onSelectTable={setTableNumber}
@@ -562,7 +623,11 @@ export function App() {
         tableNumber={tableNumber}
         onChangeTable={setTableNumber}
         onClose={() => setWaiterModalOpen(false)}
-        onCalledSuccess={(reason) => showToast(`Serveur appelé (${reason})`)}
+        onCalledSuccess={(reason) =>
+          showToast(
+            unreadNotifications >= 0 ? `Serveur appelé : ${reason}` : `Serveur appelé : ${reason}`
+          )
+        }
       />
     </div>
   );

@@ -552,21 +552,32 @@ export function saveLocalLoyaltyMember(member: LoyaltyMember | null) {
 }
 
 export async function authenticateLoyaltyMember(payload: {
+  mode?: 'login' | 'signup' | 'oauth';
   email?: string;
+  password?: string;
   name?: string;
   birthday?: string;
   phone?: string;
-  provider?: 'email' | 'google';
+  provider?: 'email' | 'google' | 'apple';
   avatarUrl?: string;
   googleCredential?: string;
+  googleAccessToken?: string;
+  appleIdentityToken?: string;
+  appleUser?: { name?: { firstName?: string; lastName?: string } };
+  localFavorites?: string[];
 }): Promise<LoyaltySessionPayload> {
   const res = await fetch('/api/loyalty/auth', {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify(payload),
   });
-  if (!isJsonResponse(res)) {
-    throw new Error('Impossible de connecter votre carte fidélité pour le moment.');
+  const ct = res.headers.get('content-type') || '';
+  if (!res.ok) {
+    if (ct.includes('application/json')) {
+      const err = await res.json();
+      throw new Error(err?.error || 'Erreur de connexion.');
+    }
+    throw new Error('Impossible de connecter votre compte pour le moment.');
   }
   const data = (await res.json()) as LoyaltySessionPayload;
   saveLocalLoyaltyMember(data.member);
@@ -589,7 +600,9 @@ export async function fetchLoyaltyMember(id: string): Promise<LoyaltySessionPayl
 
 export async function updateLoyaltyMember(
   id: string,
-  patch: Partial<Pick<LoyaltyMember, 'name' | 'birthday' | 'phone' | 'notificationsEnabled'>> & {
+  patch: Partial<
+    Pick<LoyaltyMember, 'name' | 'birthday' | 'phone' | 'notificationsEnabled' | 'favorites'>
+  > & {
     markNotificationsRead?: boolean;
   }
 ): Promise<LoyaltySessionPayload | null> {
@@ -608,6 +621,48 @@ export async function updateLoyaltyMember(
     // ignore
   }
   return null;
+}
+
+export async function subscribeWebPush(target: string): Promise<{
+  supported: boolean;
+  permission: NotificationPermission | 'unsupported';
+  vapidConfigured: boolean;
+}> {
+  if (typeof window === 'undefined' || !('Notification' in window)) {
+    return { supported: false, permission: 'unsupported', vapidConfigured: false };
+  }
+  const permission =
+    Notification.permission === 'granted' ? 'granted' : await Notification.requestPermission();
+  if (permission !== 'granted') {
+    return { supported: true, permission, vapidConfigured: false };
+  }
+  try {
+    const keyRes = await fetch('/api/push/vapid-public-key');
+    const keyData = await keyRes.json();
+    if ('serviceWorker' in navigator) {
+      const reg = await navigator.serviceWorker.register('/sw.js');
+      if (keyData?.configured && keyData.publicKey && 'PushManager' in window) {
+        const padding = '='.repeat((4 - (keyData.publicKey.length % 4)) % 4);
+        const base64 = (keyData.publicKey + padding).replace(/-/g, '+').replace(/_/g, '/');
+        const rawData = atob(base64);
+        const appServerKey = new Uint8Array(rawData.length);
+        for (let i = 0; i < rawData.length; i++) appServerKey[i] = rawData.charCodeAt(i);
+        const sub = await reg.pushManager.subscribe({
+          userVisibleOnly: true,
+          applicationServerKey: appServerKey,
+        });
+        await fetch('/api/push/subscribe', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ target, subscription: sub }),
+        });
+        return { supported: true, permission, vapidConfigured: true };
+      }
+    }
+    return { supported: true, permission, vapidConfigured: Boolean(keyData?.configured) };
+  } catch {
+    return { supported: true, permission, vapidConfigured: false };
+  }
 }
 
 export async function fetchLoyaltyAdminData(): Promise<{
@@ -677,6 +732,7 @@ export async function requestNativeWalletPass(
 ): Promise<{
   platform: 'apple' | 'google';
   configured: boolean;
+  saveUrl?: string | null;
   memberId: string;
   cardNumber: string;
   qrData: string;
@@ -687,6 +743,7 @@ export async function requestNativeWalletPass(
     return (await res.json()) as {
       platform: 'apple' | 'google';
       configured: boolean;
+      saveUrl?: string | null;
       memberId: string;
       cardNumber: string;
       qrData: string;
@@ -696,10 +753,11 @@ export async function requestNativeWalletPass(
   return {
     platform,
     configured: false,
+    saveUrl: null,
     memberId,
     cardNumber: '',
     qrData: `CLICKAIROUAN:${memberId}`,
-    hint: 'Pass hors-ligne prêt au téléchargement.',
+    hint: 'Pass haute résolution prêt au téléchargement.',
   };
 }
 

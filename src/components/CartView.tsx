@@ -303,7 +303,7 @@ export const CartView: React.FC<CartViewProps> = ({
               value={orderNote}
               onChange={(e) => onChangeOrderNote(e.target.value)}
               placeholder="Précision pour votre table (ex: verres d'eau, sucre à part)..."
-              className="w-full px-4 py-3 rounded-[20px] glass-card text-xs sm:text-sm text-[#003F2F] placeholder:text-[#66706B]/75 focus:outline-none focus:ring-2 focus:ring-[#003F2F]/25"
+              className="w-full px-4 py-3 rounded-[20px] glass-card border border-[#003F2F]/22 text-xs sm:text-sm text-[#003F2F] placeholder:text-[#66706B]/75 focus:outline-none focus:border-[#003F2F]/60"
             />
 
             {/* Totals Summary Card (Exact Screenshot 5 & 6) */}

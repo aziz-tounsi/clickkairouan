@@ -2,8 +2,6 @@ import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { AnimatePresence, motion } from 'framer-motion';
 import {
   ArrowLeft,
-  BellRing,
-  CreditCard,
   Heart,
   Minus,
   Plus,
@@ -11,15 +9,16 @@ import {
   ShoppingBag,
   SlidersHorizontal,
   Sparkles,
-  Wifi,
   X,
 } from 'lucide-react';
-import type { CartItem, Category, LoyaltyMember, MenuItem, StoreConfig } from '../types';
+import type { AppLang, CartItem, Category, MenuItem, StoreConfig } from '../types';
 import { BouncyButton, SPRING_BOUNCY, formatDT, prettifyCategoryName } from './Bouncy';
 import { ShimmerImage } from './Skeletons';
+import { useT } from '../i18n';
 
 interface BrowseViewProps {
   store: StoreConfig;
+  lang: AppLang;
   categories: Category[];
   items: MenuItem[];
   activeCategoryId: string;
@@ -27,23 +26,19 @@ interface BrowseViewProps {
   focusSearchTrigger: number;
   cart: CartItem[];
   favorites: Set<string>;
-  loyaltyMember?: LoyaltyMember | null;
-  justAwardedStamp?: boolean;
   onToggleFavorite: (id: string) => void;
   onSelectItem: (item: MenuItem) => void;
   onQuickAdd: (item: MenuItem) => void;
   onQuickDecrement: (itemId: string) => void;
   onBackHome: () => void;
   onOpenCart: () => void;
-  onOpenWifi: () => void;
-  onOpenWaiterCall: () => void;
-  onOpenWallet: () => void;
 }
 
 type SortMode = 'default' | 'price-asc' | 'price-desc' | 'bestsellers' | 'favorites';
 
 export const BrowseView: React.FC<BrowseViewProps> = ({
   store,
+  lang,
   categories,
   items,
   activeCategoryId,
@@ -51,18 +46,14 @@ export const BrowseView: React.FC<BrowseViewProps> = ({
   focusSearchTrigger,
   cart,
   favorites,
-  loyaltyMember,
-  justAwardedStamp = false,
   onToggleFavorite,
   onSelectItem,
   onQuickAdd,
   onQuickDecrement,
   onBackHome,
   onOpenCart,
-  onOpenWifi,
-  onOpenWaiterCall,
-  onOpenWallet,
 }) => {
+  const t = useT(lang);
   const [search, setSearch] = useState('');
   const [sortMode, setSortMode] = useState<SortMode>('default');
   const [showFilters, setShowFilters] = useState(false);
@@ -114,8 +105,8 @@ export const BrowseView: React.FC<BrowseViewProps> = ({
   const activeCategoryObj = visibleCategories.find((c) => c.id === activeCategoryId);
   const headerTitle =
     activeCategoryId === 'ALL'
-      ? 'La Carte Complète'
-      : prettifyCategoryName(activeCategoryObj?.name || 'Menu');
+      ? t.fullMenu
+      : prettifyCategoryName(activeCategoryObj?.name || t.navMenu);
 
   const getCartQty = (itemId: string) =>
     cart.filter((c) => c.itemId === itemId).reduce((sum, c) => sum + c.quantity, 0);
@@ -135,11 +126,10 @@ export const BrowseView: React.FC<BrowseViewProps> = ({
       transition={{ duration: 0.26, ease: [0.22, 1, 0.36, 1] }}
       className="pb-32"
     >
-      {/* Sticky Frosted Header */}
+      {/* Clean Sticky Frosted Header without Wi-Fi / Waiter / Fidelity pills */}
       <header className="sticky top-0 z-30 glass-panel border-b border-[#003F2F]/6 px-4 sm:px-6 lg:px-10 pt-3.5 pb-3">
         <div className="max-w-7xl mx-auto space-y-3">
-          {/* Top Title Row + Quick Utility Icons */}
-          <div className="flex items-center justify-between gap-2">
+          <div className="flex items-center justify-between gap-3">
             <div className="flex items-center gap-2.5 min-w-0">
               <BouncyButton
                 onClick={onBackHome}
@@ -150,7 +140,7 @@ export const BrowseView: React.FC<BrowseViewProps> = ({
               </BouncyButton>
               <div className="min-w-0">
                 <div className="text-[11px] font-semibold uppercase tracking-wider text-[#AD6B42]">
-                  Découvrir · {store.name}
+                  {store.name}
                 </div>
                 <h1 className="text-xl sm:text-3xl font-bold text-[#003F2F] tracking-tight truncate leading-tight">
                   {headerTitle}
@@ -158,39 +148,22 @@ export const BrowseView: React.FC<BrowseViewProps> = ({
               </div>
             </div>
 
-            <div className="flex items-center gap-1.5 sm:gap-2 shrink-0">
+            <div className="flex items-center gap-2 shrink-0">
               <BouncyButton
-                onClick={onOpenWifi}
-                className="w-9 h-9 rounded-full glass-card flex items-center justify-center text-[#003F2F]"
-                aria-label="Wi-Fi"
+                onClick={() => setSortMode((s) => (s === 'favorites' ? 'default' : 'favorites'))}
+                className={`h-10 px-3 rounded-full glass-card flex items-center gap-1.5 text-xs font-bold transition-colors ${
+                  sortMode === 'favorites' ? 'bg-[#6A1413] text-white' : 'text-[#6A1413]'
+                }`}
+                aria-label="Favoris"
               >
-                <Wifi className="w-4 h-4" />
+                <Heart className={`w-4 h-4 ${sortMode === 'favorites' ? 'fill-white' : 'fill-[#6A1413]'}`} />
+                <span>{favorites.size}</span>
               </BouncyButton>
-              <BouncyButton
-                onClick={onOpenWaiterCall}
-                className="w-9 h-9 rounded-full glass-card flex items-center justify-center text-[#6A1413]"
-                aria-label="Appeler serveur"
-              >
-                <BellRing className="w-4 h-4" />
-              </BouncyButton>
-              <BouncyButton
-                onClick={onOpenWallet}
-                className="px-2.5 h-9 rounded-full bg-gradient-to-r from-[#003F2F] to-[#4A2D1E] text-[#DFAF71] flex items-center gap-1.5 shadow-sm text-[11px] font-extrabold"
-                aria-label="Carte Fidélité"
-              >
-                <motion.span
-                  animate={justAwardedStamp ? { scale: [1, 1.3, 1], rotate: [0, -12, 12, 0] } : {}}
-                >
-                  <CreditCard className="w-3.5 h-3.5" />
-                </motion.span>
-                <span className="hidden xs:inline">
-                  {loyaltyMember ? `${loyaltyMember.stamps}/10` : 'Club'}
-                </span>
-              </BouncyButton>
+
               <BouncyButton
                 onClick={onOpenCart}
                 className="relative w-10 h-10 rounded-full glass-card flex items-center justify-center text-[#003F2F]"
-                aria-label="Voir le panier"
+                aria-label={t.navCart}
               >
                 <ShoppingBag className="w-4.5 h-4.5" />
                 <AnimatePresence>
@@ -210,7 +183,7 @@ export const BrowseView: React.FC<BrowseViewProps> = ({
             </div>
           </div>
 
-          {/* Search Pill + Dark Emerald Filter Button (Exact Screenshot 3) */}
+          {/* Search Pill + Dark Emerald Filter Button */}
           <div className="flex items-center gap-2.5">
             <div className="flex-1 relative flex items-center">
               <Search className="w-4.5 h-4.5 text-[#66706B] absolute left-4 pointer-events-none" />
@@ -219,8 +192,8 @@ export const BrowseView: React.FC<BrowseViewProps> = ({
                 type="text"
                 value={search}
                 onChange={(e) => setSearch(e.target.value)}
-                placeholder="Rechercher café, crêpe, smoothie..."
-                className="w-full h-11.5 pl-11 pr-10 rounded-full glass-card text-sm text-[#003F2F] placeholder:text-[#66706B]/75 focus:outline-none focus:ring-2 focus:ring-[#003F2F]/25"
+                placeholder={t.searchPlaceholder}
+                className="w-full h-11.5 pl-11 pr-10 rounded-full glass-card text-sm text-[#003F2F] placeholder:text-[#66706B]/75 border border-[#003F2F]/15 focus:outline-none focus:ring-2 focus:ring-[#003F2F]/25"
               />
               {search && (
                 <button
@@ -258,11 +231,11 @@ export const BrowseView: React.FC<BrowseViewProps> = ({
                 <div className="flex flex-wrap gap-2 pt-1 pb-1">
                   {(
                     [
-                      ['default', 'Ordre du chef'],
-                      ['bestsellers', 'Best-sellers'],
-                      ['favorites', `Favoris (${favorites.size})`],
-                      ['price-asc', 'Prix croissant'],
-                      ['price-desc', 'Prix décroissant'],
+                      ['default', lang === 'ar' ? 'الأصلية' : lang === 'en' ? 'Chef order' : 'Ordre du chef'],
+                      ['bestsellers', t.bestseller],
+                      ['favorites', `${t.favoritesCount} (${favorites.size})`],
+                      ['price-asc', lang === 'ar' ? 'السعر تصاعدي' : lang === 'en' ? 'Price low-high' : 'Prix croissant'],
+                      ['price-desc', lang === 'ar' ? 'السعر تنازلي' : lang === 'en' ? 'Price high-low' : 'Prix décroissant'],
                     ] as [SortMode, string][]
                   ).map(([mode, label]) => (
                     <BouncyButton
@@ -292,7 +265,7 @@ export const BrowseView: React.FC<BrowseViewProps> = ({
                   : 'glass-card text-[#003F2F] hover:bg-white'
               }`}
             >
-              Tous ({items.filter((i) => i.available).length})
+              {t.all} ({items.filter((i) => i.available).length})
             </BouncyButton>
             {visibleCategories.map((cat) => {
               const active = activeCategoryId === cat.id;
@@ -477,7 +450,7 @@ export const BrowseView: React.FC<BrowseViewProps> = ({
 
         <footer className="pt-6 pb-2 text-center">
           <p className="text-[11px] text-[#66706B]/85">
-            Conçu & développé par{' '}
+            {t.developedBy}{' '}
             <a
               href={store.developerUrl || 'https://aziz-tounsi.github.io/'}
               target="_blank"

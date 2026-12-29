@@ -1,0 +1,486 @@
+import React, { useEffect, useState } from 'react';
+import { AnimatePresence, motion } from 'framer-motion';
+import {
+  ArrowLeft,
+  Cake,
+  Eye,
+  EyeOff,
+  Heart,
+  Info,
+  Lock,
+  Mail,
+  Phone,
+  Sparkles,
+  User,
+} from 'lucide-react';
+import type { AppLang, LoyaltyConfig, LoyaltyMember, LoyaltyNotification, StoreConfig } from '../types';
+import { BouncyButton, SPRING_BOUNCY, SPRING_SMOOTH } from './Bouncy';
+import { useT } from '../i18n';
+import {
+  authenticateLoyaltyMember,
+  type LoyaltyBirthdayStatus,
+} from '../services/menuApi';
+
+interface ClientAuthViewProps {
+  store: StoreConfig;
+  lang: AppLang;
+  localFavorites: string[];
+  onAuthSuccess: (payload: {
+    member: LoyaltyMember;
+    loyaltyConfig: LoyaltyConfig;
+    notifications: LoyaltyNotification[];
+    birthdayStatus: LoyaltyBirthdayStatus;
+  }) => void;
+  onBack: () => void;
+}
+
+const GoogleMark = () => (
+  <svg viewBox="0 0 24 24" className="w-4.5 h-4.5 shrink-0">
+    <path
+      fill="#4285F4"
+      d="M23.745 12.27c0-.7-.06-1.4-.19-2.07H12v4.51h6.6c-.29 1.52-1.14 2.82-2.4 3.68v3.05h3.88c2.27-2.09 3.665-5.17 3.665-9.17z"
+    />
+    <path
+      fill="#34A853"
+      d="M12 24c3.3 0 6.08-1.09 8.1-2.96l-3.88-3.05c-1.1.74-2.51 1.18-4.22 1.18-3.24 0-5.99-2.19-6.97-5.13H1.03v3.14C3.04 21.17 7.21 24 12 24z"
+    />
+    <path
+      fill="#FBBC05"
+      d="M5.03 14.04c-.25-.74-.39-1.53-.39-2.34s.14-1.6.39-2.34V6.22H1.03A11.96 11.96 0 0 0 0 11.7c0 1.94.46 3.77 1.03 5.48l4-3.14z"
+    />
+    <path
+      fill="#EA4335"
+      d="M12 4.53c1.8 0 3.41.62 4.68 1.83l3.51-3.51C18.07 1.09 15.29 0 12 0 7.21 0 3.04 2.83 1.03 6.22l4 3.14c.98-2.94 3.73-4.83 6.97-4.83z"
+    />
+  </svg>
+);
+
+const AppleMark = () => (
+  <svg viewBox="0 0 24 24" className="w-4.5 h-4.5 fill-current shrink-0">
+    <path d="M16.365 1.43c0 1.14-.493 2.27-1.177 3.08-.744.9-1.99 1.57-2.987 1.57-.12 0-.23-.02-.3-.03-.01-.06-.04-.22-.04-.39 0-1.15.572-2.27 1.206-2.98.804-.94 2.142-1.64 3.248-1.68.03.13.05.28.05.43zm4.565 15.71c-.03.07-.463 1.58-1.518 3.12-.945 1.34-1.94 2.71-3.43 2.71-1.517 0-1.9-.88-3.63-.88-1.698 0-2.302.91-3.67.91-1.377 0-2.332-1.26-3.428-2.8-1.287-1.82-2.323-4.63-2.323-7.28 0-4.28 2.797-6.55 5.552-6.55 1.448 0 2.675.95 3.6.95.865 0 2.222-1.01 3.902-1.01.613 0 2.886.06 4.374 2.19-.13.09-2.383 1.37-2.383 4.19 0 3.26 2.854 4.42 2.955 4.45z" />
+  </svg>
+);
+
+export const ClientAuthView: React.FC<ClientAuthViewProps> = ({
+  store,
+  lang,
+  localFavorites,
+  onAuthSuccess,
+  onBack,
+}) => {
+  const t = useT(lang);
+  const [mode, setMode] = useState<'login' | 'signup'>('signup');
+  const [email, setEmail] = useState('');
+  const [password, setPassword] = useState('');
+  const [showPwd, setShowPwd] = useState(false);
+  const [name, setName] = useState('');
+  const [birthday, setBirthday] = useState('');
+  const [phone, setPhone] = useState('');
+  const [loading, setLoading] = useState(false);
+  const [oauthNotice, setOauthNotice] = useState<string | null>(null);
+  const [error, setError] = useState<string | null>(null);
+
+  const googleClientId = import.meta.env.VITE_GOOGLE_CLIENT_ID as string | undefined;
+  const appleClientId = import.meta.env.VITE_APPLE_CLIENT_ID as string | undefined;
+
+  // Load official Google Identity Services + Apple Sign-In JS SDK if configured
+  useEffect(() => {
+    if (googleClientId && !document.getElementById('ck-gis-script')) {
+      const s = document.createElement('script');
+      s.id = 'ck-gis-script';
+      s.src = 'https://accounts.google.com/gsi/client';
+      s.async = true;
+      s.defer = true;
+      document.head.appendChild(s);
+    }
+    if (appleClientId && !document.getElementById('ck-apple-script')) {
+      const s = document.createElement('script');
+      s.id = 'ck-apple-script';
+      s.src = 'https://appleid.cdn-apple.com/appleauth/static/jsapi/appleid/1/en_US/appleid.auth.js';
+      s.async = true;
+      s.defer = true;
+      document.head.appendChild(s);
+    }
+  }, [googleClientId, appleClientId]);
+
+  const handleGoogleOAuth = async () => {
+    setError(null);
+    setOauthNotice(null);
+    const w = window as unknown as {
+      google?: {
+        accounts?: {
+          oauth2?: {
+            initTokenClient: (cfg: {
+              client_id: string;
+              scope: string;
+              callback: (resp: { access_token?: string; error?: string }) => void;
+            }) => { requestAccessToken: () => void };
+          };
+        };
+      };
+    };
+
+    if (googleClientId && w.google?.accounts?.oauth2) {
+      setLoading(true);
+      try {
+        const client = w.google.accounts.oauth2.initTokenClient({
+          client_id: googleClientId,
+          scope: 'openid email profile',
+          callback: async (resp) => {
+            if (!resp.access_token) {
+              setLoading(false);
+              setError('Autorisation Google annulée.');
+              return;
+            }
+            try {
+              const session = await authenticateLoyaltyMember({
+                mode: 'oauth',
+                provider: 'google',
+                googleAccessToken: resp.access_token,
+                localFavorites,
+              });
+              onAuthSuccess(session);
+            } catch (err) {
+              setError(err instanceof Error ? err.message : 'Erreur Google OAuth.');
+            } finally {
+              setLoading(false);
+            }
+          },
+        });
+        client.requestAccessToken();
+        return;
+      } catch {
+        setLoading(false);
+      }
+    }
+
+    setOauthNotice(
+      'OAuth Google direct nécessite VITE_GOOGLE_CLIENT_ID sur Vercel. Saisissez votre adresse Gmail ci-dessous pour activer votre carte immédiatement.'
+    );
+    setMode('signup');
+    if (!email.includes('@')) setEmail('');
+  };
+
+  const handleAppleOAuth = async () => {
+    setError(null);
+    setOauthNotice(null);
+    const w = window as unknown as {
+      AppleID?: {
+        auth?: {
+          init: (cfg: Record<string, unknown>) => void;
+          signIn: () => Promise<{
+            authorization?: { id_token?: string };
+            user?: { name?: { firstName?: string; lastName?: string } };
+          }>;
+        };
+      };
+    };
+
+    if (appleClientId && w.AppleID?.auth) {
+      setLoading(true);
+      try {
+        w.AppleID.auth.init({
+          clientId: appleClientId,
+          scope: 'name email',
+          redirectURI: window.location.origin,
+          usePopup: true,
+        });
+        const appleResp = await w.AppleID.auth.signIn();
+        const idToken = appleResp?.authorization?.id_token;
+        if (idToken) {
+          const session = await authenticateLoyaltyMember({
+            mode: 'oauth',
+            provider: 'apple',
+            appleIdentityToken: idToken,
+            appleUser: appleResp.user,
+            localFavorites,
+          });
+          onAuthSuccess(session);
+          return;
+        }
+      } catch {
+        setError('Connexion Apple interrompue.');
+      } finally {
+        setLoading(false);
+      }
+      return;
+    }
+
+    setOauthNotice(
+      'Sign in with Apple natif nécessite VITE_APPLE_CLIENT_ID (Services ID Apple). Utilisez votre e-mail iCloud/personnel ci-dessous.'
+    );
+    setMode('signup');
+  };
+
+  const handleEmailSubmit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setError(null);
+    if (!email.trim() || !email.includes('@')) {
+      setError('Veuillez saisir une adresse e-mail valide.');
+      return;
+    }
+    if (password.trim().length < 4) {
+      setError('Mot de passe requis (4 caractères minimum).');
+      return;
+    }
+    setLoading(true);
+    try {
+      const session = await authenticateLoyaltyMember({
+        mode,
+        email: email.trim(),
+        password: password.trim(),
+        name: mode === 'signup' ? name.trim() || undefined : undefined,
+        birthday: mode === 'signup' ? birthday || undefined : undefined,
+        phone: mode === 'signup' ? phone.trim() || undefined : undefined,
+        provider: 'email',
+        localFavorites,
+      });
+      onAuthSuccess(session);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Erreur d’authentification.');
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  return (
+    <motion.div
+      key="client-auth-view"
+      initial={{ opacity: 0, y: 14 }}
+      animate={{ opacity: 1, y: 0 }}
+      exit={{ opacity: 0, y: -14 }}
+      transition={SPRING_SMOOTH}
+      className="min-h-[100dvh] pb-20 max-w-md mx-auto px-4 pt-5 space-y-5"
+    >
+      {/* Clean Header */}
+      <div className="flex items-center justify-between">
+        <BouncyButton
+          onClick={onBack}
+          className="w-10 h-10 rounded-full glass-card flex items-center justify-center text-[#003F2F]"
+          aria-label="Retour"
+        >
+          <ArrowLeft className="w-4.5 h-4.5" />
+        </BouncyButton>
+
+        <img
+          src={store.iconUrl || '/images/brand/clickairouan-icon.png'}
+          alt={store.name}
+          className="h-9 w-9 object-contain"
+        />
+        <div className="w-10" />
+      </div>
+
+      {/* Main Frosted Auth Card */}
+      <div className="glass-card rounded-[32px] p-5 sm:p-6 space-y-5 border border-[#003F2F]/12 shadow-xl">
+        <div className="space-y-1">
+          <span className="text-[10px] font-bold uppercase tracking-[0.18em] text-[#BC7E34]">
+            {store.name}
+          </span>
+          <h1 className="font-serif-receipt text-[34px] leading-none text-[#003F2F]">
+            {mode === 'login' ? t.loginTitle : t.signupTitle}
+          </h1>
+          <p className="text-xs text-[#66706B] leading-relaxed pt-1">
+            {t.accountRequiredDesc}
+          </p>
+        </div>
+
+        {/* Mode Segmented Pill */}
+        <div className="grid grid-cols-2 gap-1.5 bg-[#003F2F]/7 p-1 rounded-full">
+          <BouncyButton
+            type="button"
+            onClick={() => {
+              setMode('signup');
+              setError(null);
+            }}
+            className={`py-2.5 rounded-full text-xs font-bold transition-all ${
+              mode === 'signup'
+                ? 'bg-[#003F2F] text-[#DFAF71] shadow-sm'
+                : 'text-[#003F2F]/70'
+            }`}
+          >
+            {t.signupTab}
+          </BouncyButton>
+          <BouncyButton
+            type="button"
+            onClick={() => {
+              setMode('login');
+              setError(null);
+            }}
+            className={`py-2.5 rounded-full text-xs font-bold transition-all ${
+              mode === 'login'
+                ? 'bg-[#003F2F] text-[#DFAF71] shadow-sm'
+                : 'text-[#003F2F]/70'
+            }`}
+          >
+            {t.loginTab}
+          </BouncyButton>
+        </div>
+
+        {/* Pro Apple & Google One-Tap Sign-In Buttons */}
+        <div className="space-y-2.5">
+          <BouncyButton
+            type="button"
+            onClick={handleAppleOAuth}
+            disabled={loading}
+            className="w-full py-3.5 px-4 rounded-full bg-[#0D0F0E] text-white text-xs sm:text-sm font-bold flex items-center justify-center gap-2.5 shadow-md"
+          >
+            <AppleMark />
+            <span>{t.continueApple}</span>
+          </BouncyButton>
+
+          <BouncyButton
+            type="button"
+            onClick={handleGoogleOAuth}
+            disabled={loading}
+            className="w-full py-3.5 px-4 rounded-full bg-white text-[#121715] border border-[#003F2F]/20 text-xs sm:text-sm font-bold flex items-center justify-center gap-2.5 shadow-sm"
+          >
+            <GoogleMark />
+            <span>{t.continueGoogle}</span>
+          </BouncyButton>
+        </div>
+
+        <AnimatePresence>
+          {oauthNotice && (
+            <motion.div
+              initial={{ opacity: 0, height: 0 }}
+              animate={{ opacity: 1, height: 'auto' }}
+              exit={{ opacity: 0, height: 0 }}
+              className="rounded-2xl bg-[#DFAF71]/20 border border-[#BC7E34]/30 px-3.5 py-2.5 text-[11px] text-[#003F2F] flex items-start gap-2 overflow-hidden"
+            >
+              <Info className="w-4 h-4 text-[#BC7E34] shrink-0 mt-0.5" />
+              <span>{oauthNotice}</span>
+            </motion.div>
+          )}
+        </AnimatePresence>
+
+        {/* Divider */}
+        <div className="flex items-center gap-3">
+          <div className="h-px flex-1 bg-[#003F2F]/10" />
+          <span className="text-[10px] font-bold uppercase tracking-wider text-[#66706B]">
+            {t.orEmail}
+          </span>
+          <div className="h-px flex-1 bg-[#003F2F]/10" />
+        </div>
+
+        {/* Clean Non-Overlapping Form Fields */}
+        <form onSubmit={handleEmailSubmit} className="space-y-3.5">
+          {mode === 'signup' && (
+            <div className="space-y-1.5 min-w-0">
+              <label className="flex items-center gap-1.5 text-[11px] font-bold uppercase tracking-wider text-[#66706B]">
+                <User className="w-3.5 h-3.5 text-[#BC7E34]" />
+                {t.nameLabel}
+              </label>
+              <input
+                type="text"
+                required
+                value={name}
+                onChange={(e) => setName(e.target.value)}
+                placeholder="Aziz Tounsi"
+                className="w-full min-w-0 box-border rounded-2xl bg-white px-4 py-3 text-sm text-[#003F2F] border border-[#003F2F]/20 focus:outline-none focus:border-[#003F2F]"
+              />
+            </div>
+          )}
+
+          <div className="space-y-1.5 min-w-0">
+            <label className="flex items-center gap-1.5 text-[11px] font-bold uppercase tracking-wider text-[#66706B]">
+              <Mail className="w-3.5 h-3.5 text-[#BC7E34]" />
+              {t.emailLabel}
+            </label>
+            <input
+              type="email"
+              required
+              value={email}
+              onChange={(e) => setEmail(e.target.value)}
+              placeholder="exemple@gmail.com"
+              className="w-full min-w-0 box-border rounded-2xl bg-white px-4 py-3 text-sm text-[#003F2F] border border-[#003F2F]/20 focus:outline-none focus:border-[#003F2F]"
+            />
+          </div>
+
+          <div className="space-y-1.5 min-w-0">
+            <label className="flex items-center gap-1.5 text-[11px] font-bold uppercase tracking-wider text-[#66706B]">
+              <Lock className="w-3.5 h-3.5 text-[#BC7E34]" />
+              {t.passwordLabel}
+            </label>
+            <div className="relative flex items-center">
+              <input
+                type={showPwd ? 'text' : 'password'}
+                required
+                minLength={4}
+                value={password}
+                onChange={(e) => setPassword(e.target.value)}
+                placeholder="Minimum 4 caractères"
+                className="w-full min-w-0 box-border rounded-2xl bg-white pl-4 pr-11 py-3 text-sm text-[#003F2F] border border-[#003F2F]/20 focus:outline-none focus:border-[#003F2F]"
+              />
+              <button
+                type="button"
+                onClick={() => setShowPwd((v) => !v)}
+                className="absolute right-3 text-[#66706B] hover:text-[#003F2F]"
+                aria-label="Afficher mot de passe"
+              >
+                {showPwd ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
+              </button>
+            </div>
+          </div>
+
+          {mode === 'signup' && (
+            <div className="space-y-3.5 pt-0.5">
+              <div className="space-y-1.5 min-w-0">
+                <label className="flex items-center gap-1.5 text-[11px] font-bold uppercase tracking-wider text-[#66706B]">
+                  <Cake className="w-3.5 h-3.5 text-[#BC7E34]" />
+                  {t.birthdayLabel}
+                </label>
+                <input
+                  type="date"
+                  value={birthday}
+                  onChange={(e) => setBirthday(e.target.value)}
+                  className="w-full min-w-0 box-border appearance-none rounded-2xl bg-white px-4 py-3 text-sm text-[#003F2F] border border-[#003F2F]/20 focus:outline-none focus:border-[#003F2F]"
+                />
+              </div>
+
+              <div className="space-y-1.5 min-w-0">
+                <label className="flex items-center gap-1.5 text-[11px] font-bold uppercase tracking-wider text-[#66706B]">
+                  <Phone className="w-3.5 h-3.5 text-[#BC7E34]" />
+                  {t.phoneLabel}
+                </label>
+                <input
+                  type="tel"
+                  value={phone}
+                  onChange={(e) => setPhone(e.target.value)}
+                  placeholder="+216 55 000 000"
+                  className="w-full min-w-0 box-border rounded-2xl bg-white px-4 py-3 text-sm text-[#003F2F] border border-[#003F2F]/20 focus:outline-none focus:border-[#003F2F]"
+                />
+              </div>
+            </div>
+          )}
+
+          {localFavorites.length > 0 && (
+            <div className="rounded-2xl bg-[#003F2F]/[0.04] border border-[#003F2F]/10 px-3.5 py-2.5 flex items-center gap-2 text-[11px] text-[#003F2F] font-medium">
+              <Heart className="w-3.5 h-3.5 text-[#6A1413] fill-[#6A1413] shrink-0" />
+              <span>
+                {localFavorites.length} {t.favoritesCount} · {t.favoritesSavedHint}
+              </span>
+            </div>
+          )}
+
+          {error && (
+            <p className="text-xs font-semibold text-[#6A1413] bg-[#6A1413]/8 rounded-xl px-3 py-2">
+              {error}
+            </p>
+          )}
+
+          <BouncyButton
+            type="submit"
+            disabled={loading}
+            transition={SPRING_BOUNCY}
+            className="w-full py-3.5 rounded-full bg-[#003F2F] text-white font-bold text-sm shadow-xl shadow-[#003F2F]/25 flex items-center justify-center gap-2 disabled:opacity-60"
+          >
+            <Sparkles className="w-4 h-4 text-[#DFAF71]" />
+            <span>
+              {loading ? '...' : mode === 'login' ? t.signInBtn : t.createAccountBtn}
+            </span>
+          </BouncyButton>
+        </form>
+      </div>
+    </motion.div>
+  );
+};

@@ -1,9 +1,10 @@
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { AnimatePresence, motion } from 'framer-motion';
 import {
   ArrowDown,
   ArrowLeft,
   ArrowUp,
+  Bell,
   BellRing,
   Cake,
   Check,
@@ -11,6 +12,7 @@ import {
   Copy,
   CreditCard,
   Download,
+  ExternalLink,
   Eye,
   EyeOff,
   FolderKanban,
@@ -31,6 +33,8 @@ import {
   Trash2,
   Unlock,
   Upload,
+  Volume2,
+  VolumeX,
   Wifi,
   X,
 } from 'lucide-react';
@@ -44,6 +48,7 @@ import type {
   OrderRecord,
   StoreConfig,
   WaiterCall,
+  WeeklyDayHour,
 } from '../types';
 import {
   BouncyButton,
@@ -52,6 +57,7 @@ import {
   formatDT,
   prettifyCategoryName,
 } from './Bouncy';
+import { AdminSkeleton } from './Skeletons';
 import * as api from '../services/menuApi';
 
 interface AdminDashboardProps {
@@ -65,6 +71,66 @@ interface AdminDashboardProps {
 }
 
 type AdminTab = 'items' | 'categories' | 'orders' | 'loyalty' | 'settings';
+
+const DEFAULT_WEEKLY_HOURS: WeeklyDayHour[] = [
+  { key: 'mon', open: '08h00', close: '23h00', closed: false },
+  { key: 'tue', open: '08h00', close: '23h00', closed: false },
+  { key: 'wed', open: '08h00', close: '23h00', closed: false },
+  { key: 'thu', open: '08h00', close: '23h00', closed: false },
+  { key: 'fri', open: '08h00', close: '23h00', closed: false },
+  { key: 'sat', open: '08h00', close: '23h00', closed: false },
+  { key: 'sun', open: '08h00', close: '23h00', closed: false },
+];
+
+const DAY_LABELS_FR: Record<WeeklyDayHour['key'], string> = {
+  mon: 'Lun',
+  tue: 'Mar',
+  wed: 'Mer',
+  thu: 'Jeu',
+  fri: 'Ven',
+  sat: 'Sam',
+  sun: 'Dim',
+};
+
+// Crisp two-tone cafe service bell synthesized with Web Audio API
+function playWaiterBellChime() {
+  try {
+    const AudioCtx = window.AudioContext || (window as unknown as { webkitAudioContext: typeof AudioContext }).webkitAudioContext;
+    if (!AudioCtx) return;
+    const ctx = new AudioCtx();
+    const now = ctx.currentTime;
+
+    const ring = (freq: number, start: number, duration: number, peak = 0.24) => {
+      const osc = ctx.createOscillator();
+      const harm = ctx.createOscillator();
+      const gain = ctx.createGain();
+      osc.type = 'sine';
+      harm.type = 'triangle';
+      osc.frequency.setValueAtTime(freq, start);
+      harm.frequency.setValueAtTime(freq * 2, start);
+
+      gain.gain.setValueAtTime(0.0001, start);
+      gain.gain.exponentialRampToValueAtTime(peak, start + 0.015);
+      gain.gain.exponentialRampToValueAtTime(0.0001, start + duration);
+
+      osc.connect(gain);
+      harm.connect(gain);
+      gain.connect(ctx.destination);
+      osc.start(start);
+      harm.start(start);
+      osc.stop(start + duration);
+      harm.stop(start + duration);
+    };
+
+    ring(880, now, 0.55, 0.26);
+    ring(1174.66, now + 0.14, 0.75, 0.3);
+    setTimeout(() => {
+      ctx.close().catch(() => {});
+    }, 1200);
+  } catch {
+    // Ignore audio context autoplay restrictions until user interacts
+  }
+}
 
 export const AdminDashboard: React.FC<AdminDashboardProps> = ({
   store,
@@ -87,6 +153,20 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
 
   const [tab, setTab] = useState<AdminTab>('items');
   const [toast, setToast] = useState<string | null>(null);
+  const [bootLoading, setBootLoading] = useState(true);
+
+  // Sound & push alert state for waiter calls and live orders
+  const [soundEnabled, setSoundEnabled] = useState<boolean>(() => {
+    try {
+      return localStorage.getItem('ck_admin_sound') !== '0';
+    } catch {
+      return true;
+    }
+  });
+  const [pushSubscribed, setPushSubscribed] = useState(false);
+  const seenWaiterIdsRef = useRef<Set<string>>(new Set());
+  const seenOrderIdsRef = useRef<Set<string>>(new Set());
+  const initializedAlertsRef = useRef(false);
 
   // Items state
   const [search, setSearch] = useState('');
@@ -109,6 +189,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
   const [loyaltyCfg, setLoyaltyCfg] = useState<LoyaltyConfig>(api.DEFAULT_LOYALTY_CONFIG);
   const [loyaltyMembers, setLoyaltyMembers] = useState<LoyaltyMember[]>([]);
   const [loyaltyNotifications, setLoyaltyNotifications] = useState<LoyaltyNotification[]>([]);
+  const [loadingLoyalty, setLoadingLoyalty] = useState(false);
   const [memberSearch, setMemberSearch] = useState('');
   const [notifTarget, setNotifTarget] = useState('all');
   const [notifType, setNotifType] = useState<LoyaltyNotification['type']>('offer');
@@ -119,7 +200,13 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
   const [storeDraft, setStoreDraft] = useState<StoreConfig>(store);
 
   useEffect(() => {
-    setStoreDraft(store);
+    setStoreDraft({
+      ...store,
+      weeklyHours:
+        Array.isArray(store.weeklyHours) && store.weeklyHours.length === 7
+          ? store.weeklyHours
+          : DEFAULT_WEEKLY_HOURS,
+    });
   }, [store]);
 
   const showToast = (msg: string) => {
@@ -127,31 +214,111 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
     setTimeout(() => setToast(null), 2600);
   };
 
-  const loadOrders = async () => {
-    setLoadingOrders(true);
+  const toggleSound = () => {
+    setSoundEnabled((prev) => {
+      const next = !prev;
+      try {
+        localStorage.setItem('ck_admin_sound', next ? '1' : '0');
+      } catch {
+        // ignore
+      }
+      if (next) playWaiterBellChime();
+      return next;
+    });
+  };
+
+  const enableAdminPush = async () => {
+    const res = await api.subscribeWebPush('admin_staff');
+    if (res.permission === 'granted') {
+      setPushSubscribed(true);
+      playWaiterBellChime();
+      showToast(
+        res.vapidConfigured
+          ? 'Alertes Push & sonnerie activées'
+          : 'Alertes navigateur & sonnerie activées'
+      );
+    } else {
+      playWaiterBellChime();
+      showToast('Alerte sonore active dans Admin Studio');
+    }
+  };
+
+  const loadOrders = async (silent = false) => {
+    if (!silent) setLoadingOrders(true);
     try {
       const [list, calls] = await Promise.all([api.fetchOrders(), api.fetchWaiterCalls()]);
       setOrders(list);
       setWaiterCalls(calls);
+
+      if (!initializedAlertsRef.current) {
+        calls.forEach((c) => seenWaiterIdsRef.current.add(c.id));
+        list.forEach((o) => seenOrderIdsRef.current.add(o.id));
+        initializedAlertsRef.current = true;
+      } else {
+        const freshCalls = calls.filter(
+          (c) => c.status === 'pending' && !seenWaiterIdsRef.current.has(c.id)
+        );
+        const freshOrders = list.filter((o) => !seenOrderIdsRef.current.has(o.id));
+
+        freshCalls.forEach((c) => seenWaiterIdsRef.current.add(c.id));
+        freshOrders.forEach((o) => seenOrderIdsRef.current.add(o.id));
+
+        if (freshCalls.length > 0 || freshOrders.length > 0) {
+          if (soundEnabled) playWaiterBellChime();
+          if (freshCalls.length > 0) {
+            const latestCall = freshCalls[0];
+            showToast(`Appel Table ${latestCall.tableNumber} : ${latestCall.reason}`);
+            if (typeof Notification !== 'undefined' && Notification.permission === 'granted') {
+              new Notification(`Table ${latestCall.tableNumber} - Serveur demandé`, {
+                body: latestCall.reason,
+                icon: '/images/brand/clickairouan-icon.png',
+              });
+            }
+          } else if (freshOrders.length > 0) {
+            const latestOrder = freshOrders[0];
+            showToast(`Nouvelle commande #${latestOrder.orderNumber}`);
+          }
+        }
+      }
     } finally {
-      setLoadingOrders(false);
+      if (!silent) setLoadingOrders(false);
     }
   };
 
   const loadLoyalty = async () => {
-    const data = await api.fetchLoyaltyAdminData();
-    setLoyaltyCfg(data.loyaltyConfig);
-    setLoyaltyMembers(data.members);
-    setLoyaltyNotifications(data.notifications);
+    setLoadingLoyalty(true);
+    try {
+      const data = await api.fetchLoyaltyAdminData();
+      setLoyaltyCfg(data.loyaltyConfig);
+      setLoyaltyMembers(data.members);
+      setLoyaltyNotifications(data.notifications);
+    } finally {
+      setLoadingLoyalty(false);
+    }
   };
 
   useEffect(() => {
     if (!unlocked) return;
-    if (tab === 'orders') {
-      loadOrders();
-      const iv = setInterval(loadOrders, 8000);
-      return () => clearInterval(iv);
-    }
+    let active = true;
+    const bootstrap = async () => {
+      setBootLoading(true);
+      await loadOrders(true);
+      if (active) setBootLoading(false);
+    };
+    bootstrap();
+
+    const iv = setInterval(() => {
+      loadOrders(true);
+    }, 5000);
+    return () => {
+      active = false;
+      clearInterval(iv);
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [unlocked, soundEnabled]);
+
+  useEffect(() => {
+    if (!unlocked) return;
     if (tab === 'loyalty') {
       loadLoyalty();
     }
@@ -362,12 +529,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
       >
         <div className="w-full max-w-sm glass-card rounded-[32px] p-6 sm:p-7 space-y-5 text-center shadow-2xl">
           <div className="flex items-center justify-between">
-            <BouncyButton
-              onClick={onExitAdmin}
-              className="w-9 h-9 rounded-full bg-[#003F2F]/8 text-[#003F2F] flex items-center justify-center"
-            >
-              <ArrowLeft className="w-4 h-4" />
-            </BouncyButton>
+            <div className="w-9 h-9" />
             <img
               src={store.iconUrl || '/images/brand/clickairouan-icon.png'}
               alt={store.name}
@@ -453,13 +615,20 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
         <div className="max-w-6xl mx-auto space-y-3">
           <div className="flex items-center justify-between gap-2">
             <div className="flex items-center gap-2.5">
-              <BouncyButton
-                onClick={onExitAdmin}
-                className="px-3.5 py-2 rounded-full glass-card text-xs font-bold text-[#003F2F] flex items-center gap-1.5"
-              >
-                <ArrowLeft className="w-3.5 h-3.5" />
-                Menu Client
-              </BouncyButton>
+              {tab !== 'items' ? (
+                <BouncyButton
+                  onClick={() => setTab('items')}
+                  className="px-3.5 py-2 rounded-full glass-card border border-[#003F2F]/20 text-xs font-bold text-[#003F2F] flex items-center gap-1.5"
+                >
+                  <ArrowLeft className="w-3.5 h-3.5" />
+                  Retour
+                </BouncyButton>
+              ) : (
+                <div className="px-3 py-1.5 rounded-full bg-[#003F2F] text-[#DFAF71] text-xs font-bold flex items-center gap-1.5">
+                  <Sparkles className="w-3.5 h-3.5" />
+                  Admin Studio
+                </div>
+              )}
               <div>
                 <h1 className="text-base sm:text-lg font-bold text-[#003F2F] leading-tight">
                   Admin Studio
@@ -470,7 +639,42 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
               </div>
             </div>
 
-            <div className="flex items-center gap-2">
+            <div className="flex items-center gap-1.5">
+              <BouncyButton
+                onClick={toggleSound}
+                className={`w-9 h-9 rounded-full flex items-center justify-center transition-colors ${
+                  soundEnabled
+                    ? 'bg-[#003F2F]/10 text-[#003F2F]'
+                    : 'bg-[#6A1413]/12 text-[#6A1413]'
+                }`}
+                title={soundEnabled ? 'Son alerte activé (cliquer pour couper)' : 'Son coupé'}
+                aria-label="Son alerte"
+              >
+                {soundEnabled ? <Volume2 className="w-4 h-4" /> : <VolumeX className="w-4 h-4" />}
+              </BouncyButton>
+
+              <BouncyButton
+                onClick={enableAdminPush}
+                className={`w-9 h-9 rounded-full flex items-center justify-center transition-colors ${
+                  pushSubscribed
+                    ? 'bg-[#61CE70]/25 text-[#003F2F]'
+                    : 'glass-card text-[#003F2F]'
+                }`}
+                title="Activer alertes navigateur & tester sonnerie"
+                aria-label="Notifications serveur"
+              >
+                <Bell className="w-4 h-4" />
+              </BouncyButton>
+
+              <BouncyButton
+                onClick={onExitAdmin}
+                className="w-9 h-9 rounded-full glass-card flex items-center justify-center text-[#003F2F]"
+                title="Ouvrir le menu client (nouvel onglet)"
+                aria-label="Ouvrir le menu client"
+              >
+                <ExternalLink className="w-4 h-4" />
+              </BouncyButton>
+
               <BouncyButton
                 onClick={() => {
                   setUnlocked(false);
@@ -478,6 +682,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                 }}
                 className="w-9 h-9 rounded-full glass-card flex items-center justify-center text-[#003F2F]"
                 title="Verrouiller"
+                aria-label="Verrouiller"
               >
                 <Lock className="w-4 h-4" />
               </BouncyButton>
@@ -522,6 +727,45 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
         </div>
       </header>
 
+      {/* Persistent Live Waiter Alert Banner across all Admin tabs */}
+      <AnimatePresence>
+        {waiterCalls.some((c) => c.status === 'pending') && (
+          <div className="max-w-6xl mx-auto px-4 sm:px-6 lg:px-10 pt-3">
+            <motion.div
+              initial={{ opacity: 0, y: -8 }}
+              animate={{ opacity: 1, y: 0 }}
+              exit={{ opacity: 0, y: -8 }}
+              className="rounded-[22px] bg-[#6A1413] text-white px-4 py-3 flex items-center justify-between gap-3 shadow-lg shadow-[#6A1413]/25"
+            >
+              <div className="flex items-center gap-2.5 min-w-0">
+                <BellRing className="w-5 h-5 text-[#DFAF71] animate-bounce shrink-0" />
+                <div className="min-w-0">
+                  <div className="text-xs font-extrabold truncate">
+                    Appel Serveur en attente (
+                    {waiterCalls.filter((c) => c.status === 'pending').length})
+                  </div>
+                  <div className="text-[11px] text-white/85 truncate">
+                    Table {waiterCalls.find((c) => c.status === 'pending')?.tableNumber} ·{' '}
+                    {waiterCalls.find((c) => c.status === 'pending')?.reason}
+                  </div>
+                </div>
+              </div>
+              <div className="flex items-center gap-1.5 shrink-0">
+                <BouncyButton
+                  onClick={() => setTab('orders')}
+                  className="px-3 py-1.5 rounded-full bg-[#DFAF71] text-[#003F2F] text-[11px] font-extrabold"
+                >
+                  Ouvrir
+                </BouncyButton>
+              </div>
+            </motion.div>
+          </div>
+        )}
+      </AnimatePresence>
+
+      {bootLoading ? (
+        <AdminSkeleton />
+      ) : (
       <main className="max-w-6xl mx-auto px-4 sm:px-6 lg:px-10 pt-4">
         {/* TAB 1: ARTICLES (FULL LIST & EDIT) */}
         {tab === 'items' && (
@@ -535,7 +779,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                   value={search}
                   onChange={(e) => setSearch(e.target.value)}
                   placeholder="Rechercher un article, prix, ingrédient..."
-                  className="w-full h-11 pl-10 pr-9 rounded-full glass-card text-sm text-[#003F2F] focus:outline-none focus:ring-2 focus:ring-[#003F2F]/25"
+                  className="w-full h-11 pl-10 pr-9 rounded-full glass-card border border-[#003F2F]/22 text-sm text-[#003F2F] focus:outline-none focus:border-[#003F2F]/60"
                 />
                 {search && (
                   <button
@@ -871,86 +1115,91 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                 Service en Salle & Commandes ({orders.length})
               </h2>
               <BouncyButton
-                onClick={loadOrders}
-                className="px-4 py-2 rounded-full glass-card text-xs font-bold text-[#003F2F] flex items-center gap-1.5"
+                onClick={() => loadOrders(false)}
+                className="px-4 py-2 rounded-full glass-card border border-[#003F2F]/18 text-xs font-bold text-[#003F2F] flex items-center gap-1.5"
               >
                 <RefreshCw className={`w-3.5 h-3.5 ${loadingOrders ? 'animate-spin' : ''}`} />
                 Actualiser
               </BouncyButton>
             </div>
 
-            {waiterCalls.length > 0 && (
-              <div className="glass-card rounded-[26px] p-4 space-y-3 border border-[#6A1413]/20">
-                <div className="flex items-center gap-2 text-sm font-extrabold text-[#6A1413]">
-                  <BellRing className="w-4 h-4 animate-bounce" />
-                  Appels Serveur en direct (
-                  {waiterCalls.filter((c) => c.status !== 'resolved').length})
-                </div>
-                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
-                  {waiterCalls.map((call) => (
-                    <div
-                      key={call.id}
-                      className={`rounded-2xl p-3 border flex items-start justify-between gap-2 ${
-                        call.status === 'pending'
-                          ? 'bg-[#6A1413]/10 border-[#6A1413]/25'
-                          : 'bg-white/75 border-[#003F2F]/10 opacity-75'
-                      }`}
-                    >
-                      <div className="space-y-0.5 min-w-0">
-                        <div className="text-xs font-extrabold text-[#003F2F]">
-                          Table {call.tableNumber} · {call.reason}
-                        </div>
-                        {call.note && (
-                          <div className="text-[11px] text-[#6A1413] italic">« {call.note} »</div>
-                        )}
-                        <div className="text-[10px] text-[#66706B]">
-                          {new Date(call.createdAt).toLocaleTimeString('fr-FR', {
-                            hour: '2-digit',
-                            minute: '2-digit',
-                          })}
-                        </div>
-                      </div>
-                      <div className="flex items-center gap-1 shrink-0">
-                        {call.status === 'pending' && (
-                          <BouncyButton
-                            onClick={async () => {
-                              await api.updateWaiterCallStatus(call.id, 'resolved');
-                              await loadOrders();
-                            }}
-                            className="px-2.5 py-1 rounded-full bg-[#61CE70] text-[#003F2F] text-[10px] font-bold"
-                          >
-                            Traité ✓
-                          </BouncyButton>
-                        )}
-                        <BouncyButton
-                          onClick={async () => {
-                            await api.deleteWaiterCall(call.id);
-                            await loadOrders();
-                          }}
-                          className="w-7 h-7 rounded-full bg-[#6A1413]/10 text-[#6A1413] flex items-center justify-center"
-                          aria-label="Supprimer appel"
-                        >
-                          <Trash2 className="w-3 h-3" />
-                        </BouncyButton>
-                      </div>
-                    </div>
-                  ))}
-                </div>
-              </div>
-            )}
-
-            {orders.length === 0 ? (
-              <div className="glass-card rounded-[26px] p-10 text-center space-y-2">
-                <ClipboardList className="w-8 h-8 mx-auto text-[#BC7E34]" />
-                <p className="text-sm font-bold text-[#003F2F]">
-                  Aucune commande enregistrée pour l’instant
-                </p>
-                <p className="text-xs text-[#66706B]">
-                  Dès qu’un client valide son panier sur sa table, son ticket apparaît ici en direct.
-                </p>
-              </div>
+            {loadingOrders && orders.length === 0 && waiterCalls.length === 0 ? (
+              <AdminSkeleton />
             ) : (
-              <div className="grid grid-cols-1 md:grid-cols-2 gap-3.5">
+              <>
+                {waiterCalls.length > 0 && (
+                  <div className="glass-card rounded-[26px] p-4 space-y-3 border border-[#6A1413]/20">
+                    <div className="flex items-center gap-2 text-sm font-extrabold text-[#6A1413]">
+                      <BellRing className="w-4 h-4 animate-bounce" />
+                      Appels Serveur en direct (
+                      {waiterCalls.filter((c) => c.status !== 'resolved').length})
+                    </div>
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                      {waiterCalls.map((call) => (
+                        <div
+                          key={call.id}
+                          className={`rounded-2xl p-3 border flex items-start justify-between gap-2 ${
+                            call.status === 'pending'
+                              ? 'bg-[#6A1413]/10 border-[#6A1413]/25'
+                              : 'bg-white/75 border-[#003F2F]/10 opacity-75'
+                          }`}
+                        >
+                          <div className="space-y-0.5 min-w-0">
+                            <div className="text-xs font-extrabold text-[#003F2F]">
+                              Table {call.tableNumber} · {call.reason}
+                            </div>
+                            {call.note && (
+                              <div className="text-[11px] text-[#6A1413] italic">« {call.note} »</div>
+                            )}
+                            <div className="text-[10px] text-[#66706B]">
+                              {new Date(call.createdAt).toLocaleTimeString('fr-FR', {
+                                hour: '2-digit',
+                                minute: '2-digit',
+                              })}
+                            </div>
+                          </div>
+                          <div className="flex items-center gap-1 shrink-0">
+                            {call.status === 'pending' && (
+                              <BouncyButton
+                                onClick={async () => {
+                                  await api.updateWaiterCallStatus(call.id, 'resolved');
+                                  await loadOrders(true);
+                                }}
+                                className="px-2.5 py-1 rounded-full bg-[#61CE70] text-[#003F2F] text-[10px] font-bold flex items-center gap-1"
+                              >
+                                <Check className="w-3 h-3" />
+                                Traité
+                              </BouncyButton>
+                            )}
+                            <BouncyButton
+                              onClick={async () => {
+                                await api.deleteWaiterCall(call.id);
+                                await loadOrders(true);
+                              }}
+                              className="w-7 h-7 rounded-full bg-[#6A1413]/10 text-[#6A1413] flex items-center justify-center"
+                              aria-label="Supprimer appel"
+                            >
+                              <Trash2 className="w-3 h-3" />
+                            </BouncyButton>
+                          </div>
+                        </div>
+                      ))}
+                    </div>
+                  </div>
+                )}
+
+                {orders.length === 0 ? (
+                  <div className="glass-card rounded-[26px] p-10 text-center space-y-2">
+                    <ClipboardList className="w-8 h-8 mx-auto text-[#BC7E34]" />
+                    <p className="text-sm font-bold text-[#003F2F]">
+                      Aucune commande enregistrée pour l’instant
+                    </p>
+                    <p className="text-xs text-[#66706B]">
+                      Dès qu’un client valide son panier sur sa table, son ticket apparaît ici en direct.
+                    </p>
+                  </div>
+                ) : (
+                  <div className="grid grid-cols-1 md:grid-cols-2 gap-3.5">
                 {orders.map((ord) => (
                   <div
                     key={ord.id}
@@ -1004,7 +1253,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                             key={st}
                             onClick={async () => {
                               await api.updateOrderStatus(ord.id, st);
-                              await loadOrders();
+                              await loadOrders(true);
                             }}
                             className={`px-2.5 py-1.5 rounded-full text-[11px] font-bold ${
                               ord.status === st
@@ -1029,6 +1278,8 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                   </div>
                 ))}
               </div>
+                )}
+              </>
             )}
           </div>
         )}
@@ -1043,12 +1294,16 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
               </h2>
               <BouncyButton
                 onClick={loadLoyalty}
-                className="px-4 py-2 rounded-full glass-card text-xs font-bold text-[#003F2F] flex items-center gap-1.5"
+                className="px-4 py-2 rounded-full glass-card border border-[#003F2F]/18 text-xs font-bold text-[#003F2F] flex items-center gap-1.5"
               >
-                <RefreshCw className="w-3.5 h-3.5" />
+                <RefreshCw className={`w-3.5 h-3.5 ${loadingLoyalty ? 'animate-spin' : ''}`} />
                 Actualiser
               </BouncyButton>
             </div>
+
+            {loadingLoyalty && loyaltyMembers.length === 0 ? (
+              <AdminSkeleton />
+            ) : null}
 
             <form
               onSubmit={async (e) => {
@@ -1082,7 +1337,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                     type="text"
                     value={loyaltyCfg.cardTitle}
                     onChange={(e) => setLoyaltyCfg({ ...loyaltyCfg, cardTitle: e.target.value })}
-                    className="w-full px-3.5 py-2.5 rounded-2xl glass-panel border border-[#003F2F]/12 text-sm"
+                    className="w-full px-3.5 py-2.5 rounded-2xl glass-panel border border-[#003F2F]/22 focus:outline-none focus:border-[#003F2F]/60 text-sm"
                   />
                 </label>
                 <label className="space-y-1 text-xs font-semibold text-[#003F2F]">
@@ -1091,7 +1346,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                     type="text"
                     value={loyaltyCfg.rewardTitle}
                     onChange={(e) => setLoyaltyCfg({ ...loyaltyCfg, rewardTitle: e.target.value })}
-                    className="w-full px-3.5 py-2.5 rounded-2xl glass-panel border border-[#003F2F]/12 text-sm"
+                    className="w-full px-3.5 py-2.5 rounded-2xl glass-panel border border-[#003F2F]/22 focus:outline-none focus:border-[#003F2F]/60 text-sm"
                   />
                 </label>
                 <label className="space-y-1 text-xs font-semibold text-[#003F2F]">
@@ -1103,7 +1358,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                     onChange={(e) =>
                       setLoyaltyCfg({ ...loyaltyCfg, pointsPerDt: Number(e.target.value) || 10 })
                     }
-                    className="w-full px-3.5 py-2.5 rounded-2xl glass-panel border border-[#003F2F]/12 text-sm"
+                    className="w-full px-3.5 py-2.5 rounded-2xl glass-panel border border-[#003F2F]/22 focus:outline-none focus:border-[#003F2F]/60 text-sm"
                   />
                 </label>
                 <label className="space-y-1 text-xs font-semibold text-[#003F2F]">
@@ -1119,18 +1374,18 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                         stampsRequired: Math.min(10, Math.max(4, Number(e.target.value) || 10)),
                       })
                     }
-                    className="w-full px-3.5 py-2.5 rounded-2xl glass-panel border border-[#003F2F]/12 text-sm"
+                    className="w-full px-3.5 py-2.5 rounded-2xl glass-panel border border-[#003F2F]/22 focus:outline-none focus:border-[#003F2F]/60 text-sm"
                   />
                 </label>
                 <label className="space-y-1 text-xs font-semibold text-[#003F2F] sm:col-span-2">
-                  Cadeau Anniversaire Automatique 🎂
+                  Cadeau Anniversaire Automatique
                   <input
                     type="text"
                     value={loyaltyCfg.birthdayGiftTitle}
                     onChange={(e) =>
                       setLoyaltyCfg({ ...loyaltyCfg, birthdayGiftTitle: e.target.value })
                     }
-                    className="w-full px-3.5 py-2.5 rounded-2xl glass-panel border border-[#003F2F]/12 text-sm"
+                    className="w-full px-3.5 py-2.5 rounded-2xl glass-panel border border-[#003F2F]/22 focus:outline-none focus:border-[#003F2F]/60 text-sm"
                   />
                 </label>
               </div>
@@ -1168,7 +1423,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                 <select
                   value={notifTarget}
                   onChange={(e) => setNotifTarget(e.target.value)}
-                  className="px-3.5 py-2.5 rounded-2xl glass-panel border border-[#003F2F]/12 text-xs font-semibold text-[#003F2F]"
+                  className="px-3.5 py-2.5 rounded-2xl glass-panel border border-[#003F2F]/22 focus:outline-none focus:border-[#003F2F]/60 text-xs font-semibold text-[#003F2F]"
                 >
                   <option value="all">Tous les membres ({loyaltyMembers.length})</option>
                   {loyaltyMembers.map((m) => (
@@ -1180,11 +1435,11 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                 <select
                   value={notifType}
                   onChange={(e) => setNotifType(e.target.value as LoyaltyNotification['type'])}
-                  className="px-3.5 py-2.5 rounded-2xl glass-panel border border-[#003F2F]/12 text-xs font-semibold text-[#003F2F]"
+                  className="px-3.5 py-2.5 rounded-2xl glass-panel border border-[#003F2F]/22 focus:outline-none focus:border-[#003F2F]/60 text-xs font-semibold text-[#003F2F]"
                 >
                   <option value="offer">Offre Spéciale</option>
-                  <option value="birthday">Alerte Anniversaire 🎂</option>
-                  <option value="streak">Récompense Visite Fréquente 🔥</option>
+                  <option value="birthday">Alerte Anniversaire</option>
+                  <option value="streak">Récompense Visite Fréquente</option>
                 </select>
               </div>
               <input
@@ -1193,7 +1448,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                 value={notifTitle}
                 onChange={(e) => setNotifTitle(e.target.value)}
                 placeholder="Titre (ex: Happy Hour Glaces -20% !)"
-                className="w-full px-3.5 py-2.5 rounded-2xl glass-panel border border-[#003F2F]/12 text-sm"
+                className="w-full px-3.5 py-2.5 rounded-2xl glass-panel border border-[#003F2F]/22 focus:outline-none focus:border-[#003F2F]/60 text-sm"
               />
               <textarea
                 rows={2}
@@ -1201,7 +1456,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                 value={notifMessage}
                 onChange={(e) => setNotifMessage(e.target.value)}
                 placeholder="Message affiché dans le Wallet du client..."
-                className="w-full px-3.5 py-2.5 rounded-2xl glass-panel border border-[#003F2F]/12 text-sm"
+                className="w-full px-3.5 py-2.5 rounded-2xl glass-panel border border-[#003F2F]/22 focus:outline-none focus:border-[#003F2F]/60 text-sm"
               />
               <BouncyButton
                 type="submit"
@@ -1220,7 +1475,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                   value={memberSearch}
                   onChange={(e) => setMemberSearch(e.target.value)}
                   placeholder="Rechercher membre par nom, e-mail ou N° carte..."
-                  className="w-full h-11 pl-10 pr-4 rounded-full glass-card text-sm text-[#003F2F]"
+                  className="w-full h-11 pl-10 pr-4 rounded-full glass-card border border-[#003F2F]/22 text-sm text-[#003F2F] focus:outline-none focus:border-[#003F2F]/60"
                 />
               </div>
 
@@ -1326,7 +1581,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                     type="text"
                     value={storeDraft.name}
                     onChange={(e) => setStoreDraft({ ...storeDraft, name: e.target.value })}
-                    className="w-full px-3.5 py-2.5 rounded-2xl glass-panel border border-[#003F2F]/12 text-sm"
+                    className="w-full px-3.5 py-2.5 rounded-2xl glass-panel border border-[#003F2F]/22 focus:outline-none focus:border-[#003F2F]/60 text-sm"
                   />
                 </label>
 
@@ -1336,7 +1591,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                     type="text"
                     value={storeDraft.tagline}
                     onChange={(e) => setStoreDraft({ ...storeDraft, tagline: e.target.value })}
-                    className="w-full px-3.5 py-2.5 rounded-2xl glass-panel border border-[#003F2F]/12 text-sm"
+                    className="w-full px-3.5 py-2.5 rounded-2xl glass-panel border border-[#003F2F]/22 focus:outline-none focus:border-[#003F2F]/60 text-sm"
                   />
                 </label>
 
@@ -1346,7 +1601,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                     type="text"
                     value={storeDraft.heroTitle}
                     onChange={(e) => setStoreDraft({ ...storeDraft, heroTitle: e.target.value })}
-                    className="w-full px-3.5 py-2.5 rounded-2xl glass-panel border border-[#003F2F]/12 text-sm"
+                    className="w-full px-3.5 py-2.5 rounded-2xl glass-panel border border-[#003F2F]/22 focus:outline-none focus:border-[#003F2F]/60 text-sm"
                   />
                 </label>
 
@@ -1358,17 +1613,17 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                     onChange={(e) =>
                       setStoreDraft({ ...storeDraft, heroSubtitle: e.target.value })
                     }
-                    className="w-full px-3.5 py-2.5 rounded-2xl glass-panel border border-[#003F2F]/12 text-sm"
+                    className="w-full px-3.5 py-2.5 rounded-2xl glass-panel border border-[#003F2F]/22 focus:outline-none focus:border-[#003F2F]/60 text-sm"
                   />
                 </label>
 
                 <label className="space-y-1 text-xs font-semibold text-[#003F2F]">
-                  Horaires
+                  Horaires (Résumé)
                   <input
                     type="text"
                     value={storeDraft.hours}
                     onChange={(e) => setStoreDraft({ ...storeDraft, hours: e.target.value })}
-                    className="w-full px-3.5 py-2.5 rounded-2xl glass-panel border border-[#003F2F]/12 text-sm"
+                    className="w-full px-3.5 py-2.5 rounded-2xl glass-panel border border-[#003F2F]/22 focus:outline-none focus:border-[#003F2F]/60 text-sm"
                   />
                 </label>
 
@@ -1378,7 +1633,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                     type="text"
                     value={storeDraft.phone}
                     onChange={(e) => setStoreDraft({ ...storeDraft, phone: e.target.value })}
-                    className="w-full px-3.5 py-2.5 rounded-2xl glass-panel border border-[#003F2F]/12 text-sm"
+                    className="w-full px-3.5 py-2.5 rounded-2xl glass-panel border border-[#003F2F]/22 focus:outline-none focus:border-[#003F2F]/60 text-sm"
                   />
                 </label>
 
@@ -1392,7 +1647,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                     onChange={(e) =>
                       setStoreDraft({ ...storeDraft, tableCount: Number(e.target.value) || 20 })
                     }
-                    className="w-full px-3.5 py-2.5 rounded-2xl glass-panel border border-[#003F2F]/12 text-sm"
+                    className="w-full px-3.5 py-2.5 rounded-2xl glass-panel border border-[#003F2F]/22 focus:outline-none focus:border-[#003F2F]/60 text-sm"
                   />
                 </label>
 
@@ -1402,7 +1657,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                     type="text"
                     value={storeDraft.currency}
                     onChange={(e) => setStoreDraft({ ...storeDraft, currency: e.target.value })}
-                    className="w-full px-3.5 py-2.5 rounded-2xl glass-panel border border-[#003F2F]/12 text-sm"
+                    className="w-full px-3.5 py-2.5 rounded-2xl glass-panel border border-[#003F2F]/22 focus:outline-none focus:border-[#003F2F]/60 text-sm"
                   />
                 </label>
 
@@ -1414,7 +1669,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                     onChange={(e) =>
                       setStoreDraft({ ...storeDraft, receiptGreeting: e.target.value })
                     }
-                    className="w-full px-3.5 py-2.5 rounded-2xl glass-panel border border-[#003F2F]/12 text-sm"
+                    className="w-full px-3.5 py-2.5 rounded-2xl glass-panel border border-[#003F2F]/22 focus:outline-none focus:border-[#003F2F]/60 text-sm"
                   />
                 </label>
 
@@ -1428,7 +1683,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                     value={storeDraft.adminPin || ''}
                     onChange={(e) => setStoreDraft({ ...storeDraft, adminPin: e.target.value })}
                     placeholder="Laisser vide = inchangé"
-                    className="w-full px-3.5 py-2.5 rounded-2xl glass-panel border border-[#003F2F]/12 text-sm"
+                    className="w-full px-3.5 py-2.5 rounded-2xl glass-panel border border-[#003F2F]/22 focus:outline-none focus:border-[#003F2F]/60 text-sm"
                   />
                 </label>
 
@@ -1441,7 +1696,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                     value={storeDraft.wifiSsid || ''}
                     onChange={(e) => setStoreDraft({ ...storeDraft, wifiSsid: e.target.value })}
                     placeholder="Click'airouan_Guest"
-                    className="w-full px-3.5 py-2.5 rounded-2xl glass-panel border border-[#003F2F]/12 text-sm"
+                    className="w-full px-3.5 py-2.5 rounded-2xl glass-panel border border-[#003F2F]/22 focus:outline-none focus:border-[#003F2F]/60 text-sm"
                   />
                 </label>
 
@@ -1456,7 +1711,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                       setStoreDraft({ ...storeDraft, wifiPassword: e.target.value })
                     }
                     placeholder="Kairouan2025"
-                    className="w-full px-3.5 py-2.5 rounded-2xl glass-panel border border-[#003F2F]/12 text-sm"
+                    className="w-full px-3.5 py-2.5 rounded-2xl glass-panel border border-[#003F2F]/22 focus:outline-none focus:border-[#003F2F]/60 text-sm"
                   />
                 </label>
 
@@ -1468,7 +1723,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                     onChange={(e) =>
                       setStoreDraft({ ...storeDraft, instagramUrl: e.target.value })
                     }
-                    className="w-full px-3.5 py-2.5 rounded-2xl glass-panel border border-[#003F2F]/12 text-sm"
+                    className="w-full px-3.5 py-2.5 rounded-2xl glass-panel border border-[#003F2F]/22 focus:outline-none focus:border-[#003F2F]/60 text-sm"
                   />
                 </label>
 
@@ -1478,9 +1733,60 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                     type="url"
                     value={storeDraft.facebookUrl || ''}
                     onChange={(e) => setStoreDraft({ ...storeDraft, facebookUrl: e.target.value })}
-                    className="w-full px-3.5 py-2.5 rounded-2xl glass-panel border border-[#003F2F]/12 text-sm"
+                    className="w-full px-3.5 py-2.5 rounded-2xl glass-panel border border-[#003F2F]/22 focus:outline-none focus:border-[#003F2F]/60 text-sm"
                   />
                 </label>
+              </div>
+
+              {/* 7-Day Working Hours Schedule Editor */}
+              <div className="rounded-2xl bg-[#003F2F]/[0.03] border border-[#003F2F]/14 p-3.5 space-y-2.5">
+                <div className="text-xs font-bold text-[#003F2F]">
+                  Horaires d’ouverture par jour (Menu Client)
+                </div>
+                <div className="space-y-1.5">
+                  {(storeDraft.weeklyHours || DEFAULT_WEEKLY_HOURS).map((day, dIdx) => (
+                    <div key={day.key} className="grid grid-cols-[52px_1fr_1fr_auto] items-center gap-2 text-xs">
+                      <span className="font-bold text-[#003F2F]">{DAY_LABELS_FR[day.key]}</span>
+                      <input
+                        type="text"
+                        disabled={day.closed}
+                        value={day.open}
+                        onChange={(e) => {
+                          const next = [...(storeDraft.weeklyHours || DEFAULT_WEEKLY_HOURS)];
+                          next[dIdx] = { ...next[dIdx], open: e.target.value };
+                          setStoreDraft({ ...storeDraft, weeklyHours: next });
+                        }}
+                        className="px-2.5 py-1.5 rounded-xl bg-white border border-[#003F2F]/22 text-xs text-[#003F2F] disabled:opacity-45 focus:outline-none focus:border-[#003F2F]/60"
+                      />
+                      <input
+                        type="text"
+                        disabled={day.closed}
+                        value={day.close}
+                        onChange={(e) => {
+                          const next = [...(storeDraft.weeklyHours || DEFAULT_WEEKLY_HOURS)];
+                          next[dIdx] = { ...next[dIdx], close: e.target.value };
+                          setStoreDraft({ ...storeDraft, weeklyHours: next });
+                        }}
+                        className="px-2.5 py-1.5 rounded-xl bg-white border border-[#003F2F]/22 text-xs text-[#003F2F] disabled:opacity-45 focus:outline-none focus:border-[#003F2F]/60"
+                      />
+                      <button
+                        type="button"
+                        onClick={() => {
+                          const next = [...(storeDraft.weeklyHours || DEFAULT_WEEKLY_HOURS)];
+                          next[dIdx] = { ...next[dIdx], closed: !next[dIdx].closed };
+                          setStoreDraft({ ...storeDraft, weeklyHours: next });
+                        }}
+                        className={`px-2.5 py-1.5 rounded-full text-[10px] font-bold transition-colors ${
+                          day.closed
+                            ? 'bg-[#6A1413] text-white'
+                            : 'bg-[#61CE70]/25 text-[#003F2F]'
+                        }`}
+                      >
+                        {day.closed ? 'Fermé' : 'Ouvert'}
+                      </button>
+                    </div>
+                  ))}
+                </div>
               </div>
 
               <label className="block space-y-1 text-xs font-semibold text-[#003F2F]">
@@ -1491,7 +1797,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                   onChange={(e) =>
                     setStoreDraft({ ...storeDraft, receiptFooterNote: e.target.value })
                   }
-                  className="w-full px-3.5 py-2.5 rounded-2xl glass-panel border border-[#003F2F]/12 text-sm"
+                  className="w-full px-3.5 py-2.5 rounded-2xl glass-panel border border-[#003F2F]/22 focus:outline-none focus:border-[#003F2F]/60 text-sm"
                 />
               </label>
 
@@ -1508,7 +1814,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
               <BouncyButton
                 type="button"
                 onClick={handleExportJson}
-                className="w-full sm:w-auto px-5 py-3 rounded-full glass-panel border border-[#003F2F]/15 text-xs font-bold text-[#003F2F] flex items-center justify-center gap-2"
+                className="w-full sm:w-auto px-5 py-3 rounded-full glass-panel border border-[#003F2F]/20 text-xs font-bold text-[#003F2F] flex items-center justify-center gap-2"
               >
                 <Download className="w-4 h-4" />
                 Exporter la carte (JSON)
@@ -1525,6 +1831,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
           </form>
         )}
       </main>
+      )}
 
       {/* MOBILE-FIRST ITEM EDITOR SHEET */}
       <AnimatePresence>
@@ -1599,7 +1906,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                         setEditingItem({ ...editingItem, image: e.target.value })
                       }
                       placeholder="Ou URL / chemin image..."
-                      className="w-full px-3 py-2 rounded-xl glass-card text-xs text-[#003F2F]"
+                      className="w-full px-3 py-2 rounded-xl glass-card border border-[#003F2F]/22 focus:outline-none focus:border-[#003F2F]/60 text-xs text-[#003F2F]"
                     />
                   </div>
                 </div>
@@ -1615,7 +1922,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                         setEditingItem({ ...editingItem, name: e.target.value })
                       }
                       placeholder="Ex: Crêpe Dubaï"
-                      className="w-full px-3.5 py-2.5 rounded-2xl glass-card text-sm"
+                      className="w-full px-3.5 py-2.5 rounded-2xl glass-card border border-[#003F2F]/22 focus:outline-none focus:border-[#003F2F]/60 text-sm"
                     />
                   </label>
 
@@ -1626,7 +1933,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                       onChange={(e) =>
                         setEditingItem({ ...editingItem, categoryId: e.target.value })
                       }
-                      className="w-full px-3.5 py-2.5 rounded-2xl glass-card text-sm bg-white"
+                      className="w-full px-3.5 py-2.5 rounded-2xl glass-card border border-[#003F2F]/22 focus:outline-none focus:border-[#003F2F]/60 text-sm bg-white"
                     >
                       {sortedCategories.map((c) => (
                         <option key={c.id} value={c.id}>
@@ -1647,7 +1954,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                       onChange={(e) =>
                         setEditingItem({ ...editingItem, price: Number(e.target.value) })
                       }
-                      className="w-full px-3.5 py-2.5 rounded-2xl glass-card text-sm"
+                      className="w-full px-3.5 py-2.5 rounded-2xl glass-card border border-[#003F2F]/22 focus:outline-none focus:border-[#003F2F]/60 text-sm"
                     />
                   </label>
 
@@ -1660,7 +1967,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                         setEditingItem({ ...editingItem, description: e.target.value })
                       }
                       placeholder="Ex: Crêpes sucrées, Home made..."
-                      className="w-full px-3.5 py-2.5 rounded-2xl glass-card text-sm"
+                      className="w-full px-3.5 py-2.5 rounded-2xl glass-card border border-[#003F2F]/22 focus:outline-none focus:border-[#003F2F]/60 text-sm"
                     />
                   </label>
 
@@ -1673,7 +1980,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                         setEditingItem({ ...editingItem, ingredient: e.target.value })
                       }
                       placeholder="Ex: Nutella, kunafa, pâte pistache..."
-                      className="w-full px-3.5 py-2.5 rounded-2xl glass-card text-sm"
+                      className="w-full px-3.5 py-2.5 rounded-2xl glass-card border border-[#003F2F]/22 focus:outline-none focus:border-[#003F2F]/60 text-sm"
                     />
                   </label>
                 </div>
@@ -1709,7 +2016,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                           setEditingItem({ ...editingItem, variants: next });
                         }}
                         placeholder="Taille (ex: M)"
-                        className="flex-1 px-3 py-2 rounded-xl glass-card text-xs"
+                        className="flex-1 px-3 py-2 rounded-xl glass-card border border-[#003F2F]/22 focus:outline-none focus:border-[#003F2F]/60 text-xs"
                       />
                       <input
                         type="number"
@@ -1721,7 +2028,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                           setEditingItem({ ...editingItem, variants: next });
                         }}
                         placeholder="+DT"
-                        className="w-24 px-3 py-2 rounded-xl glass-card text-xs"
+                        className="w-24 px-3 py-2 rounded-xl glass-card border border-[#003F2F]/22 focus:outline-none focus:border-[#003F2F]/60 text-xs"
                       />
                       <button
                         type="button"
@@ -1830,7 +2137,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                   required
                   value={editingCat.name || ''}
                   onChange={(e) => setEditingCat({ ...editingCat, name: e.target.value })}
-                  className="w-full px-3.5 py-2.5 rounded-2xl glass-card text-sm"
+                  className="w-full px-3.5 py-2.5 rounded-2xl glass-card border border-[#003F2F]/22 focus:outline-none focus:border-[#003F2F]/60 text-sm"
                 />
               </label>
 
@@ -1863,7 +2170,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                     value={editingCat.image || ''}
                     onChange={(e) => setEditingCat({ ...editingCat, image: e.target.value })}
                     placeholder="Chemin ou URL image..."
-                    className="w-full px-3 py-1.5 rounded-xl glass-card text-xs"
+                    className="w-full px-3 py-1.5 rounded-xl glass-card border border-[#003F2F]/22 focus:outline-none focus:border-[#003F2F]/60 text-xs"
                   />
                 </div>
               </div>
