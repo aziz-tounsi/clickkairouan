@@ -520,7 +520,9 @@ export const WalletView: React.FC<WalletViewProps> = ({
       onOpenAuth();
       return;
     }
-    const nextEnabled = !member.notificationsEnabled;
+    const pushAlreadyGranted =
+      typeof Notification !== 'undefined' && Notification.permission === 'granted';
+    const nextEnabled = pushAlreadyGranted ? !member.notificationsEnabled : true;
     if (nextEnabled) {
       const pushRes = await subscribeWebPush(member.id);
       setWalletStatusMsg(
