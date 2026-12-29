@@ -184,9 +184,6 @@ export const SideDrawer: React.FC<SideDrawerProps> = ({
                   <span className="text-[11px] uppercase tracking-wider text-[#DFAF71] font-bold">
                     {t.tableService}
                   </span>
-                  <span className="px-2.5 py-0.5 rounded-full bg-[#61CE70]/25 text-[#61CE70] text-[10px] font-bold">
-                    {t.openToAll}
-                  </span>
                 </div>
                 <div className="text-2xl font-bold">
                   {serviceMode === 'counter' ? t.counter : `${t.table} N° ${tableNumber}`}

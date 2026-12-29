@@ -144,13 +144,13 @@ export const WifiModal: React.FC<WifiModalProps> = ({ open, store, lang = 'fr', 
 
                 <BouncyButton
                   onClick={() => setRevealed((r) => !r)}
-                  className={`px-3.5 py-2 rounded-full text-xs font-bold flex items-center gap-1.5 shadow-sm transition-colors ${
+                  className={`px-2.5 py-1 rounded-full text-[10px] font-bold flex items-center gap-1 shadow-xs transition-colors shrink-0 whitespace-nowrap ${
                     revealed
                       ? 'bg-[#003F2F] text-[#DFAF71]'
                       : 'bg-white text-[#003F2F] border border-[#003F2F]/10'
                   }`}
                 >
-                  {revealed ? <EyeOff className="w-3.5 h-3.5" /> : <Eye className="w-3.5 h-3.5" />}
+                  {revealed ? <EyeOff className="w-3 h-3 shrink-0" /> : <Eye className="w-3 h-3 shrink-0" />}
                   {revealed ? t.wifiHideBtn : t.wifiRevealBtn}
                 </BouncyButton>
               </div>

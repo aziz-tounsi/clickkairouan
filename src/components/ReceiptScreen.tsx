@@ -42,7 +42,14 @@ export const ReceiptScreen: React.FC<ReceiptScreenProps> = ({
   const displayCurrency = localizeCurrency(store.currency, lang);
   const [torn, setTorn] = useState(false);
   const [fallen, setFallen] = useState(false);
+  const [printing, setPrinting] = useState(true);
   const [reprintKey, setReprintKey] = useState(0);
+
+  React.useEffect(() => {
+    setPrinting(true);
+    const timer = setTimeout(() => setPrinting(false), 950);
+    return () => clearTimeout(timer);
+  }, [reprintKey]);
 
   const dragY = useMotionValue(0);
   const dragX = useMotionValue(0);
@@ -93,7 +100,7 @@ export const ReceiptScreen: React.FC<ReceiptScreenProps> = ({
         }}
       />
 
-      {/* Top Header */}
+      {/* Top Header (Clean right-positioned action reloader button, zero green badge clutter) */}
       <div className="relative z-10 w-full max-w-[360px] space-y-1">
         <div className="flex items-center justify-between gap-2">
           <div className="min-w-0">
@@ -102,55 +109,74 @@ export const ReceiptScreen: React.FC<ReceiptScreenProps> = ({
               {order.serviceMode === 'counter' ? t.counter : `${t.table} ${order.tableNumber}`}
             </span>
           </div>
-          <div className="flex items-center gap-2 shrink-0">
-            <span className="inline-flex items-center gap-1.5 text-[11px] font-medium text-[#61CE70]">
-              <span className="w-1.5 h-1.5 rounded-full bg-[#61CE70] animate-pulse" />
-              {t.receiptHeaderBadge}
-            </span>
-            <BouncyButton
-              onClick={onBackToMenu}
-              aria-label={t.backLabel}
-              className="w-8 h-8 rounded-full bg-white/10 text-[#FAF8F3] border border-white/15 flex items-center justify-center"
+          <BouncyButton
+            onClick={onBackToMenu}
+            aria-label={t.backLabel}
+            className="w-9 h-9 rounded-full bg-white/10 text-[#FAF8F3] border border-white/15 flex items-center justify-center shrink-0"
+          >
+            <motion.span
+              whileTap={{ rotate: -180, scale: 0.85 }}
+              transition={SPRING_BOUNCY}
+              className="flex items-center justify-center"
             >
-              <motion.span
-                whileTap={{ rotate: -180, scale: 0.85 }}
-                transition={SPRING_BOUNCY}
-                className="flex items-center justify-center"
-              >
-                <RotateCcw className="w-3.5 h-3.5" />
-              </motion.span>
-            </BouncyButton>
-          </div>
+              <RotateCcw className="w-4 h-4" />
+            </motion.span>
+          </BouncyButton>
         </div>
         <h1 className="font-serif-receipt text-[36px] sm:text-[44px] leading-[1.08] text-[#FAF8F3] tracking-tight">
           {t.receiptHeaderBadge}
         </h1>
       </div>
 
-      {/* Thermal Printer Slot + Pull-to-Tear Falling Paper Stage (Exact Screenshot 1!) */}
+      {/* Thermal Printer Slot + Pull-to-Tear Falling Paper Stage */}
       <div className="relative z-10 w-full max-w-[360px] flex flex-col items-center my-4">
-        {/* Printer Housing Bezel */}
-        <div className="w-full rounded-[16px] bg-gradient-to-b from-[#2E2A25] via-[#221F1B] to-[#151310] border border-white/12 shadow-[0_20px_50px_rgba(0,0,0,0.8)] px-4 py-3 flex items-center justify-between relative z-20">
+        {/* Printer Housing Bezel with real printhead vibration & LED status */}
+        <motion.div
+          animate={
+            printing && !torn
+              ? { y: [0, -1.1, 0.9, -0.5, 0], x: [0, 0.6, -0.6, 0.3, 0] }
+              : { y: 0, x: 0 }
+          }
+          transition={printing && !torn ? { repeat: Infinity, duration: 0.13 } : undefined}
+          className="w-full rounded-[16px] bg-gradient-to-b from-[#2E2A25] via-[#221F1B] to-[#151310] border border-white/12 shadow-[0_20px_50px_rgba(0,0,0,0.8)] px-4 py-3 flex items-center justify-between relative z-20"
+        >
           <div className="flex items-center gap-2.5">
-            <span className="w-2.5 h-2.5 rounded-full bg-[#61CE70] shadow-[0_0_12px_#61CE70]" />
-            <span className="text-[10px] font-mono-receipt uppercase tracking-widest text-white/40">
-              {torn ? 'TORN' : 'READY'}
+            <span
+              className={`w-2.5 h-2.5 rounded-full transition-colors ${
+                torn
+                  ? 'bg-[#66706B]'
+                  : printing
+                  ? 'bg-[#DFAF71] shadow-[0_0_12px_#DFAF71] animate-ping'
+                  : 'bg-[#61CE70] shadow-[0_0_12px_#61CE70]'
+              }`}
+            />
+            <span className="text-[10px] font-mono-receipt uppercase tracking-widest text-white/45">
+              {torn ? 'TORN' : printing ? 'PRINTING' : 'READY'}
             </span>
           </div>
           <span className="font-serif-receipt text-base text-[#DFAF71]/85 tracking-wide">
             {store.name.toLowerCase()}
           </span>
-          {/* Recessed paper slot slit */}
-          <div className="absolute left-6 right-6 bottom-0 h-2 rounded-t-full bg-[#090807] shadow-[inset_0_2px_4px_rgba(0,0,0,0.95)]" />
-        </div>
+          {/* Recessed paper slot slit + subtle thermal glow during print */}
+          <div
+            className={`absolute left-6 right-6 bottom-0 h-2 rounded-t-full bg-[#090807] transition-shadow ${
+              printing && !torn
+                ? 'shadow-[inset_0_2px_4px_rgba(0,0,0,0.95),0_2px_12px_rgba(223,175,113,0.35)]'
+                : 'shadow-[inset_0_2px_4px_rgba(0,0,0,0.95)]'
+            }`}
+          />
+        </motion.div>
 
-        {/* Receipt Paper Exit Mask */}
-        <div className="w-full flex justify-center relative -mt-0.5 pt-0 min-h-[380px] overflow-visible">
+        {/* Receipt Paper Exit Mask clipped cleanly to printer slot edge so paper feeds straight out */}
+        <div
+          style={{ clipPath: 'inset(0px -48px -760px -48px)' }}
+          className="w-full flex justify-center relative -mt-0.5 pt-0 min-h-[380px]"
+        >
           <AnimatePresence mode="wait">
             {!fallen ? (
               <motion.div
                 key={`receipt-${reprintKey}`}
-                initial={{ y: -230, opacity: 0.4 }}
+                initial={{ y: -330, opacity: 0.92, filter: 'blur(5px)' }}
                 animate={
                   torn
                     ? {
@@ -158,20 +184,23 @@ export const ReceiptScreen: React.FC<ReceiptScreenProps> = ({
                         x: dragX.get() * 1.4 + 26,
                         rotate: 11,
                         opacity: 0,
+                        filter: 'blur(6px)',
                         transition: { duration: 0.78, ease: [0.45, 0, 0.85, 0.35] },
                       }
                     : {
-                        y: [0, 9, 0, 5, 0],
+                        y: 0,
                         x: 0,
                         rotate: 0,
                         opacity: 1,
+                        filter: 'blur(0px)',
                         transition: {
-                          opacity: { duration: 0.75, ease: [0.22, 1, 0.36, 1] },
-                          y: { repeat: Infinity, repeatDelay: 1.8, duration: 1.5, ease: 'easeInOut' },
+                          y: { duration: 0.95, ease: [0.16, 1, 0.3, 1] },
+                          filter: { duration: 0.85, ease: [0.22, 1, 0.36, 1] },
+                          opacity: { duration: 0.45 },
                         },
                       }
                 }
-                drag={!torn}
+                drag={!torn && !printing}
                 dragConstraints={{ top: 0, bottom: 210, left: -24, right: 24 }}
                 dragElastic={{ top: 0.03, bottom: 0.25, left: 0.15, right: 0.15 }}
                 dragSnapToOrigin={!torn}
@@ -359,37 +388,39 @@ export const ReceiptScreen: React.FC<ReceiptScreenProps> = ({
               /* Post-Tear Confirmation Card after receipt falls away */
               <motion.div
                 key="post-tear"
-                initial={{ opacity: 0, scale: 0.9, y: 20 }}
-                animate={{ opacity: 1, scale: 1, y: 0 }}
+                initial={{ opacity: 0, scale: 0.9, y: 20, filter: 'blur(6px)' }}
+                animate={{ opacity: 1, scale: 1, y: 0, filter: 'blur(0px)' }}
                 transition={SPRING_BOUNCY}
-                className="w-full rounded-[28px] bg-white/8 backdrop-blur-2xl border border-white/15 p-6 text-center space-y-4 mt-8"
+                className="w-full rounded-[28px] bg-white/8 backdrop-blur-2xl border border-white/15 pt-6 px-5 pb-5 text-center space-y-5 mt-8"
               >
-                <div className="w-14 h-14 mx-auto rounded-full bg-[#61CE70]/20 text-[#61CE70] flex items-center justify-center">
-                  <CheckCircle2 className="w-8 h-8" />
-                </div>
-                <div className="space-y-1">
-                  <h2 className="font-serif-receipt text-3xl text-[#FAF8F3]">
-                    {t.receiptDetachedBadge}
-                  </h2>
-                  <p className="text-xs sm:text-sm text-[#A8A39A]">
-                    {t.receiptOrderNum} #{order.orderNumber} ·{' '}
-                    <span className="text-[#DFAF71] font-semibold">
-                      {order.serviceMode === 'counter'
-                        ? t.counter
-                        : `${t.table} ${order.tableNumber}`}
-                    </span>
-                  </p>
-                  {pointsEarned && pointsEarned > 0 && (
-                    <div className="pt-1.5 flex justify-center">
-                      <span className="inline-flex items-center gap-1.5 rounded-full bg-[#DFAF71]/20 border border-[#DFAF71]/40 px-3 py-1 text-[11px] font-bold text-[#DFAF71]">
-                        <Sparkles className="w-3.5 h-3.5" />
-                        +{pointsEarned} pts
+                <div className="space-y-3">
+                  <div className="w-14 h-14 mx-auto rounded-full bg-[#61CE70]/20 text-[#61CE70] flex items-center justify-center">
+                    <CheckCircle2 className="w-8 h-8" />
+                  </div>
+                  <div className="space-y-1">
+                    <h2 className="font-serif-receipt text-3xl text-[#FAF8F3]">
+                      {t.receiptDetachedBadge}
+                    </h2>
+                    <p className="text-xs sm:text-sm text-[#A8A39A]">
+                      {t.receiptOrderNum} #{order.orderNumber} ·{' '}
+                      <span className="text-[#DFAF71] font-semibold">
+                        {order.serviceMode === 'counter'
+                          ? t.counter
+                          : `${t.table} ${order.tableNumber}`}
                       </span>
-                    </div>
-                  )}
+                    </p>
+                    {pointsEarned && pointsEarned > 0 && (
+                      <div className="pt-1.5 flex justify-center">
+                        <span className="inline-flex items-center gap-1.5 rounded-full bg-[#DFAF71]/20 border border-[#DFAF71]/40 px-3 py-1 text-[11px] font-bold text-[#DFAF71]">
+                          <Sparkles className="w-3.5 h-3.5" />
+                          +{pointsEarned} pts
+                        </span>
+                      </div>
+                    )}
+                  </div>
                 </div>
 
-                <div className="grid grid-cols-3 gap-2 pt-2">
+                <div className="grid grid-cols-3 gap-2 pt-4 border-t border-white/10">
                   <BouncyButton
                     onClick={onTrackOrder}
                     className="py-2.5 px-2 rounded-full bg-[#61CE70] text-[#003F2F] text-[11px] font-extrabold flex items-center justify-center gap-1 shadow-md min-w-0 overflow-hidden"
@@ -399,19 +430,19 @@ export const ReceiptScreen: React.FC<ReceiptScreenProps> = ({
                   </BouncyButton>
 
                   <BouncyButton
-                    onClick={handleReprint}
-                    className="py-2.5 px-2 rounded-full bg-white/12 hover:bg-white/18 text-[#FAF8F3] text-[11px] font-bold flex items-center justify-center gap-1 border border-white/15 min-w-0 overflow-hidden"
-                  >
-                    <Printer className="w-3.5 h-3.5 text-[#DFAF71] shrink-0" />
-                    <span className="truncate">{lang === 'ar' ? 'الوصل' : lang === 'en' ? 'Receipt' : 'Reçu'}</span>
-                  </BouncyButton>
-
-                  <BouncyButton
                     onClick={onNewOrder}
                     className="py-2.5 px-2 rounded-full bg-[#DFAF71] text-[#003F2F] text-[11px] font-extrabold flex items-center justify-center gap-1 shadow-md min-w-0 overflow-hidden"
                   >
                     <Utensils className="w-3.5 h-3.5 shrink-0" />
                     <span className="truncate">{lang === 'ar' ? 'جديد' : lang === 'en' ? 'New' : 'Nouveau'}</span>
+                  </BouncyButton>
+
+                  <BouncyButton
+                    onClick={handleReprint}
+                    className="py-2.5 px-2 rounded-full bg-white/12 hover:bg-white/18 text-[#FAF8F3] text-[11px] font-bold flex items-center justify-center gap-1 border border-white/15 min-w-0 overflow-hidden"
+                  >
+                    <Printer className="w-3.5 h-3.5 text-[#DFAF71] shrink-0" />
+                    <span className="truncate">{lang === 'ar' ? 'الوصل' : lang === 'en' ? 'Receipt' : 'Reçu'}</span>
                   </BouncyButton>
                 </div>
               </motion.div>
@@ -421,9 +452,9 @@ export const ReceiptScreen: React.FC<ReceiptScreenProps> = ({
       </div>
 
       {/* Bottom Interactive Pull Hint (Buttons hidden until user slides/detaches paper) */}
-      <div className="relative z-10 w-full max-w-[360px] flex flex-col items-center gap-3 pb-2 min-h-[68px] justify-center">
+      <div className="relative z-10 w-full max-w-[360px] flex flex-col items-center gap-3 pb-2 min-h-[56px] justify-center">
         <AnimatePresence mode="wait">
-          {!torn ? (
+          {!torn && (
             <motion.button
               key="pull-hint-only"
               type="button"
@@ -442,29 +473,7 @@ export const ReceiptScreen: React.FC<ReceiptScreenProps> = ({
                 {t.receiptSlideHint}
               </span>
             </motion.button>
-          ) : fallen ? (
-            <motion.div
-              key="post-fall-back"
-              initial={{ opacity: 0, y: 8 }}
-              animate={{ opacity: 1, y: 0 }}
-              transition={SPRING_BOUNCY}
-            >
-              <BouncyButton
-                onClick={onBackToMenu}
-                aria-label={t.navMenu}
-                className="w-11 h-11 rounded-full bg-white/12 text-white flex items-center justify-center border border-white/15 group"
-              >
-                <motion.span
-                  whileTap={{ rotate: -180, scale: 0.82 }}
-                  whileHover={{ rotate: -45 }}
-                  transition={SPRING_BOUNCY}
-                  className="inline-flex items-center justify-center"
-                >
-                  <RotateCcw className="w-4 h-4" />
-                </motion.span>
-              </BouncyButton>
-            </motion.div>
-          ) : null}
+          )}
         </AnimatePresence>
       </div>
     </motion.div>

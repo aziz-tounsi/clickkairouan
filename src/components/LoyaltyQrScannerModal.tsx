@@ -249,49 +249,59 @@ export const LoyaltyQrScannerModal: React.FC<LoyaltyQrScannerModalProps> = ({
                   </p>
                 </div>
               </div>
-              <BouncyButton
+              <motion.button
                 type="button"
+                whileHover={{ rotate: 90, scale: 1.06 }}
+                whileTap={{ scale: 0.9, rotate: 90 }}
+                transition={SPRING_BOUNCY}
                 onClick={onClose}
-                className="w-9 h-9 rounded-full bg-[#003F2F]/8 text-[#003F2F] flex items-center justify-center shrink-0"
+                className="w-9 h-9 rounded-full bg-[#003F2F]/8 text-[#003F2F] flex items-center justify-center shrink-0 hover:bg-[#003F2F]/14 transition-colors"
                 aria-label="Fermer scanner"
               >
                 <X className="w-4 h-4" />
-              </BouncyButton>
+              </motion.button>
             </div>
 
             {/* Mode Selector: Instant +1 Stamp vs Preview */}
-            <div className="grid grid-cols-2 gap-1.5 bg-[#003F2F]/7 p-1 rounded-full">
-              <BouncyButton
-                type="button"
-                onClick={() => setAutoStampOnScan(true)}
-                className={`py-2 px-3 rounded-full text-[11px] font-bold transition-colors ${
-                  autoStampOnScan
-                    ? 'bg-[#003F2F] text-[#DFAF71] shadow-xs'
-                    : 'text-[#66706B] hover:text-[#003F2F]'
-                }`}
-              >
-                Tampon auto (+1)
-              </BouncyButton>
-              <BouncyButton
-                type="button"
-                onClick={() => setAutoStampOnScan(false)}
-                className={`py-2 px-3 rounded-full text-[11px] font-bold transition-colors ${
-                  !autoStampOnScan
-                    ? 'bg-[#003F2F] text-[#DFAF71] shadow-xs'
-                    : 'text-[#66706B] hover:text-[#003F2F]'
-                }`}
-              >
-                Aperçu fiche seul
-              </BouncyButton>
+            <div className="grid grid-cols-2 gap-1.5 bg-[#003F2F]/7 p-1 rounded-full relative">
+              {[
+                { key: 'auto', active: autoStampOnScan, label: 'Tampon auto (+1)', value: true },
+                { key: 'preview', active: !autoStampOnScan, label: 'Aperçu fiche seul', value: false },
+              ].map((tab) => (
+                <motion.button
+                  key={tab.key}
+                  type="button"
+                  whileTap={{ scale: 0.97 }}
+                  onClick={() => setAutoStampOnScan(tab.value)}
+                  className={`relative py-2 px-3 rounded-full text-[11px] font-bold transition-colors z-10 ${
+                    tab.active ? 'text-[#DFAF71]' : 'text-[#66706B] hover:text-[#003F2F]'
+                  }`}
+                >
+                  {tab.active && (
+                    <motion.span
+                      layoutId="scannerModePill"
+                      transition={{ type: 'spring', stiffness: 460, damping: 34 }}
+                      className="absolute inset-0 rounded-full bg-[#003F2F] shadow-xs -z-10"
+                    />
+                  )}
+                  <span className="relative z-10">{tab.label}</span>
+                </motion.button>
+              ))}
             </div>
 
             {/* Camera Viewfinder */}
-            <div className="relative rounded-[24px] overflow-hidden bg-[#0E1814] aspect-[4/3] flex items-center justify-center border border-[#003F2F]/20">
+            <motion.div
+              key={autoStampOnScan ? 'mode-auto' : 'mode-preview'}
+              initial={{ opacity: 0.84, filter: 'blur(4px)' }}
+              animate={{ opacity: 1, filter: 'blur(0px)' }}
+              transition={{ duration: 0.2 }}
+              className="relative rounded-[24px] overflow-hidden bg-[#0E1814] aspect-[4/3] flex items-center justify-center border border-[#003F2F]/20"
+            >
               <video
                 ref={videoRef}
                 playsInline
                 muted
-                className={`w-full h-full object-cover ${
+                className={`w-full h-full object-cover transition-opacity duration-300 ${
                   cameraState === 'active' ? 'opacity-100' : 'opacity-0'
                 }`}
               />
@@ -319,7 +329,7 @@ export const LoyaltyQrScannerModal: React.FC<LoyaltyQrScannerModalProps> = ({
                   </p>
                 </div>
               )}
-            </div>
+            </motion.div>
 
             {/* Manual / Hardware Barcode Input */}
             <form

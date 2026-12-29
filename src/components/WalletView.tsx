@@ -106,13 +106,16 @@ const SandQrCanvas: React.FC<{ value: string; size?: number; animKey?: string | 
       r: number;
       c: number;
       delay: number;
-      speed: number;
-      drift: number;
-      rot: number;
+      vx0: number;
+      vy0: number;
+      rotVel: number;
+      restitution: number;
       pileYNorm: number;
+      pileXNorm: number;
+      swirlArc: number;
+      isGoldenGrain: boolean;
     }> = [];
 
-    // Deterministic spilled sand heightmap across columns
     const colCounts = new Array(n).fill(0);
     const rawCells: Array<{ r: number; c: number }> = [];
     for (let r = 0; r < n; r++) {
@@ -126,28 +129,33 @@ const SandQrCanvas: React.FC<{ value: string; size?: number; animKey?: string | 
     rawCells.forEach((cell, idx) => {
       const targetCol = Math.max(
         0,
-        Math.min(n - 1, cell.c + Math.round((pseudoRand(idx * 3 + 1) - 0.5) * 3))
+        Math.min(n - 1, cell.c + Math.round((pseudoRand(idx * 3 + 1) - 0.5) * 4.5))
       );
       colCounts[targetCol] += 1;
-      const stackOffset = colCounts[targetCol] * 0.42;
-      const wave = Math.sin((targetCol / n) * Math.PI * 2.5) * 0.04;
-      const pileY = Math.max(0.58, 0.94 - (stackOffset / (n * 0.72)) * 0.28 + wave);
+      const stackOffset = colCounts[targetCol] * 0.44;
+      const wave = Math.sin((targetCol / n) * Math.PI * 2.4) * 0.035;
+      const pileY = Math.max(0.56, 0.96 - (stackOffset / (n * 0.72)) * 0.30 + wave);
+      const pileX = Math.max(0.03, Math.min(0.97, (targetCol + 0.5 + (pseudoRand(idx * 13 + 7) - 0.5) * 1.4) / n));
 
       cells.push({
         r: cell.r,
         c: cell.c,
-        delay: pseudoRand(idx * 7 + 5) * 0.42,
-        speed: 0.7 + pseudoRand(idx * 11 + 2) * 0.7,
-        drift: (pseudoRand(idx * 17 + 9) - 0.5) * 2.2,
-        rot: (pseudoRand(idx * 23 + 4) - 0.5) * 1.4,
+        delay: (cell.r / n) * 0.22 + pseudoRand(idx * 7 + 5) * 0.26,
+        vx0: (pseudoRand(idx * 17 + 9) - 0.5) * 0.72,
+        vy0: -0.05 - pseudoRand(idx * 11 + 2) * 0.22,
+        rotVel: (pseudoRand(idx * 23 + 4) - 0.5) * 11,
+        restitution: 0.24 + pseudoRand(idx * 19 + 3) * 0.24,
         pileYNorm: pileY,
+        pileXNorm: pileX,
+        swirlArc: (pseudoRand(idx * 29 + 1) - 0.5) * 0.22,
+        isGoldenGrain: pseudoRand(idx * 31 + 2) > 0.87,
       });
     });
 
     const finders = [
-      { id: 0, r0: 0, c0: 0, tilt: -0.14, targetXOff: 0.4, targetYOff: -1.1 },
-      { id: 1, r0: 0, c0: n - 7, tilt: 0.16, targetXOff: -0.4, targetYOff: -0.6 },
-      { id: 2, r0: n - 7, c0: 0, tilt: -0.09, targetXOff: 1.8, targetYOff: -0.8 },
+      { id: 0, r0: 0, c0: 0, tilt: -0.17, dropDelay: 0.14, targetXNorm: 0.21, targetYNorm: 0.79 },
+      { id: 1, r0: 0, c0: n - 7, tilt: 0.19, dropDelay: 0.24, targetXNorm: 0.79, targetYNorm: 0.82 },
+      { id: 2, r0: n - 7, c0: 0, tilt: -0.09, dropDelay: 0.32, targetXNorm: 0.5, targetYNorm: 0.84 },
     ];
 
     return { n, cells, finders, data: qr.modules.data };
@@ -168,10 +176,56 @@ const SandQrCanvas: React.FC<{ value: string; size?: number; animKey?: string | 
     const qrArea = size - pad * 2;
     const cellPx = qrArea / qrMatrix.n;
 
-    const drawFinderBlock = (cx: number, cy: number, angle: number) => {
+    // Pre-initialize real rigid-body state for each grain so collisions & bounce are frame-accurate
+    const bodies = qrMatrix.cells.map((cell) => {
+      const homeX = pad + (cell.c + 0.5) * cellPx;
+      const homeY = pad + (cell.r + 0.5) * cellPx;
+      const groundY = pad + cell.pileYNorm * qrArea;
+      const targetX = pad + cell.pileXNorm * qrArea;
+      return {
+        homeX,
+        homeY,
+        groundY,
+        targetX,
+        x: homeX,
+        y: homeY,
+        vx: (targetX - homeX) * 1.15 + cell.vx0 * qrArea * 0.45,
+        vy: cell.vy0 * qrArea,
+        angle: 0,
+        angVel: cell.rotVel,
+        bounces: 0,
+        settled: false,
+        delay: cell.delay,
+        restitution: cell.restitution,
+        swirlArc: cell.swirlArc,
+        isGolden: cell.isGoldenGrain,
+      };
+    });
+
+    const fBodies = qrMatrix.finders.map((fd) => {
+      const homeCx = pad + (fd.c0 + 3.5) * cellPx;
+      const homeCy = pad + (fd.r0 + 3.5) * cellPx;
+      return {
+        fd,
+        homeCx,
+        homeCy,
+        targetCx: pad + fd.targetXNorm * qrArea,
+        targetCy: pad + fd.targetYNorm * qrArea,
+        cx: homeCx,
+        cy: homeCy,
+        vx: 0,
+        vy: 0,
+        angle: 0,
+        bounces: 0,
+        shockwaved: false,
+      };
+    });
+
+    const drawFinderBlock = (cx: number, cy: number, angle: number, scale = 1) => {
       const fSize = 7 * cellPx;
       ctx.save();
       ctx.translate(cx, cy);
+      if (Math.abs(scale - 1) > 0.005) ctx.scale(scale, scale);
       ctx.rotate(angle);
       ctx.fillStyle = '#FFFFFF';
       ctx.fillRect(-fSize / 2 - 1, -fSize / 2 - 1, fSize + 2, fSize + 2);
@@ -203,18 +257,94 @@ const SandQrCanvas: React.FC<{ value: string; size?: number; animKey?: string | 
       }
     };
 
-    // Total sequence = 3.55s:
-    // 0.00 - 0.42s : crisp preview flash (Frame 1)
-    // 0.42 - 1.85s : sand crumble & bottom pile + dropped finders (Frames 2 & 3)
-    // 1.85 - 2.25s : sand pile settle at bottom (Frame 3 hold)
-    // 2.25 - 3.55s : smooth upward sand-to-crisp reconstruction with subtle motion blur clearing
+    const GRAVITY = qrArea * 4.6;
     const TOTAL_MS = 3550;
     let rafId = 0;
-    let startTime = performance.now();
+    const startTime = performance.now();
+    let prevTime = startTime;
+
+    const stepPhysics = (tSec: number, dt: number) => {
+      const simTime = tSec - 0.36;
+      if (simTime <= 0) return;
+
+      // Update heavy finder blocks + emit sand crater shockwaves on first floor bounce
+      for (let f = 0; f < fBodies.length; f++) {
+        const fb = fBodies[f];
+        if (simTime < fb.fd.dropDelay || tSec >= 2.22) continue;
+        if (fb.cy < fb.targetCy || fb.vy < 0) {
+          fb.vy += GRAVITY * 1.12 * dt;
+          fb.cx += ((fb.targetCx - fb.cx) * 3.8) * dt;
+          fb.cy += fb.vy * dt;
+          fb.angle += (fb.fd.tilt - fb.angle) * Math.min(1, dt * 6);
+        }
+        if (fb.cy >= fb.targetCy) {
+          fb.cy = fb.targetCy;
+          if (!fb.shockwaved) {
+            fb.shockwaved = true;
+            for (let j = 0; j < bodies.length; j++) {
+              const b = bodies[j];
+              const dx = b.x - fb.cx;
+              const dy = b.y - fb.cy;
+              const dist = Math.hypot(dx, dy);
+              if (dist < qrArea * 0.28 && dist > 1) {
+                b.settled = false;
+                b.vx += (dx / dist) * qrArea * 0.55;
+                b.vy -= qrArea * 0.38;
+              }
+            }
+          }
+          if (fb.bounces < 2 && Math.abs(fb.vy) > qrArea * 0.2) {
+            fb.vy = -Math.abs(fb.vy) * 0.26;
+            fb.bounces += 1;
+          } else {
+            fb.vy = 0;
+            fb.angle = fb.fd.tilt;
+          }
+        }
+      }
+
+      if (tSec < 2.22) {
+        for (let i = 0; i < bodies.length; i++) {
+          const b = bodies[i];
+          if (simTime < b.delay || b.settled) continue;
+          b.vy += GRAVITY * dt;
+          b.vx *= Math.pow(0.84, dt * 10);
+          b.x += b.vx * dt;
+          b.y += b.vy * dt;
+          b.angle += b.angVel * dt;
+
+          // Keep grains inside QR wall boundaries (with wall ricochet!)
+          if (b.x < pad + cellPx * 0.5) {
+            b.x = pad + cellPx * 0.5;
+            b.vx = Math.abs(b.vx) * 0.5;
+          } else if (b.x > size - pad - cellPx * 0.5) {
+            b.x = size - pad - cellPx * 0.5;
+            b.vx = -Math.abs(b.vx) * 0.5;
+          }
+
+          if (b.y >= b.groundY) {
+            b.y = b.groundY;
+            if (b.bounces < 2 && Math.abs(b.vy) > qrArea * 0.22) {
+              b.vy = -Math.abs(b.vy) * b.restitution;
+              b.vx += (pseudoRand(i + b.bounces * 19) - 0.5) * qrArea * 0.28;
+              b.angVel *= 0.65;
+              b.bounces += 1;
+            } else {
+              b.vy = 0;
+              b.vx = 0;
+              b.angVel = 0;
+              b.settled = true;
+            }
+          }
+        }
+      }
+    };
 
     const frame = (now: number) => {
       const elapsed = now - startTime;
       const tSec = elapsed / 1000;
+      const dt = Math.min(0.032, Math.max(0.004, (now - prevTime) / 1000));
+      prevTime = now;
 
       if (elapsed >= TOTAL_MS) {
         drawCrispFullQr();
@@ -225,110 +355,78 @@ const SandQrCanvas: React.FC<{ value: string; size?: number; animKey?: string | 
       ctx.fillStyle = '#FFFFFF';
       ctx.fillRect(0, 0, size, size);
 
-      if (tSec < 0.42) {
+      if (tSec < 0.36) {
         drawCrispFullQr();
         rafId = requestAnimationFrame(frame);
         return;
       }
 
-      // Compute blur during reconstruction fade-in
-      if (tSec > 2.25 && tSec < 3.4) {
-        const reconProgress = (tSec - 2.25) / 1.15;
-        const blurPx = (1 - easeInOutCubic(reconProgress)) * 2.2;
-        ctx.filter = blurPx > 0.2 ? `blur(${blurPx.toFixed(2)}px)` : 'none';
+      stepPhysics(tSec, dt);
+
+      if (tSec > 2.22 && tSec < 3.42) {
+        const reconProgress = (tSec - 2.22) / 1.2;
+        const blurPx = (1 - easeInOutCubic(reconProgress)) * 2.4;
+        ctx.filter = blurPx > 0.18 ? `blur(${blurPx.toFixed(2)}px)` : 'none';
       } else {
         ctx.filter = 'none';
       }
 
-      // Draw regular data sand grains
-      for (let i = 0; i < qrMatrix.cells.length; i++) {
-        const cell = qrMatrix.cells[i];
-        const homeX = pad + (cell.c + 0.5) * cellPx;
-        const homeY = pad + (cell.r + 0.5) * cellPx;
-        const pileX = pad + ((cell.c + cell.drift) / qrMatrix.n) * qrArea;
-        const pileY = pad + cell.pileYNorm * qrArea;
+      const isReconstructing = tSec >= 2.22;
 
-        let x = homeX;
-        let y = homeY;
-        let rot = 0;
+      for (let i = 0; i < bodies.length; i++) {
+        const b = bodies[i];
+        let drawX = b.x;
+        let drawY = b.y;
+        let drawRot = b.angle;
         let alpha = 1;
+        let streakH = 1;
 
-        if (tSec < 1.85) {
-          const dropT = Math.max(0, Math.min(1, ((tSec - 0.42 - cell.delay) / 0.85) * cell.speed));
-          const gravityE = dropT * dropT * (3 - 2 * dropT);
-          x = homeX + (pileX - homeX) * gravityE;
-          y = homeY + (pileY - homeY) * gravityE;
-          rot = cell.rot * dropT;
-          alpha = dropT > 0 && dropT < 0.9 ? 0.72 : 1;
-        } else if (tSec < 2.25) {
-          x = pileX;
-          y = pileY;
-          rot = cell.rot;
+        if (!isReconstructing) {
+          const speedMag = Math.abs(b.vy);
+          if (!b.settled && speedMag > qrArea * 0.45) {
+            streakH = Math.min(2.2, 1 + (speedMag / (qrArea * 2.5)));
+            alpha = 0.84;
+          }
         } else {
-          const localDelay = cell.delay * 0.48;
-          const riseT = Math.max(0, Math.min(1, (tSec - 2.25 - localDelay) / 0.75));
+          const localDelay = b.delay * 0.36;
+          const riseT = Math.max(0, Math.min(1, (tSec - 2.22 - localDelay) / 0.82));
           const smoothE = easeInOutCubic(riseT);
-          x = pileX + (homeX - pileX) * smoothE;
-          y = pileY + (homeY - pileY) * smoothE;
-          rot = cell.rot * (1 - smoothE);
-          alpha = 0.65 + 0.35 * smoothE;
+          const arcX = Math.sin(riseT * Math.PI) * b.swirlArc * qrArea;
+          drawX = b.x + (b.homeX - b.x) * smoothE + arcX;
+          drawY = b.y + (b.homeY - b.y) * smoothE;
+          drawRot = b.angle * (1 - smoothE);
+          alpha = 0.72 + 0.28 * smoothE;
+          streakH = 1 + (1 - smoothE) * Math.sin(riseT * Math.PI) * 0.65;
         }
 
         ctx.save();
         ctx.globalAlpha = alpha;
-        ctx.translate(x, y);
-        if (Math.abs(rot) > 0.01) ctx.rotate(rot);
-        ctx.fillStyle = '#0F1714';
+        ctx.translate(drawX, drawY);
+        if (Math.abs(drawRot) > 0.01) ctx.rotate(drawRot);
+        ctx.fillStyle = b.isGolden && tSec < 3.05 ? '#8C5B1A' : '#0F1714';
         const s = cellPx * 1.03;
-        ctx.fillRect(-s / 2, -s / 2, s, s);
+        ctx.fillRect(-s / 2, (-s * streakH) / 2, s, s * streakH);
         ctx.restore();
       }
 
-      // Draw 3 Finder Squares collapsing near bottom then lifting back cleanly
-      for (let f = 0; f < qrMatrix.finders.length; f++) {
-        const fd = qrMatrix.finders[f];
-        const homeCx = pad + (fd.c0 + 3.5) * cellPx;
-        const homeCy = pad + (fd.r0 + 3.5) * cellPx;
-
-        // Bottom positions arranged side-by-side at bottom pile like Frame 3
-        const targetCx =
-          f === 0
-            ? pad + 4.2 * cellPx
-            : f === 1
-            ? pad + (qrMatrix.n - 4.2) * cellPx
-            : pad + (qrMatrix.n * 0.5) * cellPx;
-        const targetCy = pad + (qrMatrix.n - 4.2 + fd.targetYOff) * cellPx;
-
-        let cx = homeCx;
-        let cy = homeCy;
-        let angle = 0;
-
-        if (tSec < 1.85) {
-          const fDelay = f * 0.14 + 0.25;
-          const dropT = Math.max(0, Math.min(1, (tSec - 0.42 - fDelay) / 0.85));
-          const easeD = dropT * dropT;
-          cx = homeCx + (targetCx - homeCx) * easeD;
-          cy = homeCy + (targetCy - homeCy) * easeD;
-          angle = fd.tilt * easeD;
-        } else if (tSec < 2.25) {
-          cx = targetCx;
-          cy = targetCy;
-          angle = fd.tilt;
+      for (let f = 0; f < fBodies.length; f++) {
+        const fb = fBodies[f];
+        if (!isReconstructing) {
+          drawFinderBlock(fb.cx, fb.cy, fb.angle);
         } else {
-          const riseT = Math.max(0, Math.min(1, (tSec - 2.28 - f * 0.08) / 0.82));
+          const riseT = Math.max(0, Math.min(1, (tSec - 2.26 - f * 0.07) / 0.82));
           const smoothE = easeInOutCubic(riseT);
-          cx = targetCx + (homeCx - targetCx) * smoothE;
-          cy = targetCy + (homeCy - targetCy) * smoothE;
-          angle = fd.tilt * (1 - smoothE);
+          const cx = fb.cx + (fb.homeCx - fb.cx) * smoothE;
+          const cy = fb.cy + (fb.homeCy - fb.cy) * smoothE;
+          const angle = fb.angle * (1 - smoothE);
+          const popScale = 1 + Math.sin(riseT * Math.PI) * 0.05;
+          drawFinderBlock(cx, cy, angle, popScale);
         }
-
-        drawFinderBlock(cx, cy, angle);
       }
 
       rafId = requestAnimationFrame(frame);
     };
 
-    startTime = performance.now();
     rafId = requestAnimationFrame(frame);
     return () => cancelAnimationFrame(rafId);
   }, [qrMatrix, size, animKey]);
@@ -688,17 +786,21 @@ export const WalletView: React.FC<WalletViewProps> = ({
       </div>
 
       {/* Sub-header summary */}
-      <div className="flex items-center justify-between px-1">
-        <span className="text-xs font-semibold text-[#66706B] inline-flex items-center gap-1">
-          <span>{t.walletMemberBadge} ·</span>
-          <RollingNumber value={currentPoints} className="font-extrabold text-[#121715]" />
-          <span>{t.walletPointsLabel}</span>
-        </span>
-        <div className="flex items-center gap-1.5">
+      <div className="flex items-center justify-between gap-3 px-1">
+        <div className="flex flex-col leading-tight min-w-0">
+          <span className="text-[11px] font-bold text-[#66706B] truncate">
+            {t.walletMemberBadge}
+          </span>
+          <span className="text-[15px] font-black text-[#121715] inline-flex items-baseline gap-1 whitespace-nowrap">
+            <RollingNumber value={currentPoints} className="font-extrabold text-[#121715]" />
+            <span className="text-xs font-bold text-[#66706B]">{t.walletPointsLabel}</span>
+          </span>
+        </div>
+        <div className="flex items-center gap-2 shrink-0">
           {member && onOpenBrowseFavorites && (
             <BouncyButton
               onClick={onOpenBrowseFavorites}
-              className="px-2.5 py-1 rounded-full glass-card border border-[#6A1413]/15 text-[11px] font-bold text-[#6A1413] flex items-center gap-1"
+              className="px-2.5 py-1.5 rounded-full glass-card border border-[#6A1413]/15 text-[11px] font-bold text-[#6A1413] flex items-center gap-1 whitespace-nowrap"
             >
               <Heart className="w-3 h-3 fill-[#6A1413]" />
               <RollingNumber value={member.favorites?.length || 0} />
@@ -706,11 +808,11 @@ export const WalletView: React.FC<WalletViewProps> = ({
           )}
           <BouncyButton
             onClick={() => setShowOffersModal(true)}
-            className="px-3 py-1 rounded-full glass-card border border-[#003F2F]/10 text-[11px] font-bold text-[#121715] flex items-center gap-1.5"
+            className="px-3 py-1.5 rounded-full glass-card border border-[#003F2F]/12 text-[11px] font-bold text-[#121715] flex items-center gap-1.5 whitespace-nowrap shrink-0"
           >
-            <Tag className="w-3 h-3 text-[#BC7E34]" />
+            <Tag className="w-3 h-3 text-[#BC7E34] shrink-0" />
             <span>{loyaltyConfig.offers?.length || 3} {t.walletOffersTitle}</span>
-            <ChevronRight className="w-3 h-3 text-[#66706B] rtl:rotate-180" />
+            <ChevronRight className="w-3 h-3 text-[#66706B] rtl:rotate-180 shrink-0" />
           </BouncyButton>
         </div>
       </div>
@@ -797,9 +899,12 @@ export const WalletView: React.FC<WalletViewProps> = ({
                   />
                   <div className="relative z-10 flex items-center justify-between gap-3">
                     <div className="flex items-center gap-3 min-w-0">
-                      <div className="w-9 h-9 rounded-full bg-white/15 border border-white/25 flex items-center justify-center shrink-0">
-                        <Bell className="w-4.5 h-4.5 text-[#DFAF71]" />
-                      </div>
+                      <img
+                        src="/images/wallet/crest-crimson.png"
+                        alt=""
+                        aria-hidden="true"
+                        className="w-11 h-11 object-contain shrink-0 drop-shadow-[0_4px_10px_rgba(0,0,0,0.45)]"
+                      />
                       <div className="min-w-0">
                         <h3 className="font-serif-receipt text-[22px] leading-none wallet-embossed-dark truncate">
                           {t.walletCardBirthdayTitle}
@@ -902,9 +1007,12 @@ export const WalletView: React.FC<WalletViewProps> = ({
                   />
                   <div className="relative z-10 flex items-center justify-between gap-3">
                     <div className="flex items-center gap-3 min-w-0">
-                      <div className="w-9 h-9 rounded-full bg-[#1A1612]/12 border border-[#1A1612]/15 flex items-center justify-center shrink-0">
-                        <Flame className="w-4.5 h-4.5 text-[#1A1612]" />
-                      </div>
+                      <img
+                        src="/images/wallet/crest-amber.png"
+                        alt=""
+                        aria-hidden="true"
+                        className="w-11 h-11 object-contain shrink-0 drop-shadow-[0_4px_10px_rgba(0,0,0,0.3)]"
+                      />
                       <div className="min-w-0">
                         <h3 className="font-serif-receipt text-[22px] leading-none wallet-embossed-light truncate">
                           {t.walletCardStreakTitle}
@@ -937,16 +1045,29 @@ export const WalletView: React.FC<WalletViewProps> = ({
                     <div className="flex items-center justify-between gap-1.5">
                       {WEEK_DAYS.map((day, idx) => {
                         const checked = weekCheckIns[idx];
+                        const tiltDeg = [-14, 12, -8, 16, -11, 9, -6][idx % 7];
+                        const pillSrc =
+                          idx === 6 ? '/images/wallet/coffee-pill-gold.png' : '/images/wallet/coffee-pill-dark.png';
                         return (
                           <div key={idx} className="flex flex-col items-center gap-1.5">
                             <div
-                              className={`w-9.5 h-9.5 rounded-full flex items-center justify-center border-2 transition-colors ${
+                              className={`w-10 h-11 rounded-t-[15px] rounded-b-[9px] flex items-center justify-center border transition-all relative ${
                                 checked
-                                  ? 'bg-[#1D1B18] border-[#1D1B18] text-[#F5BE42] shadow-md'
-                                  : 'border-[#1D1B18]/25 text-transparent bg-transparent'
+                                  ? 'bg-[#1D1B18] border-[#FFF1D6]/40 shadow-md'
+                                  : 'border-[#1D1B18]/25 bg-[#1D1B18]/[0.06]'
                               }`}
                             >
-                              <Check className="w-4 h-4 stroke-[2.8]" />
+                              {checked ? (
+                                <img
+                                  src={pillSrc}
+                                  alt=""
+                                  aria-hidden="true"
+                                  style={{ transform: `rotate(${tiltDeg}deg)` }}
+                                  className="w-6 h-6 object-contain drop-shadow-[0_2px_4px_rgba(0,0,0,0.45)]"
+                                />
+                              ) : (
+                                <span className="text-[9px] font-black text-[#1A1612]/35">{idx + 1}</span>
+                              )}
                             </div>
                             <span className="text-[10px] font-bold text-[#1A1612]/70">{day}</span>
                           </div>
@@ -973,9 +1094,9 @@ export const WalletView: React.FC<WalletViewProps> = ({
                         <span dir="ltr" className="block font-mono-receipt text-xs font-bold text-[#121715]">
                           {member?.cardNumber || '0000 0000 0000'}
                         </span>
-                        <span className="inline-flex items-center gap-1.5 text-[10px] font-semibold text-[#BC7E34]">
-                          <span className="w-1.5 h-1.5 rounded-full bg-[#F5BE42]" />
-                          {t.walletQrHint}
+                        <span className="inline-flex items-center gap-1.5 text-[9.5px] font-semibold text-[#BC7E34] whitespace-nowrap">
+                          <span className="w-1.5 h-1.5 rounded-full bg-[#F5BE42] shrink-0" />
+                          <span>{t.walletQrHint}</span>
                         </span>
                       </div>
                     </BouncyButton>
@@ -1021,9 +1142,12 @@ export const WalletView: React.FC<WalletViewProps> = ({
                 />
                 <div className="relative z-10 flex items-center justify-between gap-3">
                   <div className="flex items-center gap-3 min-w-0">
-                    <div className="w-9 h-9 rounded-full bg-[#DFAF71]/25 border border-[#DFAF71]/45 flex items-center justify-center shrink-0">
-                      <Coffee className="w-4.5 h-4.5 text-[#DFAF71]" />
-                    </div>
+                    <img
+                      src="/images/wallet/crest-emerald.png"
+                      alt=""
+                      aria-hidden="true"
+                      className="w-11 h-11 object-contain shrink-0 drop-shadow-[0_4px_12px_rgba(0,0,0,0.45)]"
+                    />
                     <div className="min-w-0">
                       <h3 className="font-serif-receipt text-[24px] leading-none wallet-embossed-dark truncate">
                         {loyaltyConfig.cardTitle || t.walletCardStampTitle}
@@ -1066,6 +1190,13 @@ export const WalletView: React.FC<WalletViewProps> = ({
                       const isStamped = idx < currentStamps;
                       const isNewest = justAwardedStamp && idx === currentStamps - 1;
                       const isLastFree = idx === stampsRequired - 1;
+                      const isMilestone = isLastFree || idx === 4;
+                      const sizeClass =
+                        idx % 3 === 0 ? 'w-7 h-7' : idx % 3 === 1 ? 'w-6 h-6' : 'w-8 h-8';
+                      const rotDeg = [-16, 14, -7, 19, -12, 8, -18, 11, -5, 15][idx % 10];
+                      const beanSrc = isMilestone
+                        ? '/images/wallet/coffee-pill-gold.png'
+                        : '/images/wallet/coffee-pill-dark.png';
 
                       return (
                         <motion.div
@@ -1074,23 +1205,27 @@ export const WalletView: React.FC<WalletViewProps> = ({
                           animate={
                             isStamped
                               ? {
-                                  scale: isNewest ? [1.2, 0.94, 1] : 1,
+                                  scale: isNewest ? [1.22, 0.94, 1] : 1,
                                   rotate: 0,
                                   opacity: 1,
                                 }
                               : { scale: 1, opacity: 1 }
                           }
                           transition={SPRING_BOUNCY}
-                          className={`aspect-square rounded-full flex items-center justify-center relative ${
+                          className={`aspect-square rounded-[15px] flex items-center justify-center relative ${
                             isStamped
-                              ? 'bg-gradient-to-br from-[#F3C987] via-[#DFAF71] to-[#BC7E34] text-[#3B2114] shadow-[0_6px_16px_rgba(223,175,113,0.45)] border-2 border-[#FFF1D6]/75'
-                              : 'border border-dashed border-white/30 bg-white/[0.04] text-white/55'
+                              ? 'bg-gradient-to-br from-[#F4D08F]/92 via-[#DFAF71]/88 to-[#A96D24]/92 shadow-[0_6px_14px_rgba(0,0,0,0.28)] border border-[#FFF4DC]/75'
+                              : 'border border-dashed border-white/28 bg-white/[0.05] text-white/55'
                           }`}
                         >
                           {isStamped ? (
-                            <div className="w-7 h-7 rounded-full border border-[#3B2114]/25 flex items-center justify-center">
-                              <Coffee className="w-4 h-4 stroke-[2.2]" />
-                            </div>
+                            <img
+                              src={beanSrc}
+                              alt=""
+                              aria-hidden="true"
+                              style={{ transform: `rotate(${rotDeg}deg)` }}
+                              className={`${sizeClass} object-contain drop-shadow-[0_3px_5px_rgba(0,0,0,0.38)]`}
+                            />
                           ) : (
                             <span className="text-[9px] font-extrabold uppercase tracking-wider">
                               {isLastFree ? 'FREE' : idx + 1}
@@ -1105,7 +1240,7 @@ export const WalletView: React.FC<WalletViewProps> = ({
                     {loyaltyConfig.rewardTitle}
                   </div>
 
-                  {/* White QR Strip with Candour Sand-Drop Canvas */}
+                  {/* White QR Strip with Arcade Sand-Drop Canvas */}
                   <BouncyButton
                     onClick={() => (member ? setCounterModalOpen(true) : onOpenAuth())}
                     className="w-full rounded-[20px] bg-white p-3.5 flex items-center gap-3.5 shadow-xl text-start"
@@ -1125,9 +1260,9 @@ export const WalletView: React.FC<WalletViewProps> = ({
                       <span dir="ltr" className="block font-mono-receipt text-xs font-bold text-[#121715]">
                         {member?.cardNumber || '0000 0000 0000'}
                       </span>
-                      <span className="inline-flex items-center gap-1.5 text-[10px] font-semibold text-[#BC7E34]">
-                        <span className="w-1.5 h-1.5 rounded-full bg-[#BC7E34]" />
-                        {t.walletQrHint}
+                      <span className="inline-flex items-center gap-1.5 text-[9.5px] font-semibold text-[#BC7E34] whitespace-nowrap">
+                        <span className="w-1.5 h-1.5 rounded-full bg-[#BC7E34] shrink-0" />
+                        <span>{t.walletQrHint}</span>
                       </span>
                     </div>
                   </BouncyButton>
@@ -1330,8 +1465,8 @@ export const WalletView: React.FC<WalletViewProps> = ({
               </div>
 
               <div className="space-y-1">
-                <div className="inline-flex items-center gap-2 text-xs font-bold text-[#121715]">
-                  <span className="w-2 h-2 rounded-full bg-[#BC7E34] animate-pulse" />
+                <div className="inline-flex items-center gap-1.5 text-[11px] font-bold text-[#121715] whitespace-nowrap">
+                  <span className="w-2 h-2 rounded-full bg-[#BC7E34] animate-pulse shrink-0" />
                   <span>
                     {t.walletQrHint} · 0:{String(counterSeconds).padStart(2, '0')}
                   </span>

@@ -133,9 +133,6 @@ export const HomeView: React.FC<HomeViewProps> = ({
               title={loyaltyMember ? loyaltyMember.name : t.signInShort}
             >
               <User className="w-4 h-4" />
-              {loyaltyMember && (
-                <span className="absolute top-0 right-0 w-2.5 h-2.5 rounded-full bg-[#61CE70] border-2 border-white shadow-xs" />
-              )}
             </BouncyButton>
 
             {/* Uniform Animated Search Icon */}

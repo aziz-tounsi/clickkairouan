@@ -86,13 +86,19 @@ export const CartView: React.FC<CartViewProps> = ({
     }
   };
 
-  const handleSlideEnd = () => {
+  const handleSlideEnd = (
+    _e?: MouseEvent | TouchEvent | PointerEvent,
+    info?: { offset?: { x: number }; velocity?: { x: number } }
+  ) => {
     setTimeout(() => {
       draggingRef.current = false;
     }, 60);
     const current = slideX.get();
     const width = trackRef.current ? Math.max(120, trackRef.current.offsetWidth - 66) : maxSlide;
-    if (current <= -width * 0.5) {
+    const offsetX = info?.offset?.x ?? current;
+    const velocityX = info?.velocity?.x ?? 0;
+    if (current <= -Math.min(width * 0.3, 86) || offsetX <= -72 || velocityX <= -220) {
+      slideX.set(-width);
       void triggerOrder();
     }
   };
@@ -391,7 +397,8 @@ export const CartView: React.FC<CartViewProps> = ({
                 <motion.div
                   drag="x"
                   dragConstraints={{ left: -maxSlide, right: 0 }}
-                  dragElastic={0.08}
+                  dragElastic={0.16}
+                  dragTransition={{ bounceStiffness: 420, bounceDamping: 26 }}
                   dragSnapToOrigin
                   style={{ x: slideX }}
                   onDragStart={() => {
@@ -400,13 +407,13 @@ export const CartView: React.FC<CartViewProps> = ({
                     }
                   }}
                   onDrag={() => {
-                    if (Math.abs(slideX.get()) > 6) {
+                    if (Math.abs(slideX.get()) > 4) {
                       draggingRef.current = true;
                     }
                   }}
                   onDragEnd={handleSlideEnd}
-                  whileTap={{ scale: 0.92 }}
-                  whileDrag={{ scale: 1.12, rotate: -8 }}
+                  whileTap={{ scale: 0.94 }}
+                  whileDrag={{ scale: 1.08, rotate: -6 }}
                   onClick={() => {
                     if (!draggingRef.current) void triggerOrder();
                   }}

@@ -401,7 +401,7 @@ export const ClientAuthView: React.FC<ClientAuthViewProps> = ({
                     onLogout();
                     setSwitchingAccount(false);
                   }}
-                  className="py-3 rounded-full bg-[#6A1413]/10 text-[#6A1413] text-xs font-bold flex items-center justify-center gap-1.5"
+                  className="py-3 rounded-full bg-[#6A1413] text-white text-xs font-bold flex items-center justify-center gap-1.5 shadow-md shadow-[#6A1413]/25"
                 >
                   <LogOut className="w-3.5 h-3.5" />
                   <span>{t.authLogout}</span>

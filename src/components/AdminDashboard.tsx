@@ -437,32 +437,128 @@ const BulkSelectionBar: React.FC<{
         </span>
       </button>
 
-      {selectedCount > 0 ? (
-        <div className="flex items-center gap-1.5 shrink-0">
-          <button
-            type="button"
-            onClick={onClear}
-            className="px-2.5 py-1.5 rounded-full bg-[#003F2F]/8 text-[#003F2F] text-[11px] font-bold hover:bg-[#003F2F]/14 cursor-pointer"
+      <AnimatePresence mode="wait" initial={false}>
+        {selectedCount > 0 ? (
+          <motion.div
+            key="bulk-actions-active"
+            initial={{ opacity: 0, scale: 0.92, filter: 'blur(5px)' }}
+            animate={{ opacity: 1, scale: 1, filter: 'blur(0px)' }}
+            exit={{ opacity: 0, scale: 0.92, filter: 'blur(5px)', transition: { duration: 0.09 } }}
+            transition={{ duration: 0.16, ease: [0.22, 1, 0.36, 1] }}
+            className="flex items-center gap-1.5 shrink-0"
           >
-            Annuler
-          </button>
-          <BouncyButton
-            type="button"
-            onClick={onDeleteSelected}
-            className="px-3.5 py-1.5 rounded-full bg-[#6A1413] text-white text-[11px] font-extrabold flex items-center gap-1.5 shadow-sm"
+            <button
+              type="button"
+              onClick={onClear}
+              className="px-2.5 py-1.5 rounded-full bg-[#003F2F]/8 text-[#003F2F] text-[11px] font-bold hover:bg-[#003F2F]/14 cursor-pointer"
+            >
+              Annuler
+            </button>
+            <BouncyButton
+              type="button"
+              onClick={onDeleteSelected}
+              className="px-3.5 py-1.5 rounded-full bg-[#6A1413] text-white text-[11px] font-extrabold flex items-center gap-1.5 shadow-sm group"
+            >
+              <motion.span
+                initial={{ rotate: -14, scale: 0.8 }}
+                animate={{ rotate: [0, -12, 10, 0], scale: [0.9, 1.15, 1] }}
+                transition={{ duration: 0.36 }}
+                className="inline-flex"
+              >
+                <Trash2 className="w-3.5 h-3.5" />
+              </motion.span>
+              <span>Supprimer ({selectedCount})</span>
+            </BouncyButton>
+          </motion.div>
+        ) : (
+          <motion.span
+            key="bulk-actions-idle"
+            initial={{ opacity: 0, filter: 'blur(4px)' }}
+            animate={{ opacity: 1, filter: 'blur(0px)' }}
+            exit={{ opacity: 0, filter: 'blur(4px)', transition: { duration: 0.08 } }}
+            transition={{ duration: 0.14 }}
+            className="text-[11px] text-[#66706B] font-medium"
           >
-            <Trash2 className="w-3.5 h-3.5" />
-            <span>
-              Supprimer ({selectedCount})
-            </span>
-          </BouncyButton>
-        </div>
-      ) : (
-        <span className="text-[11px] text-[#66706B] font-medium">
-          Cochez pour supprimer plusieurs
-        </span>
-      )}
+            Cochez pour supprimer plusieurs
+          </motion.span>
+        )}
+      </AnimatePresence>
     </div>
+  );
+};
+
+const AnimatedTrashIcon: React.FC<{ active?: boolean; className?: string }> = ({
+  active = false,
+  className = 'w-4 h-4',
+}) => (
+  <motion.span
+    animate={
+      active
+        ? { rotate: [-14, 14, -8, 0], scale: [1, 1.24, 1.06] }
+        : { rotate: 0, scale: 1 }
+    }
+    whileHover={{ rotate: [-10, 12, -6, 0], scale: 1.15 }}
+    whileTap={{ scale: 0.82, rotate: -18 }}
+    transition={SPRING_BOUNCY}
+    className="inline-flex items-center justify-center shrink-0"
+  >
+    <Trash2 className={className} />
+  </motion.span>
+);
+
+const SwipeLeftDeleteSurface: React.FC<{
+  onSwipeDelete: () => void;
+  testId?: string;
+  roundedClass?: string;
+  surfaceClass?: string;
+  children: React.ReactNode;
+}> = ({
+  onSwipeDelete,
+  testId,
+  roundedClass = 'rounded-[24px]',
+  surfaceClass = '',
+  children,
+}) => {
+  const [swiping, setSwiping] = useState(false);
+
+  return (
+    <motion.div
+      layout
+      initial={{ opacity: 0, y: 8, filter: 'blur(5px)' }}
+      animate={{ opacity: 1, y: 0, filter: 'blur(0px)' }}
+      exit={{ opacity: 0, scale: 0.92, filter: 'blur(8px)', transition: { duration: 0.2 } }}
+      transition={{ duration: 0.22 }}
+      data-testid={testId}
+      className={`relative ${roundedClass} overflow-hidden select-none bg-[#6A1413]`}
+    >
+      <div className="absolute inset-0 flex items-center justify-end px-6 text-white pointer-events-none">
+        <div className="flex items-center gap-2 text-xs font-extrabold tracking-wide uppercase">
+          <AnimatedTrashIcon active={swiping} className="w-4 h-4 text-[#DFAF71]" />
+          <span>Supprimer</span>
+        </div>
+      </div>
+
+      <motion.div
+        drag="x"
+        dragDirectionLock
+        dragConstraints={{ left: -140, right: 0 }}
+        dragElastic={{ left: 0.14, right: 0 }}
+        dragSnapToOrigin
+        onDragStart={() => setSwiping(true)}
+        onDragEnd={(_e, info) => {
+          setSwiping(false);
+          if (info.offset.x <= -74 || info.velocity.x <= -340) {
+            onSwipeDelete();
+          }
+        }}
+        style={{ touchAction: 'pan-y' }}
+        className={`relative z-10 ${roundedClass} transition-all ${surfaceClass} ${
+          swiping ? 'cursor-grabbing shadow-xl' : ''
+        }`}
+      >
+        {children}
+      </motion.div>
+    </motion.div>
   );
 };
 
@@ -537,7 +633,7 @@ const ArticleSwipeSurface: React.FC<
       {/* Revealed Delete Layer underneath slide-left gesture */}
       <div className="absolute inset-0 flex items-center justify-end px-6 text-white pointer-events-none">
         <div className="flex items-center gap-2 text-xs font-extrabold tracking-wide uppercase">
-          <Trash2 className="w-4 h-4 text-[#DFAF71]" />
+          <AnimatedTrashIcon active={swiping} className="w-4 h-4 text-[#DFAF71]" />
           <span>Supprimer</span>
         </div>
       </div>
@@ -547,7 +643,7 @@ const ArticleSwipeSurface: React.FC<
         drag="x"
         dragDirectionLock
         dragConstraints={{ left: -140, right: 0 }}
-        dragElastic={{ left: 0.12, right: 0 }}
+        dragElastic={{ left: 0.14, right: 0 }}
         dragSnapToOrigin
         onDragStart={() => setSwiping(true)}
         onDragEnd={(_e, info) => {
@@ -754,7 +850,11 @@ const ArticleOptionsPopover: React.FC<{
 );
 
 const ArticlePopoverRow: React.FC<SortableSwipeArticleRowProps> = (props) => (
-  <div
+  <motion.div
+    layout
+    initial={{ opacity: 0, y: 8, filter: 'blur(5px)' }}
+    animate={{ opacity: 1, y: 0, filter: 'blur(0px)' }}
+    exit={{ opacity: 0, scale: 0.92, filter: 'blur(8px)', transition: { duration: 0.2 } }}
     className="relative"
     style={{ zIndex: props.isMenuOpen ? 85 : 1 }}
   >
@@ -770,7 +870,7 @@ const ArticlePopoverRow: React.FC<SortableSwipeArticleRowProps> = (props) => (
         />
       )}
     </AnimatePresence>
-  </div>
+  </motion.div>
 );
 
 const SortableArticleRow: React.FC<SortableSwipeArticleRowProps> = (props) => {
@@ -792,6 +892,7 @@ const SortableArticleRow: React.FC<SortableSwipeArticleRowProps> = (props) => {
         props.onDragStateChange?.(false);
       }}
       whileDrag={{ scale: 1.03, boxShadow: '0 24px 48px rgba(0,63,47,0.28)' }}
+      exit={{ opacity: 0, scale: 0.92, filter: 'blur(8px)', transition: { duration: 0.2 } }}
       style={{
         position: 'relative',
         zIndex: isDragging ? 95 : props.isMenuOpen ? 85 : 1,
@@ -873,6 +974,7 @@ const SortableCategoryRow: React.FC<{
         onDragStateChange?.(false);
       }}
       whileDrag={{ scale: 1.03, boxShadow: '0 24px 48px rgba(0,63,47,0.28)' }}
+      exit={{ opacity: 0, scale: 0.92, filter: 'blur(8px)', transition: { duration: 0.2 } }}
       style={{ position: 'relative', zIndex: isDragging ? 95 : isMenuOpen ? 85 : 1 }}
       className="list-none"
     >
@@ -882,83 +984,87 @@ const SortableCategoryRow: React.FC<{
           opacity: !isDragging && isAnyOtherDragging ? 0.56 : 1,
         }}
         transition={{ duration: 0.16 }}
-        className={`glass-card rounded-[24px] p-3 flex items-center gap-2.5 bg-[#FAF9F5] transition-all ${
-          !cat.visible ? 'opacity-65' : ''
-        } ${selected ? 'ring-2 ring-[#003F2F]/60 bg-[#003F2F]/[0.03]' : ''}`}
       >
-        {onToggleSelect && (
-          <RowSelectCheckbox checked={selected} onToggle={onToggleSelect} label={cat.name} />
-        )}
-
-        <motion.button
-          type="button"
-          whileHover={{ scale: 1.06 }}
-          whileTap={{ scale: 0.9 }}
-          transition={SPRING_BOUNCY}
-          onPointerDown={(e) => {
-            e.stopPropagation();
-            dragControls.start(e);
-          }}
-          className="w-7 h-11 rounded-xl bg-[#003F2F]/6 hover:bg-[#003F2F]/12 text-[#003F2F]/70 flex items-center justify-center shrink-0 touch-none cursor-grab active:cursor-grabbing"
-          title="Maintenir et glisser"
-          aria-label={`Déplacer ${cat.name}`}
+        <SwipeLeftDeleteSurface
+          onSwipeDelete={() => onDeleteCategory(cat)}
+          surfaceClass={`glass-card p-3 flex items-center gap-2.5 bg-[#FAF9F5] ${
+            !cat.visible ? 'opacity-65' : ''
+          } ${selected ? 'ring-2 ring-[#003F2F]/60 bg-[#003F2F]/[0.03]' : ''}`}
         >
-          <GripVertical className="w-4 h-4" />
-        </motion.button>
-
-        <div
-          onClick={() => onEdit(cat)}
-          className="w-13 h-13 rounded-[15px] overflow-hidden bg-[#EFECE4] shrink-0 cursor-pointer"
-        >
-          {cat.image ? (
-            <img src={cat.image} alt={cat.name} className="w-full h-full object-cover" />
-          ) : (
-            <div className="w-full h-full flex items-center justify-center text-xs font-bold text-[#003F2F]">
-              {cat.name.slice(0, 2)}
-            </div>
+          {onToggleSelect && (
+            <RowSelectCheckbox checked={selected} onToggle={onToggleSelect} label={cat.name} />
           )}
-        </div>
 
-        <div onClick={() => onEdit(cat)} className="flex-1 min-w-0 cursor-pointer">
-          <h3 className="text-sm font-bold text-[#003F2F] truncate">{cat.name}</h3>
-          <p className="text-xs text-[#66706B]">
-            Ordre #{cat.order} · {count} articles
-          </p>
-        </div>
-
-        <div className="flex items-center gap-1.5 shrink-0">
-          <BouncyButton
-            onClick={() => onToggleVisible(cat)}
-            className={`w-9 h-9 rounded-full flex items-center justify-center ${
-              cat.visible ? 'bg-[#61CE70]/25 text-[#003F2F]' : 'bg-[#6A1413]/15 text-[#6A1413]'
-            }`}
-            aria-label={`Visibilité ${cat.name}`}
+          <motion.button
+            type="button"
+            whileHover={{ scale: 1.06 }}
+            whileTap={{ scale: 0.9 }}
+            transition={SPRING_BOUNCY}
+            onPointerDown={(e) => {
+              e.stopPropagation();
+              dragControls.start(e);
+            }}
+            className="w-7 h-11 rounded-xl bg-[#003F2F]/6 hover:bg-[#003F2F]/12 text-[#003F2F]/70 flex items-center justify-center shrink-0 touch-none cursor-grab active:cursor-grabbing"
+            title="Maintenir et glisser"
+            aria-label={`Déplacer ${cat.name}`}
           >
-            <motion.span
-              key={cat.visible ? 'cat-on' : 'cat-off'}
-              initial={{ scale: 0.65 }}
-              animate={{ scale: 1 }}
-              transition={SPRING_BOUNCY}
-              className="flex items-center justify-center"
-            >
-              {cat.visible ? <Eye className="w-4 h-4" /> : <EyeOff className="w-4 h-4" />}
-            </motion.span>
-          </BouncyButton>
+            <GripVertical className="w-4 h-4" />
+          </motion.button>
 
-          <BouncyButton
-            onClick={() => onOpenOptions(cat)}
-            className="w-9 h-9 rounded-full bg-[#003F2F] text-[#DFAF71] flex items-center justify-center shadow-sm"
-            aria-label={`Options catégorie ${cat.name}`}
+          <div
+            onClick={() => onEdit(cat)}
+            className="w-13 h-13 rounded-[15px] overflow-hidden bg-[#EFECE4] shrink-0 cursor-pointer"
           >
-            <motion.span
-              whileTap={{ rotate: 90, scale: 0.85 }}
-              transition={SPRING_BOUNCY}
-              className="flex items-center justify-center"
+            {cat.image ? (
+              <img src={cat.image} alt={cat.name} className="w-full h-full object-cover" />
+            ) : (
+              <div className="w-full h-full flex items-center justify-center text-xs font-bold text-[#003F2F]">
+                {cat.name.slice(0, 2)}
+              </div>
+            )}
+          </div>
+
+          <div onClick={() => onEdit(cat)} className="flex-1 min-w-0 cursor-pointer">
+            <h3 className="text-sm font-bold text-[#003F2F] truncate">{cat.name}</h3>
+            <p className="text-xs text-[#66706B]">
+              Ordre #{cat.order} · {count} articles
+            </p>
+          </div>
+
+          <div className="flex items-center gap-1.5 shrink-0">
+            <BouncyButton
+              onClick={() => onToggleVisible(cat)}
+              className={`w-9 h-9 rounded-full flex items-center justify-center ${
+                cat.visible ? 'bg-[#61CE70]/25 text-[#003F2F]' : 'bg-[#6A1413]/15 text-[#6A1413]'
+              }`}
+              aria-label={`Visibilité ${cat.name}`}
             >
-              <MoreVertical className="w-4 h-4" />
-            </motion.span>
-          </BouncyButton>
-        </div>
+              <motion.span
+                key={cat.visible ? 'cat-on' : 'cat-off'}
+                initial={{ scale: 0.65 }}
+                animate={{ scale: 1 }}
+                transition={SPRING_BOUNCY}
+                className="flex items-center justify-center"
+              >
+                {cat.visible ? <Eye className="w-4 h-4" /> : <EyeOff className="w-4 h-4" />}
+              </motion.span>
+            </BouncyButton>
+
+            <BouncyButton
+              onClick={() => onOpenOptions(cat)}
+              className="w-9 h-9 rounded-full bg-[#003F2F] text-[#DFAF71] flex items-center justify-center shadow-sm"
+              aria-label={`Options catégorie ${cat.name}`}
+            >
+              <motion.span
+                whileTap={{ rotate: 90, scale: 0.85 }}
+                transition={SPRING_BOUNCY}
+                className="flex items-center justify-center"
+              >
+                <MoreVertical className="w-4 h-4" />
+              </motion.span>
+            </BouncyButton>
+          </div>
+        </SwipeLeftDeleteSurface>
       </motion.div>
 
       <AnimatePresence>
@@ -1032,7 +1138,7 @@ const SortableCategoryRow: React.FC<{
               }}
               className="w-full px-3 py-2 rounded-full bg-[#6A1413]/10 text-[#6A1413] text-xs font-bold flex items-center gap-2.5"
             >
-              <Trash2 className="w-3.5 h-3.5 shrink-0" />
+              <AnimatedTrashIcon className="w-3.5 h-3.5" />
               <span>Supprimer</span>
             </BouncyButton>
           </motion.div>
@@ -1243,6 +1349,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
   });
   const [pinInput, setPinInput] = useState('');
   const [pinError, setPinError] = useState(false);
+  const [verifyingPin, setVerifyingPin] = useState(false);
 
   const [tab, setTab] = useState<AdminTab>('items');
   const [toast, setToast] = useState<string | null>(null);
@@ -1294,16 +1401,25 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
   const inFlightWaiterIdsRef = useRef<Set<string>>(new Set());
   const inFlightOrderIdsRef = useRef<Set<string>>(new Set());
 
-  // Articles filter & sort & swipe-delete confirmation modal
+  // Articles filter & sort & unified slide-to-delete confirmation modal
   const [search, setSearch] = useState('');
+  const [articleSearchExpanded, setArticleSearchExpanded] = useState(false);
   const [filterCat, setFilterCat] = useState('ALL');
   const [stockFilter, setStockFilter] = useState<'all' | 'unavailable' | 'bestsellers'>('all');
   const [itemSort, setItemSort] = useState<ItemSortMode>('manual');
+  const [openFilterGroup, setOpenFilterGroup] = useState<'sort' | 'cat' | 'stock' | null>(null);
+  const [broadcastSending, setBroadcastSending] = useState(false);
   const [editingItem, setEditingItem] = useState<Partial<MenuItem> | null>(null);
   const [priceDraft, setPriceDraft] = useState('');
   const [variantDeltaDrafts, setVariantDeltaDrafts] = useState<Record<number, string>>({});
   const [isNewItem, setIsNewItem] = useState(false);
-  const [confirmDeleteItem, setConfirmDeleteItem] = useState<MenuItem | null>(null);
+  const [confirmSingleDelete, setConfirmSingleDelete] = useState<
+    | { kind: 'item'; item: MenuItem }
+    | { kind: 'category'; cat: Category }
+    | { kind: 'order'; ord: OrderRecord }
+    | { kind: 'waiter'; call: WaiterCall }
+    | null
+  >(null);
   const [articleMenuItem, setArticleMenuItem] = useState<MenuItem | null>(null);
   const [draggingArticleId, setDraggingArticleId] = useState<string | null>(null);
 
@@ -1759,19 +1875,28 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
   }, [unlocked, hasPendingWaiter, soundEnabled, unlockAudioEngine, fireSonarNow]);
 
   const tryUnlock = async (code: string) => {
+    if (verifyingPin) return;
     unlockAudioEngine();
-    const ok = await api.verifyAdminPin(code);
-    if (ok) {
-      setUnlocked(true);
-      setPinError(false);
-      try {
-        sessionStorage.setItem('ck_admin_unlocked', '1');
-      } catch {
-        // ignore
+    setPinError(false);
+    setVerifyingPin(true);
+    try {
+      const ok = await api.verifyAdminPin(code);
+      if (ok) {
+        setUnlocked(true);
+        setPinError(false);
+        try {
+          sessionStorage.setItem('ck_admin_unlocked', '1');
+        } catch {
+          // ignore
+        }
+      } else {
+        setPinError(true);
+        setPinInput('');
       }
-    } else {
+    } catch {
       setPinError(true);
-      setPinInput('');
+    } finally {
+      setVerifyingPin(false);
     }
   };
 
@@ -1929,17 +2054,67 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
     });
   };
 
-  const handleConfirmDeleteReal = (item: MenuItem) => {
-    const prevSnapshot = optItems;
-    setConfirmDeleteItem(null);
-    if (editingItem?.id === item.id) setEditingItem(null);
-    runOptimistic({
-      apply: () => setOptItems((cur) => cur.filter((it) => it.id !== item.id)),
-      rollback: () => setOptItems(prevSnapshot),
-      work: () => api.deleteMenuItem(item.id),
-      okMsg: `Supprimé : ${item.name}`,
-      errPrefix: `Suppression « ${item.name} »`,
-    });
+  const handleConfirmSingleDelete = () => {
+    const target = confirmSingleDelete;
+    if (!target) return;
+    setConfirmSingleDelete(null);
+
+    if (target.kind === 'item') {
+      const item = target.item;
+      const prevSnapshot = optItems;
+      if (editingItem?.id === item.id) setEditingItem(null);
+      runOptimistic({
+        apply: () => setOptItems((cur) => cur.filter((it) => it.id !== item.id)),
+        rollback: () => setOptItems(prevSnapshot),
+        work: () => api.deleteMenuItem(item.id),
+        okMsg: `Supprimé : ${item.name}`,
+        errPrefix: `Suppression « ${item.name} »`,
+      });
+    } else if (target.kind === 'category') {
+      const cat = target.cat;
+      const prevSnapshot = optCategories;
+      runOptimistic({
+        apply: () => setOptCategories((cur) => cur.filter((c) => c.id !== cat.id)),
+        rollback: () => setOptCategories(prevSnapshot),
+        work: () => api.deleteCategory(cat.id),
+        okMsg: 'Catégorie supprimée',
+        errPrefix: `Suppression « ${cat.name} »`,
+      });
+    } else if (target.kind === 'order') {
+      const ord = target.ord;
+      const prevOrders = orders;
+      inFlightOrderIdsRef.current.add(ord.id);
+      runOptimistic({
+        apply: () => setOrders((cur) => cur.filter((o) => o.id !== ord.id)),
+        rollback: () => setOrders(prevOrders),
+        work: async () => {
+          try {
+            await api.bulkDeleteOrders([ord.id]);
+          } finally {
+            inFlightOrderIdsRef.current.delete(ord.id);
+          }
+        },
+        okMsg: `Commande #${ord.orderNumber} supprimée`,
+        errPrefix: `Suppression commande #${ord.orderNumber}`,
+      });
+    } else if (target.kind === 'waiter') {
+      const call = target.call;
+      const prevSnapshot = waiterCalls;
+      inFlightWaiterIdsRef.current.add(call.id);
+      runOptimistic({
+        apply: () => setWaiterCalls((cur) => cur.filter((c) => c.id !== call.id)),
+        rollback: () => setWaiterCalls(prevSnapshot),
+        work: async () => {
+          try {
+            await api.deleteWaiterCall(call.id);
+          } finally {
+            inFlightWaiterIdsRef.current.delete(call.id);
+          }
+        },
+        okMsg: `Appel Table ${call.tableNumber} supprimé`,
+        errPrefix: `Suppression appel Table ${call.tableNumber}`,
+      });
+    }
   };
 
   const handleSaveItem = (e: React.FormEvent) => {
@@ -2109,20 +2284,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
   };
 
   const handleDeleteCategory = (cat: Category) => {
-    const count = optItems.filter((i) => i.categoryId === cat.id).length;
-    const msg =
-      count > 0
-        ? `La catégorie « ${cat.name} » contient ${count} article(s). Voulez-vous la supprimer ?`
-        : `Supprimer la catégorie « ${cat.name} » ?`;
-    if (!window.confirm(msg)) return;
-    const prevSnapshot = optCategories;
-    runOptimistic({
-      apply: () => setOptCategories((cur) => cur.filter((c) => c.id !== cat.id)),
-      rollback: () => setOptCategories(prevSnapshot),
-      work: () => api.deleteCategory(cat.id),
-      okMsg: 'Catégorie supprimée',
-      errPrefix: `Suppression « ${cat.name} »`,
-    });
+    setConfirmSingleDelete({ kind: 'category', cat });
   };
 
   const handleOrderStatus = (ord: OrderRecord, status: OrderRecord['status']) => {
@@ -2172,20 +2334,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
   };
 
   const handleDeleteWaiterCall = (call: WaiterCall) => {
-    const prevSnapshot = waiterCalls;
-    inFlightWaiterIdsRef.current.add(call.id);
-    runOptimistic({
-      apply: () => setWaiterCalls((cur) => cur.filter((c) => c.id !== call.id)),
-      rollback: () => setWaiterCalls(prevSnapshot),
-      work: async () => {
-        try {
-          await api.deleteWaiterCall(call.id);
-        } finally {
-          inFlightWaiterIdsRef.current.delete(call.id);
-        }
-      },
-      errPrefix: `Suppression appel Table ${call.tableNumber}`,
-    });
+    setConfirmSingleDelete({ kind: 'waiter', call });
   };
 
   const toggleSelectionId = (
@@ -2389,9 +2538,12 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
               type="password"
               value={pinInput}
               onChange={(e) => setPinInput(e.target.value)}
-              placeholder="Code PIN / Mot de passe"
+              disabled={verifyingPin}
+              placeholder="Code PIN"
               autoFocus
-              className={`w-full text-center tracking-[0.28em] text-lg font-bold py-3.5 px-4 rounded-2xl glass-panel border focus:outline-none focus:ring-2 ${
+              className={`w-full text-center tracking-[0.28em] text-lg font-bold py-3.5 px-4 rounded-2xl glass-panel border focus:outline-none focus:ring-2 transition-opacity ${
+                verifyingPin ? 'opacity-65' : ''
+              } ${
                 pinError
                   ? 'border-[#6A1413] ring-[#6A1413]/30'
                   : 'border-[#003F2F]/15 focus:ring-[#003F2F]/25'
@@ -2403,13 +2555,39 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
               </p>
             )}
 
-            <BouncyButton
-              type="submit"
-              className="w-full py-3.5 rounded-full bg-[#003F2F] text-[#DFAF71] font-bold text-sm shadow-lg shadow-[#003F2F]/25 flex items-center justify-center gap-2"
-            >
-              <Unlock className="w-4 h-4" />
-              Déverrouiller l’administration
-            </BouncyButton>
+            <AnimatePresence mode="wait" initial={false}>
+              {verifyingPin ? (
+                <motion.div
+                  key="pin-skeleton"
+                  initial={{ opacity: 0, filter: 'blur(4px)' }}
+                  animate={{ opacity: 1, filter: 'blur(0px)' }}
+                  exit={{ opacity: 0, filter: 'blur(4px)' }}
+                  className="space-y-2 py-1"
+                  aria-busy="true"
+                >
+                  <div className="h-12 w-full rounded-full bg-[#003F2F]/18 animate-pulse flex items-center justify-center gap-2 text-xs font-bold text-[#003F2F]">
+                    <span className="w-2 h-2 rounded-full bg-[#003F2F] animate-bounce" />
+                    <span className="w-2 h-2 rounded-full bg-[#003F2F] animate-bounce [animation-delay:0.15s]" />
+                    <span className="w-2 h-2 rounded-full bg-[#003F2F] animate-bounce [animation-delay:0.3s]" />
+                  </div>
+                </motion.div>
+              ) : (
+                <motion.div
+                  key="pin-submit"
+                  initial={{ opacity: 0 }}
+                  animate={{ opacity: 1 }}
+                  exit={{ opacity: 0 }}
+                >
+                  <BouncyButton
+                    type="submit"
+                    className="w-full py-3.5 rounded-full bg-[#003F2F] text-[#DFAF71] font-bold text-sm shadow-lg shadow-[#003F2F]/25 flex items-center justify-center gap-2"
+                  >
+                    <Unlock className="w-4 h-4" />
+                    Déverrouiller l’administration
+                  </BouncyButton>
+                </motion.div>
+              )}
+            </AnimatePresence>
           </form>
         </div>
       </motion.div>
@@ -2576,7 +2754,21 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
               ] as const
             ).map(([key, label, Icon]) => {
               const active = tab === key;
-              const pendingWaiters = key === 'orders' ? pendingWaiterCalls.length : 0;
+              const pendingOrders = key === 'orders' ? orders.filter((o) => o.status === 'pending').length : 0;
+              const pendingAlerts = key === 'orders' ? pendingWaiterCalls.length + pendingOrders : 0;
+              const activeAnim =
+                key === 'items'
+                  ? { y: [0, -2.5, 0], scale: [1, 1.18, 1] }
+                  : key === 'categories'
+                  ? { rotate: [0, -12, 8, 0], scale: [1, 1.16, 1] }
+                  : key === 'orders'
+                  ? pendingAlerts > 0
+                    ? { rotate: [-8, 8, -5, 0], y: [0, -2, 0] }
+                    : { y: [0, -2, 0], scale: [1, 1.15, 1] }
+                  : key === 'loyalty'
+                  ? { rotate: [0, -8, 6, 0], scale: [1, 1.18, 1] }
+                  : { rotate: 60, scale: [1, 1.15, 1] };
+
               return (
                 <BouncyButton
                   key={key}
@@ -2588,35 +2780,27 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                   }`}
                 >
                   <motion.span
-                    animate={active ? { scale: [1, 1.18, 1], rotate: key === 'settings' ? 45 : 0 } : { scale: 1, rotate: 0 }}
-                    whileTap={{ scale: 0.82 }}
+                    key={`${key}-${active ? 'active' : 'idle'}`}
+                    animate={active ? activeAnim : { scale: 1, rotate: 0, y: 0 }}
+                    whileTap={{ scale: 0.8 }}
                     transition={SPRING_BOUNCY}
                     className="flex items-center justify-center shrink-0"
                   >
                     <Icon className="w-4 h-4" />
                   </motion.span>
                   <span className="truncate">{label}</span>
-                  {pendingWaiters > 0 && (
-                    <span className="absolute top-1 right-1.5 w-2 h-2 rounded-full bg-[#6A1413] animate-ping" />
+                  {pendingAlerts > 0 && (
+                    <motion.span
+                      aria-label={`${pendingAlerts} en attente`}
+                      animate={{ opacity: [1, 0.12, 1], scale: [1, 1.28, 1] }}
+                      transition={{ duration: 1.05, repeat: Infinity, ease: 'easeInOut' }}
+                      className="absolute top-1 right-1.5 w-2.5 h-2.5 rounded-full bg-[#E11D48] ring-2 ring-[#FAF9F5]"
+                    />
                   )}
                 </BouncyButton>
               );
             })}
           </div>
-
-          {unlocked && soundEnabled && audioBlocked && (
-            <button
-              type="button"
-              onClick={() => {
-                unlockAudioEngine({ skipElPrime: true });
-                void fireSonarNow();
-              }}
-              className="mt-2 w-full rounded-full bg-amber-500/18 border border-amber-600/35 text-amber-950 px-3.5 py-2 text-[11px] font-extrabold flex items-center justify-center gap-2 shadow-sm active:scale-[0.98] transition-transform"
-            >
-              <Volume2 className="w-3.5 h-3.5 text-amber-800 shrink-0 animate-pulse" />
-              <span>Touchez ici pour activer la sonnerie mobile</span>
-            </button>
-          )}
         </div>
       </header>
 
@@ -2635,53 +2819,98 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
           {/* TAB 1: ARTICLES (SORTING + HOLD & MOVE DRAG + SLIDE TO DELETE) */}
           {tab === 'items' && (
             <div className="space-y-3.5 max-w-3xl mx-auto">
-              {/* Search + Add New Button */}
-              <div className="flex flex-col sm:flex-row gap-2.5">
-                <div className="flex-1 relative flex items-center">
-                  <Search className="w-4 h-4 text-[#66706B] absolute left-4 pointer-events-none" />
-                  <input
-                    type="text"
-                    value={search}
-                    onChange={(e) => setSearch(e.target.value)}
-                    placeholder="Rechercher article, prix, ingrédient..."
-                    className="w-full h-11 pl-10 pr-9 rounded-full glass-card border border-[#003F2F]/22 text-sm text-[#003F2F] focus:outline-none focus:border-[#003F2F]/60"
-                  />
-                  {search && (
-                    <BouncyButton
-                      type="button"
-                      onClick={() => setSearch('')}
-                      className="absolute right-3 w-7 h-7 rounded-full flex items-center justify-center text-[#66706B]"
-                      aria-label="Effacer recherche"
+              {/* Same-row ~80% Ajouter Article + Circular Search Toggle (expands 100% on tap) */}
+              <div className="min-h-[44px]">
+                <AnimatePresence mode="wait" initial={false}>
+                  {articleSearchExpanded || search.trim() ? (
+                    <motion.div
+                      key="articles-search-expanded"
+                      initial={{ opacity: 0, scale: 0.96, filter: 'blur(5px)' }}
+                      animate={{ opacity: 1, scale: 1, filter: 'blur(0px)' }}
+                      exit={{ opacity: 0, scale: 0.96, filter: 'blur(5px)', transition: { duration: 0.13 } }}
+                      transition={{ duration: 0.2, ease: [0.22, 1, 0.36, 1] }}
+                      className="relative flex items-center w-full"
                     >
-                      <motion.span whileTap={{ rotate: 90 }} transition={SPRING_BOUNCY} className="flex">
-                        <X className="w-4 h-4" />
+                      <motion.span
+                        initial={{ rotate: -22, scale: 0.8 }}
+                        animate={{ rotate: 0, scale: 1 }}
+                        transition={SPRING_BOUNCY}
+                        className="absolute left-4 pointer-events-none flex items-center justify-center text-[#003F2F]"
+                      >
+                        <Search className="w-4 h-4" />
                       </motion.span>
-                    </BouncyButton>
-                  )}
-                </div>
+                      <input
+                        type="text"
+                        value={search}
+                        onChange={(e) => setSearch(e.target.value)}
+                        autoFocus
+                        placeholder="Rechercher article, prix, ingrédient..."
+                        className="w-full h-11 pl-10 pr-11 rounded-full glass-card border border-[#003F2F]/28 text-sm text-[#003F2F] focus:outline-none focus:border-[#003F2F]/60 shadow-sm"
+                      />
+                      <BouncyButton
+                        type="button"
+                        onClick={() => {
+                          setSearch('');
+                          setArticleSearchExpanded(false);
+                        }}
+                        className="absolute right-2.5 w-7 h-7 rounded-full bg-[#003F2F]/8 hover:bg-[#003F2F]/14 flex items-center justify-center text-[#003F2F]"
+                        aria-label="Fermer recherche"
+                      >
+                        <motion.span whileTap={{ rotate: 90 }} transition={SPRING_BOUNCY} className="flex">
+                          <X className="w-3.5 h-3.5" />
+                        </motion.span>
+                      </BouncyButton>
+                    </motion.div>
+                  ) : (
+                    <motion.div
+                      key="articles-add-search-row"
+                      initial={{ opacity: 0, scale: 0.97, filter: 'blur(4px)' }}
+                      animate={{ opacity: 1, scale: 1, filter: 'blur(0px)' }}
+                      exit={{ opacity: 0, scale: 0.97, filter: 'blur(4px)', transition: { duration: 0.12 } }}
+                      transition={{ duration: 0.18, ease: [0.22, 1, 0.36, 1] }}
+                      className="flex items-center gap-2"
+                    >
+                      <BouncyButton
+                        onClick={() => {
+                          setIsNewItem(true);
+                          setEditingItem({
+                            categoryId: filterCat !== 'ALL' ? filterCat : sortedCategories[0]?.id || '',
+                            name: '',
+                            description: '',
+                            ingredient: '',
+                            price: 5.0,
+                            image: '',
+                            available: true,
+                            isBestseller: false,
+                            isNew: true,
+                            rating: 4.8,
+                            variants: [],
+                          });
+                        }}
+                        className="flex-1 h-11 px-5 rounded-full bg-[#003F2F] text-[#DFAF71] text-xs sm:text-sm font-bold flex items-center justify-center gap-2 shadow-lg shadow-[#003F2F]/20 min-w-0"
+                      >
+                        <Plus className="w-4 h-4 stroke-[2.5] shrink-0" />
+                        <span className="truncate">Ajouter un article</span>
+                      </BouncyButton>
 
-                <BouncyButton
-                  onClick={() => {
-                    setIsNewItem(true);
-                    setEditingItem({
-                      categoryId: filterCat !== 'ALL' ? filterCat : sortedCategories[0]?.id || '',
-                      name: '',
-                      description: '',
-                      ingredient: '',
-                      price: 5.0,
-                      image: '',
-                      available: true,
-                      isBestseller: false,
-                      isNew: true,
-                      rating: 4.8,
-                      variants: [],
-                    });
-                  }}
-                  className="h-11 px-5 rounded-full bg-[#003F2F] text-[#DFAF71] text-xs sm:text-sm font-bold flex items-center justify-center gap-2 shadow-lg shadow-[#003F2F]/20 shrink-0"
-                >
-                  <Plus className="w-4 h-4 stroke-[2.5]" />
-                  Ajouter un article
-                </BouncyButton>
+                      <BouncyButton
+                        type="button"
+                        onClick={() => setArticleSearchExpanded(true)}
+                        aria-label="Rechercher un article"
+                        className="w-11 h-11 rounded-full glass-card border border-[#003F2F]/22 text-[#003F2F] flex items-center justify-center shadow-sm shrink-0 hover:border-[#003F2F]/45"
+                      >
+                        <motion.span
+                          whileHover={{ scale: 1.16, rotate: -10 }}
+                          whileTap={{ scale: 0.85, rotate: 14 }}
+                          transition={SPRING_BOUNCY}
+                          className="flex items-center justify-center"
+                        >
+                          <Search className="w-4.5 h-4.5" />
+                        </motion.span>
+                      </BouncyButton>
+                    </motion.div>
+                  )}
+                </AnimatePresence>
               </div>
 
               {/* Compact Structured Tri & Filtres Toggle Button */}
@@ -2701,7 +2930,13 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                         : 'glass-card text-[#003F2F] border-[#003F2F]/18'
                     }`}
                   >
-                    <SlidersHorizontal className="w-3.5 h-3.5 shrink-0" />
+                    <motion.span
+                      animate={showArticleFilters ? { rotate: 180 } : { rotate: 0 }}
+                      transition={SPRING_BOUNCY}
+                      className="inline-flex shrink-0"
+                    >
+                      <SlidersHorizontal className="w-3.5 h-3.5" />
+                    </motion.span>
                     <span>Tri & Filtres</span>
                     <span className="opacity-75 font-semibold truncate max-w-[140px]">
                       ·{' '}
@@ -2735,99 +2970,280 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                 <AnimatePresence initial={false}>
                   {showArticleFilters && (
                     <motion.div
-                      initial={{ opacity: 0, height: 0 }}
-                      animate={{ opacity: 1, height: 'auto' }}
-                      exit={{ opacity: 0, height: 0 }}
+                      initial={{ opacity: 0, height: 0, filter: 'blur(4px)' }}
+                      animate={{ opacity: 1, height: 'auto', filter: 'blur(0px)' }}
+                      exit={{ opacity: 0, height: 0, filter: 'blur(4px)' }}
                       transition={{ duration: 0.22, ease: [0.22, 1, 0.36, 1] }}
                       className="overflow-hidden"
                     >
-                      <div className="glass-card rounded-[24px] p-3.5 border border-[#003F2F]/12 space-y-3">
-                        <div className="space-y-1.5">
-                          <div className="text-[10px] font-extrabold uppercase tracking-wider text-[#BC7E34] px-1">
-                            Trier par
-                          </div>
-                          <div className="flex flex-wrap gap-1.5">
-                            {(
-                              [
-                                ['manual', 'Ordre manuel'],
-                                ['created-desc', 'Créés récents'],
-                                ['edited-desc', 'Modifiés récents'],
-                                ['name-asc', 'A – Z'],
-                                ['price-asc', 'Prix'],
-                              ] as [ItemSortMode, string][]
-                            ).map(([mode, label]) => (
-                              <BouncyButton
-                                key={mode}
-                                onClick={() => setItemSort(mode)}
-                                className={`px-3 py-1.5 rounded-full text-[11px] font-bold transition-colors ${
-                                  itemSort === mode
-                                    ? 'bg-[#003F2F] text-[#DFAF71] shadow-xs'
-                                    : 'bg-white/80 border border-[#003F2F]/12 text-[#66706B] hover:text-[#003F2F]'
-                                }`}
+                      <div className="glass-card rounded-[24px] p-3 border border-[#003F2F]/12 space-y-2">
+                        {/* Sub-Group 1: Trier par */}
+                        <div className="rounded-[18px] bg-white/65 border border-[#003F2F]/10 overflow-hidden">
+                          <button
+                            type="button"
+                            onClick={() => setOpenFilterGroup((g) => (g === 'sort' ? null : 'sort'))}
+                            aria-expanded={openFilterGroup === 'sort'}
+                            className="w-full px-3 py-2.5 flex items-center justify-between gap-2 text-left cursor-pointer"
+                          >
+                            <span className="inline-flex items-center gap-2 text-[11px] font-extrabold uppercase tracking-wider text-[#003F2F]">
+                              <motion.span
+                                animate={openFilterGroup === 'sort' ? { rotate: [0, -14, 10, 0], scale: 1.15 } : { rotate: 0, scale: 1 }}
+                                transition={SPRING_BOUNCY}
+                                className="text-[#BC7E34] inline-flex"
                               >
-                                {label}
-                              </BouncyButton>
-                            ))}
-                          </div>
+                                <Clock className="w-3.5 h-3.5" />
+                              </motion.span>
+                              <span>Trier par</span>
+                            </span>
+                            <span className="inline-flex items-center gap-1.5 text-[11px] font-bold text-[#BC7E34]">
+                              <span>
+                                {itemSort === 'manual'
+                                  ? 'Ordre manuel'
+                                  : itemSort === 'created-desc'
+                                  ? 'Créés récents'
+                                  : itemSort === 'edited-desc'
+                                  ? 'Modifiés récents'
+                                  : itemSort === 'name-asc'
+                                  ? 'A – Z'
+                                  : 'Prix'}
+                              </span>
+                              <motion.span animate={{ rotate: openFilterGroup === 'sort' ? 180 : 0 }} transition={SPRING_BOUNCY} className="inline-flex">
+                                <ChevronDown className="w-3.5 h-3.5" />
+                              </motion.span>
+                            </span>
+                          </button>
+
+                          <AnimatePresence initial={false}>
+                            {openFilterGroup === 'sort' && (
+                              <motion.div
+                                initial={{ opacity: 0, height: 0 }}
+                                animate={{ opacity: 1, height: 'auto' }}
+                                exit={{ opacity: 0, height: 0 }}
+                                transition={{ duration: 0.2 }}
+                                className="overflow-hidden"
+                              >
+                                <motion.div
+                                  initial="hidden"
+                                  animate="show"
+                                  exit="hidden"
+                                  variants={{
+                                    hidden: {},
+                                    show: { transition: { staggerChildren: 0.045 } },
+                                  }}
+                                  className="flex flex-wrap gap-1.5 px-3 pb-3 pt-1"
+                                >
+                                  {(
+                                    [
+                                      ['manual', 'Ordre manuel'],
+                                      ['created-desc', 'Créés récents'],
+                                      ['edited-desc', 'Modifiés récents'],
+                                      ['name-asc', 'A – Z'],
+                                      ['price-asc', 'Prix'],
+                                    ] as [ItemSortMode, string][]
+                                  ).map(([mode, label]) => (
+                                    <motion.div
+                                      key={mode}
+                                      variants={{
+                                        hidden: { opacity: 0, y: 6, scale: 0.9, filter: 'blur(6px)' },
+                                        show: { opacity: 1, y: 0, scale: 1, filter: 'blur(0px)' },
+                                      }}
+                                      transition={SPRING_BOUNCY}
+                                    >
+                                      <BouncyButton
+                                        onClick={() => setItemSort(mode)}
+                                        className={`px-3 py-1.5 rounded-full text-[11px] font-bold transition-colors ${
+                                          itemSort === mode
+                                            ? 'bg-[#003F2F] text-[#DFAF71] shadow-xs'
+                                            : 'bg-white border border-[#003F2F]/12 text-[#66706B] hover:text-[#003F2F]'
+                                        }`}
+                                      >
+                                        {label}
+                                      </BouncyButton>
+                                    </motion.div>
+                                  ))}
+                                </motion.div>
+                              </motion.div>
+                            )}
+                          </AnimatePresence>
                         </div>
 
-                        <div className="space-y-1.5">
-                          <div className="text-[10px] font-extrabold uppercase tracking-wider text-[#BC7E34] px-1">
-                            Catégorie
-                          </div>
-                          <div className="flex gap-1.5 overflow-x-auto no-scrollbar pb-0.5">
-                            <BouncyButton
-                              onClick={() => setFilterCat('ALL')}
-                              className={`shrink-0 px-3 py-1.5 rounded-full text-xs font-bold ${
-                                filterCat === 'ALL'
-                                  ? 'bg-[#003F2F] text-[#DFAF71]'
-                                  : 'bg-white/80 border border-[#003F2F]/12 text-[#003F2F]'
-                              }`}
-                            >
-                              Toutes ({optItems.length})
-                            </BouncyButton>
-                            {sortedCategories.map((c) => (
-                              <BouncyButton
-                                key={c.id}
-                                onClick={() => setFilterCat(c.id)}
-                                className={`shrink-0 px-3 py-1.5 rounded-full text-xs font-bold ${
-                                  filterCat === c.id
-                                    ? 'bg-[#003F2F] text-[#DFAF71]'
-                                    : 'bg-white/80 border border-[#003F2F]/12 text-[#003F2F]'
-                                }`}
+                        {/* Sub-Group 2: Catégorie */}
+                        <div className="rounded-[18px] bg-white/65 border border-[#003F2F]/10 overflow-hidden">
+                          <button
+                            type="button"
+                            onClick={() => setOpenFilterGroup((g) => (g === 'cat' ? null : 'cat'))}
+                            aria-expanded={openFilterGroup === 'cat'}
+                            className="w-full px-3 py-2.5 flex items-center justify-between gap-2 text-left cursor-pointer"
+                          >
+                            <span className="inline-flex items-center gap-2 text-[11px] font-extrabold uppercase tracking-wider text-[#003F2F]">
+                              <motion.span
+                                animate={openFilterGroup === 'cat' ? { rotate: [0, 12, -8, 0], scale: 1.15 } : { rotate: 0, scale: 1 }}
+                                transition={SPRING_BOUNCY}
+                                className="text-[#BC7E34] inline-flex"
                               >
-                                {prettifyCategoryName(c.name)} (
-                                {optItems.filter((i) => i.categoryId === c.id).length})
-                              </BouncyButton>
-                            ))}
-                          </div>
+                                <FolderKanban className="w-3.5 h-3.5" />
+                              </motion.span>
+                              <span>Catégorie</span>
+                            </span>
+                            <span className="inline-flex items-center gap-1.5 text-[11px] font-bold text-[#BC7E34] min-w-0">
+                              <span className="truncate max-w-[140px]">
+                                {filterCat === 'ALL'
+                                  ? `Toutes (${optItems.length})`
+                                  : prettifyCategoryName(catNameMap.get(filterCat) || '')}
+                              </span>
+                              <motion.span animate={{ rotate: openFilterGroup === 'cat' ? 180 : 0 }} transition={SPRING_BOUNCY} className="inline-flex shrink-0">
+                                <ChevronDown className="w-3.5 h-3.5" />
+                              </motion.span>
+                            </span>
+                          </button>
+
+                          <AnimatePresence initial={false}>
+                            {openFilterGroup === 'cat' && (
+                              <motion.div
+                                initial={{ opacity: 0, height: 0 }}
+                                animate={{ opacity: 1, height: 'auto' }}
+                                exit={{ opacity: 0, height: 0 }}
+                                transition={{ duration: 0.2 }}
+                                className="overflow-hidden"
+                              >
+                                <motion.div
+                                  initial="hidden"
+                                  animate="show"
+                                  exit="hidden"
+                                  variants={{
+                                    hidden: {},
+                                    show: { transition: { staggerChildren: 0.035 } },
+                                  }}
+                                  className="flex flex-wrap gap-1.5 px-3 pb-3 pt-1"
+                                >
+                                  <motion.div
+                                    variants={{
+                                      hidden: { opacity: 0, y: 6, scale: 0.9, filter: 'blur(6px)' },
+                                      show: { opacity: 1, y: 0, scale: 1, filter: 'blur(0px)' },
+                                    }}
+                                    transition={SPRING_BOUNCY}
+                                  >
+                                    <BouncyButton
+                                      onClick={() => setFilterCat('ALL')}
+                                      className={`px-3 py-1.5 rounded-full text-xs font-bold ${
+                                        filterCat === 'ALL'
+                                          ? 'bg-[#003F2F] text-[#DFAF71]'
+                                          : 'bg-white border border-[#003F2F]/12 text-[#003F2F]'
+                                      }`}
+                                    >
+                                      Toutes ({optItems.length})
+                                    </BouncyButton>
+                                  </motion.div>
+                                  {sortedCategories.map((c) => (
+                                    <motion.div
+                                      key={c.id}
+                                      variants={{
+                                        hidden: { opacity: 0, y: 6, scale: 0.9, filter: 'blur(6px)' },
+                                        show: { opacity: 1, y: 0, scale: 1, filter: 'blur(0px)' },
+                                      }}
+                                      transition={SPRING_BOUNCY}
+                                    >
+                                      <BouncyButton
+                                        onClick={() => setFilterCat(c.id)}
+                                        className={`px-3 py-1.5 rounded-full text-xs font-bold ${
+                                          filterCat === c.id
+                                            ? 'bg-[#003F2F] text-[#DFAF71]'
+                                            : 'bg-white border border-[#003F2F]/12 text-[#003F2F]'
+                                        }`}
+                                      >
+                                        {prettifyCategoryName(c.name)} (
+                                        {optItems.filter((i) => i.categoryId === c.id).length})
+                                      </BouncyButton>
+                                    </motion.div>
+                                  ))}
+                                </motion.div>
+                              </motion.div>
+                            )}
+                          </AnimatePresence>
                         </div>
 
-                        <div className="flex items-center justify-between gap-2 pt-1 border-t border-[#003F2F]/8">
-                          <span className="text-[10px] font-extrabold uppercase tracking-wider text-[#BC7E34] px-1">
-                            Disponibilité
-                          </span>
-                          <div className="flex items-center gap-1.5">
-                            {(
-                              [
-                                ['all', 'Tous'],
-                                ['bestsellers', 'Top'],
-                                ['unavailable', 'Épuisés'],
-                              ] as const
-                            ).map(([sKey, sLabel]) => (
-                              <BouncyButton
-                                key={sKey}
-                                onClick={() => setStockFilter(sKey)}
-                                className={`px-3 py-1 rounded-full text-[11px] font-bold ${
-                                  stockFilter === sKey
-                                    ? 'bg-[#DFAF71] text-[#003F2F]'
-                                    : 'bg-white/80 border border-[#003F2F]/12 text-[#66706B]'
-                                }`}
+                        {/* Sub-Group 3: Disponibilité */}
+                        <div className="rounded-[18px] bg-white/65 border border-[#003F2F]/10 overflow-hidden">
+                          <button
+                            type="button"
+                            onClick={() => setOpenFilterGroup((g) => (g === 'stock' ? null : 'stock'))}
+                            aria-expanded={openFilterGroup === 'stock'}
+                            className="w-full px-3 py-2.5 flex items-center justify-between gap-2 text-left cursor-pointer"
+                          >
+                            <span className="inline-flex items-center gap-2 text-[11px] font-extrabold uppercase tracking-wider text-[#003F2F]">
+                              <motion.span
+                                animate={openFilterGroup === 'stock' ? { rotate: [0, 20, -10, 0], scale: 1.18 } : { rotate: 0, scale: 1 }}
+                                transition={SPRING_BOUNCY}
+                                className="text-[#BC7E34] inline-flex"
                               >
-                                {sLabel}
-                              </BouncyButton>
-                            ))}
-                          </div>
+                                <Sparkles className="w-3.5 h-3.5" />
+                              </motion.span>
+                              <span>Disponibilité</span>
+                            </span>
+                            <span className="inline-flex items-center gap-1.5 text-[11px] font-bold text-[#BC7E34]">
+                              <span>
+                                {stockFilter === 'all'
+                                  ? 'Tous'
+                                  : stockFilter === 'bestsellers'
+                                  ? 'Top'
+                                  : 'Épuisés'}
+                              </span>
+                              <motion.span animate={{ rotate: openFilterGroup === 'stock' ? 180 : 0 }} transition={SPRING_BOUNCY} className="inline-flex">
+                                <ChevronDown className="w-3.5 h-3.5" />
+                              </motion.span>
+                            </span>
+                          </button>
+
+                          <AnimatePresence initial={false}>
+                            {openFilterGroup === 'stock' && (
+                              <motion.div
+                                initial={{ opacity: 0, height: 0 }}
+                                animate={{ opacity: 1, height: 'auto' }}
+                                exit={{ opacity: 0, height: 0 }}
+                                transition={{ duration: 0.2 }}
+                                className="overflow-hidden"
+                              >
+                                <motion.div
+                                  initial="hidden"
+                                  animate="show"
+                                  exit="hidden"
+                                  variants={{
+                                    hidden: {},
+                                    show: { transition: { staggerChildren: 0.05 } },
+                                  }}
+                                  className="flex flex-wrap gap-1.5 px-3 pb-3 pt-1"
+                                >
+                                  {(
+                                    [
+                                      ['all', 'Tous'],
+                                      ['bestsellers', 'Top'],
+                                      ['unavailable', 'Épuisés'],
+                                    ] as const
+                                  ).map(([sKey, sLabel]) => (
+                                    <motion.div
+                                      key={sKey}
+                                      variants={{
+                                        hidden: { opacity: 0, y: 6, scale: 0.9, filter: 'blur(6px)' },
+                                        show: { opacity: 1, y: 0, scale: 1, filter: 'blur(0px)' },
+                                      }}
+                                      transition={SPRING_BOUNCY}
+                                    >
+                                      <BouncyButton
+                                        onClick={() => setStockFilter(sKey)}
+                                        className={`px-3 py-1.5 rounded-full text-[11px] font-bold ${
+                                          stockFilter === sKey
+                                            ? 'bg-[#DFAF71] text-[#003F2F]'
+                                            : 'bg-white border border-[#003F2F]/12 text-[#66706B]'
+                                        }`}
+                                      >
+                                        {sLabel}
+                                      </BouncyButton>
+                                    </motion.div>
+                                  ))}
+                                </motion.div>
+                              </motion.div>
+                            )}
+                          </AnimatePresence>
                         </div>
                       </div>
                     </motion.div>
@@ -2881,65 +3297,69 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                   onReorder={handleDragReorder}
                   className="space-y-2.5 pl-0 list-none m-0"
                 >
-                  {filteredItems.map((item) => (
-                    <SortableArticleRow
-                      key={item.id}
-                      item={item}
-                      catName={catNameMap.get(item.categoryId) || 'Sans cat.'}
-                      currency={store.currency}
-                      canDragReorder
-                      sortMode={itemSort}
-                      selected={selectedItemIds.has(item.id)}
-                      onToggleSelect={() => toggleSelectionId(setSelectedItemIds, item.id)}
-                      isMenuOpen={articleMenuItem?.id === item.id}
-                      isAnyOtherDragging={Boolean(
-                        draggingArticleId && draggingArticleId !== item.id
-                      )}
-                      onDragStateChange={(drag) =>
-                        setDraggingArticleId(drag ? item.id : null)
-                      }
-                      onToggleAvailable={handleToggleAvailable}
-                      onOpenOptions={(it) =>
-                        setArticleMenuItem((prev) => (prev?.id === it.id ? null : it))
-                      }
-                      onCloseMenu={() => setArticleMenuItem(null)}
-                      onToggleBestseller={handleToggleBestseller}
-                      onDuplicate={handleDuplicateItem}
-                      onEdit={(it) => {
-                        setIsNewItem(false);
-                        setEditingItem({ ...it });
-                      }}
-                      onRequestDelete={setConfirmDeleteItem}
-                    />
-                  ))}
+                  <AnimatePresence initial={false}>
+                    {filteredItems.map((item) => (
+                      <SortableArticleRow
+                        key={item.id}
+                        item={item}
+                        catName={catNameMap.get(item.categoryId) || 'Sans cat.'}
+                        currency={store.currency}
+                        canDragReorder
+                        sortMode={itemSort}
+                        selected={selectedItemIds.has(item.id)}
+                        onToggleSelect={() => toggleSelectionId(setSelectedItemIds, item.id)}
+                        isMenuOpen={articleMenuItem?.id === item.id}
+                        isAnyOtherDragging={Boolean(
+                          draggingArticleId && draggingArticleId !== item.id
+                        )}
+                        onDragStateChange={(drag) =>
+                          setDraggingArticleId(drag ? item.id : null)
+                        }
+                        onToggleAvailable={handleToggleAvailable}
+                        onOpenOptions={(it) =>
+                          setArticleMenuItem((prev) => (prev?.id === it.id ? null : it))
+                        }
+                        onCloseMenu={() => setArticleMenuItem(null)}
+                        onToggleBestseller={handleToggleBestseller}
+                        onDuplicate={handleDuplicateItem}
+                        onEdit={(it) => {
+                          setIsNewItem(false);
+                          setEditingItem({ ...it });
+                        }}
+                        onRequestDelete={(it) => setConfirmSingleDelete({ kind: 'item', item: it })}
+                      />
+                    ))}
+                  </AnimatePresence>
                 </Reorder.Group>
               ) : (
                 <div className="space-y-2.5">
-                  {filteredItems.map((item) => (
-                    <ArticlePopoverRow
-                      key={item.id}
-                      item={item}
-                      catName={catNameMap.get(item.categoryId) || 'Sans cat.'}
-                      currency={store.currency}
-                      canDragReorder={false}
-                      sortMode={itemSort}
-                      selected={selectedItemIds.has(item.id)}
-                      onToggleSelect={() => toggleSelectionId(setSelectedItemIds, item.id)}
-                      isMenuOpen={articleMenuItem?.id === item.id}
-                      onToggleAvailable={handleToggleAvailable}
-                      onOpenOptions={(it) =>
-                        setArticleMenuItem((prev) => (prev?.id === it.id ? null : it))
-                      }
-                      onCloseMenu={() => setArticleMenuItem(null)}
-                      onToggleBestseller={handleToggleBestseller}
-                      onDuplicate={handleDuplicateItem}
-                      onEdit={(it) => {
-                        setIsNewItem(false);
-                        setEditingItem({ ...it });
-                      }}
-                      onRequestDelete={setConfirmDeleteItem}
-                    />
-                  ))}
+                  <AnimatePresence initial={false}>
+                    {filteredItems.map((item) => (
+                      <ArticlePopoverRow
+                        key={item.id}
+                        item={item}
+                        catName={catNameMap.get(item.categoryId) || 'Sans cat.'}
+                        currency={store.currency}
+                        canDragReorder={false}
+                        sortMode={itemSort}
+                        selected={selectedItemIds.has(item.id)}
+                        onToggleSelect={() => toggleSelectionId(setSelectedItemIds, item.id)}
+                        isMenuOpen={articleMenuItem?.id === item.id}
+                        onToggleAvailable={handleToggleAvailable}
+                        onOpenOptions={(it) =>
+                          setArticleMenuItem((prev) => (prev?.id === it.id ? null : it))
+                        }
+                        onCloseMenu={() => setArticleMenuItem(null)}
+                        onToggleBestseller={handleToggleBestseller}
+                        onDuplicate={handleDuplicateItem}
+                        onEdit={(it) => {
+                          setIsNewItem(false);
+                          setEditingItem({ ...it });
+                        }}
+                        onRequestDelete={(it) => setConfirmSingleDelete({ kind: 'item', item: it })}
+                      />
+                    ))}
+                  </AnimatePresence>
                 </div>
               )}
             </div>
@@ -2965,7 +3385,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
               </div>
 
               <p className="text-[11px] text-[#66706B] px-1">
-                Maintenez la poignée à gauche pour réordonner · Touchez ··· pour modifier ou supprimer.
+                Maintenez la poignée à gauche pour réordonner · Glissez à gauche ou touchez ··· pour supprimer.
               </p>
 
               <BulkSelectionBar
@@ -3005,33 +3425,35 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                 onReorder={handleDragReorderCategories}
                 className="space-y-2.5 pl-0 list-none m-0"
               >
-                {sortedCategories.map((cat) => (
-                  <SortableCategoryRow
-                    key={cat.id}
-                    cat={cat}
-                    count={optItems.filter((i) => i.categoryId === cat.id).length}
-                    selected={selectedCategoryIds.has(cat.id)}
-                    onToggleSelect={() => toggleSelectionId(setSelectedCategoryIds, cat.id)}
-                    isMenuOpen={catMenuCat?.id === cat.id}
-                    isAnyOtherDragging={Boolean(
-                      draggingCategoryId && draggingCategoryId !== cat.id
-                    )}
-                    onDragStateChange={(drag) =>
-                      setDraggingCategoryId(drag ? cat.id : null)
-                    }
-                    onToggleVisible={handleToggleCatVisible}
-                    onOpenOptions={(c) =>
-                      setCatMenuCat((prev) => (prev?.id === c.id ? null : c))
-                    }
-                    onCloseMenu={() => setCatMenuCat(null)}
-                    onMoveCategory={handleMoveCategory}
-                    onDeleteCategory={handleDeleteCategory}
-                    onEdit={(c) => {
-                      setIsNewCat(false);
-                      setEditingCat({ ...c });
-                    }}
-                  />
-                ))}
+                <AnimatePresence initial={false}>
+                  {sortedCategories.map((cat) => (
+                    <SortableCategoryRow
+                      key={cat.id}
+                      cat={cat}
+                      count={optItems.filter((i) => i.categoryId === cat.id).length}
+                      selected={selectedCategoryIds.has(cat.id)}
+                      onToggleSelect={() => toggleSelectionId(setSelectedCategoryIds, cat.id)}
+                      isMenuOpen={catMenuCat?.id === cat.id}
+                      isAnyOtherDragging={Boolean(
+                        draggingCategoryId && draggingCategoryId !== cat.id
+                      )}
+                      onDragStateChange={(drag) =>
+                        setDraggingCategoryId(drag ? cat.id : null)
+                      }
+                      onToggleVisible={handleToggleCatVisible}
+                      onOpenOptions={(c) =>
+                        setCatMenuCat((prev) => (prev?.id === c.id ? null : c))
+                      }
+                      onCloseMenu={() => setCatMenuCat(null)}
+                      onMoveCategory={handleMoveCategory}
+                      onDeleteCategory={handleDeleteCategory}
+                      onEdit={(c) => {
+                        setIsNewCat(false);
+                        setEditingCat({ ...c });
+                      }}
+                    />
+                  ))}
+                </AnimatePresence>
               </Reorder.Group>
             </div>
           )}
@@ -3043,39 +3465,13 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                 <h2 className="text-lg font-bold text-[#003F2F]">
                   Service en Salle &amp; Commandes (<RollingNumber value={orders.length} />)
                 </h2>
-                <div className="flex flex-wrap items-center gap-1.5">
-                  <BouncyButton
-                    type="button"
-                    onClick={() => setScannerOpen(true)}
-                    className="px-3 py-2 rounded-full bg-[#003F2F] text-[#DFAF71] text-xs font-extrabold flex items-center gap-1.5 shadow-sm"
-                  >
-                    <QrCode className="w-3.5 h-3.5" />
-                    Scanner Fidélité
-                  </BouncyButton>
-                  <BouncyButton
-                    type="button"
-                    onClick={() => {
-                      setTab('settings');
-                      setOpenSettingSection('qr');
-                    }}
-                    className="px-3 py-2 rounded-full glass-card border border-[#003F2F]/18 text-xs font-bold text-[#003F2F] flex items-center gap-1.5"
-                  >
-                    <QrCode className="w-3.5 h-3.5 text-[#BC7E34]" />
-                    QR Tables
-                  </BouncyButton>
-                  <BouncyButton
-                    onClick={() => loadOrders(false)}
-                    className="px-3.5 py-2 rounded-full glass-card border border-[#003F2F]/18 text-xs font-bold text-[#003F2F] flex items-center gap-1.5"
-                  >
-                    <RefreshCw className={`w-3.5 h-3.5 ${loadingOrders ? 'animate-spin' : ''}`} />
-                    Actualiser
-                  </BouncyButton>
-                </div>
-              </div>
-
-              <div className="rounded-full bg-[#003F2F]/[0.05] border border-[#003F2F]/10 px-3.5 py-1.5 text-[11px] font-semibold text-[#003F2F]/80 flex items-center gap-2 w-fit">
-                <Clock className="w-3.5 h-3.5 text-[#BC7E34] shrink-0" />
-                <span>Effacement automatique quotidien à 04h30 (commandes et historique d’appels)</span>
+                <BouncyButton
+                  onClick={() => loadOrders(false)}
+                  className="px-3.5 py-2 rounded-full glass-card border border-[#003F2F]/18 text-xs font-bold text-[#003F2F] flex items-center gap-1.5 shrink-0"
+                >
+                  <RefreshCw className={`w-3.5 h-3.5 ${loadingOrders ? 'animate-spin' : ''}`} />
+                  Actualiser
+                </BouncyButton>
               </div>
 
               {loadingOrders && orders.length === 0 && waiterCalls.length === 0 ? (
@@ -3086,14 +3482,16 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                     const activeCalls = waiterCalls.filter((c) => c.status !== 'resolved');
                     const resolvedCalls = waiterCalls.filter((c) => c.status === 'resolved');
                     const renderCallCard = (call: WaiterCall) => (
-                      <div
+                      <SwipeLeftDeleteSurface
                         key={call.id}
-                        className={`rounded-2xl p-3 border flex items-start justify-between gap-2 ${
+                        roundedClass="rounded-2xl"
+                        onSwipeDelete={() => handleDeleteWaiterCall(call)}
+                        surfaceClass={`p-3 border flex items-start justify-between gap-2 ${
                           call.status === 'pending'
-                            ? 'bg-[#6A1413]/12 border-[#6A1413]/35'
+                            ? 'bg-[#FDF4F4] border-[#6A1413]/35'
                             : call.status === 'acknowledged'
-                            ? 'bg-[#DFAF71]/25 border-[#BC7E34]/35'
-                            : 'bg-white/75 border-[#003F2F]/10 opacity-75'
+                            ? 'bg-[#FBF3E4] border-[#BC7E34]/35'
+                            : 'bg-[#F8F8F4] border-[#003F2F]/10 opacity-85'
                         }`}
                       >
                         <div className="space-y-0.5 min-w-0">
@@ -3131,10 +3529,10 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                             className="w-7 h-7 rounded-full bg-[#6A1413]/10 text-[#6A1413] flex items-center justify-center"
                             aria-label="Supprimer appel"
                           >
-                            <Trash2 className="w-3 h-3" />
+                            <AnimatedTrashIcon className="w-3 h-3" />
                           </BouncyButton>
                         </div>
-                      </div>
+                      </SwipeLeftDeleteSurface>
                     );
 
                     return (
@@ -3146,7 +3544,9 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                               Appels en Salle Actifs ({activeCalls.length})
                             </div>
                             <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
-                              {activeCalls.map(renderCallCard)}
+                              <AnimatePresence initial={false}>
+                                {activeCalls.map(renderCallCard)}
+                              </AnimatePresence>
                             </div>
                           </div>
                         )}
@@ -3157,7 +3557,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                             onToggle={() => setShowResolvedWaiters((v) => !v)}
                             icon={<Bell className="w-4 h-4" />}
                             title={`Historique Appels Résolus (${resolvedCalls.length})`}
-                            subtitle="Effacé automatiquement à 04h30 · Touchez pour consulter ou vider"
+                            subtitle="Touchez pour consulter ou vider"
                           >
                             <div className="flex items-center justify-end">
                               <BouncyButton
@@ -3171,12 +3571,14 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                                 }
                                 className="px-3 py-1.5 rounded-full bg-[#6A1413]/10 text-[#6A1413] text-[11px] font-extrabold flex items-center gap-1.5"
                               >
-                                <Trash2 className="w-3.5 h-3.5" />
+                                <AnimatedTrashIcon className="w-3.5 h-3.5" />
                                 Tout effacer ({resolvedCalls.length})
                               </BouncyButton>
                             </div>
                             <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
-                              {resolvedCalls.map(renderCallCard)}
+                              <AnimatePresence initial={false}>
+                                {resolvedCalls.map(renderCallCard)}
+                              </AnimatePresence>
                             </div>
                           </AdminSectionToggleCard>
                         )}
@@ -3226,89 +3628,92 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                       />
 
                       <div className="grid grid-cols-1 md:grid-cols-2 gap-3.5">
-                        {orders.map((ord) => {
-                          const checked = selectedOrderIds.has(ord.id);
-                          return (
-                            <div
-                              key={ord.id}
-                              data-testid="order-admin-card"
-                              className={`glass-card rounded-[24px] p-4 space-y-3 transition-all ${
-                                checked ? 'ring-2 ring-[#003F2F]/65 bg-[#003F2F]/[0.03]' : ''
-                              }`}
-                            >
-                              <div className="flex items-start justify-between gap-2">
-                                <div className="flex items-start gap-2.5 min-w-0">
-                                  <div className="pt-0.5">
-                                    <RowSelectCheckbox
-                                      checked={checked}
-                                      onToggle={() => toggleSelectionId(setSelectedOrderIds, ord.id)}
-                                      label={`Ticket #${ord.orderNumber}`}
-                                    />
-                                  </div>
-                                  <div className="min-w-0">
-                                    <span className="text-xs font-extrabold uppercase tracking-wider text-[#BC7E34]">
-                                      Ticket #{ord.orderNumber} ·{' '}
-                                      {ord.serviceMode === 'counter'
-                                        ? 'Comptoir'
-                                        : `Table ${ord.tableNumber}`}
-                                    </span>
-                                    <div className="text-[11px] text-[#66706B]">
-                                      {new Date(ord.createdAt).toLocaleString('fr-FR')}
+                        <AnimatePresence initial={false}>
+                          {orders.map((ord) => {
+                            const checked = selectedOrderIds.has(ord.id);
+                            return (
+                              <SwipeLeftDeleteSurface
+                                key={ord.id}
+                                testId="order-admin-card"
+                                onSwipeDelete={() => setConfirmSingleDelete({ kind: 'order', ord })}
+                                surfaceClass={`glass-card bg-[#FAF9F5] p-4 space-y-3 ${
+                                  checked ? 'ring-2 ring-[#003F2F]/65 bg-[#F4F7F5]' : ''
+                                }`}
+                              >
+                                <div className="flex items-start justify-between gap-2">
+                                  <div className="flex items-start gap-2.5 min-w-0">
+                                    <div className="pt-0.5">
+                                      <RowSelectCheckbox
+                                        checked={checked}
+                                        onToggle={() => toggleSelectionId(setSelectedOrderIds, ord.id)}
+                                        label={`Ticket #${ord.orderNumber}`}
+                                      />
+                                    </div>
+                                    <div className="min-w-0">
+                                      <span className="text-xs font-extrabold uppercase tracking-wider text-[#BC7E34]">
+                                        Ticket #{ord.orderNumber} ·{' '}
+                                        {ord.serviceMode === 'counter'
+                                          ? 'Comptoir'
+                                          : `Table ${ord.tableNumber}`}
+                                      </span>
+                                      <div className="text-[11px] text-[#66706B]">
+                                        {new Date(ord.createdAt).toLocaleString('fr-FR')}
+                                      </div>
                                     </div>
                                   </div>
+                                  <span className="text-lg font-extrabold text-[#003F2F] shrink-0">
+                                    {formatDT(ord.total, store.currency)}
+                                  </span>
                                 </div>
-                                <span className="text-lg font-extrabold text-[#003F2F] shrink-0">
-                                  {formatDT(ord.total, store.currency)}
-                                </span>
-                              </div>
 
-                              <div className="space-y-1 text-xs text-[#003F2F]/90 bg-[#003F2F]/4 rounded-2xl p-3">
-                                {ord.items.map((it, idx) => (
-                                  <div
-                                    key={it.cartKey || `${ord.id}-${idx}`}
-                                    className="flex justify-between"
-                                  >
-                                    <span>
-                                      {it.quantity} × {it.name}
-                                      {Array.isArray(it.extras) && it.extras.length > 0
-                                        ? ` (+${it.extras.map((e) => e.name).join(', ')})`
-                                        : ''}
-                                    </span>
-                                  </div>
-                                ))}
-                                {ord.note && (
-                                  <div className="pt-1 text-[11px] italic text-[#6A1413]">
-                                    Note : {ord.note}
-                                  </div>
-                                )}
-                              </div>
+                                <div className="space-y-1 text-xs text-[#003F2F]/90 bg-[#003F2F]/4 rounded-2xl p-3">
+                                  {ord.items.map((it, idx) => (
+                                    <div
+                                      key={it.cartKey || `${ord.id}-${idx}`}
+                                      className="flex justify-between"
+                                    >
+                                      <span>
+                                        {it.quantity} × {it.name}
+                                        {Array.isArray(it.extras) && it.extras.length > 0
+                                          ? ` (+${it.extras.map((e) => e.name).join(', ')})`
+                                          : ''}
+                                      </span>
+                                    </div>
+                                  ))}
+                                  {ord.note && (
+                                    <div className="pt-1 text-[11px] italic text-[#6A1413]">
+                                      Note : {ord.note}
+                                    </div>
+                                  )}
+                                </div>
 
-                              <div className="grid grid-cols-3 gap-2 pt-1">
-                                {(
-                                  [
-                                    ['pending', 'Reçue'],
-                                    ['preparing', 'En prép.'],
-                                    ['served', 'Servie'],
-                                  ] as const
-                                ).map(([st, label]) => (
-                                  <BouncyButton
-                                    key={st}
-                                    onClick={() => handleOrderStatus(ord, st)}
-                                    className={`py-2 px-2.5 rounded-full text-xs font-bold transition-colors ${
-                                      ord.status === st
-                                        ? st === 'served'
-                                          ? 'bg-[#61CE70] text-[#003F2F] shadow-sm'
-                                          : 'bg-[#003F2F] text-[#DFAF71] shadow-sm'
-                                        : 'bg-[#003F2F]/6 text-[#66706B] hover:bg-[#003F2F]/12'
-                                    }`}
-                                  >
-                                    {label}
-                                  </BouncyButton>
-                                ))}
-                              </div>
-                            </div>
-                          );
-                        })}
+                                <div className="grid grid-cols-3 gap-2 pt-1">
+                                  {(
+                                    [
+                                      ['pending', 'Reçue'],
+                                      ['preparing', 'En prép.'],
+                                      ['served', 'Servie'],
+                                    ] as const
+                                  ).map(([st, label]) => (
+                                    <BouncyButton
+                                      key={st}
+                                      onClick={() => handleOrderStatus(ord, st)}
+                                      className={`py-2 px-2.5 rounded-full text-xs font-bold transition-colors ${
+                                        ord.status === st
+                                          ? st === 'served'
+                                            ? 'bg-[#61CE70] text-[#003F2F] shadow-sm'
+                                            : 'bg-[#003F2F] text-[#DFAF71] shadow-sm'
+                                          : 'bg-[#003F2F]/6 text-[#66706B] hover:bg-[#003F2F]/12'
+                                      }`}
+                                    >
+                                      {label}
+                                    </BouncyButton>
+                                  ))}
+                                </div>
+                              </SwipeLeftDeleteSurface>
+                            );
+                          })}
+                        </AnimatePresence>
                       </div>
                     </>
                   )}
@@ -3397,24 +3802,43 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                   title={`1. Membres & Tampons en Caisse (${loyaltyMembers.length})`}
                   subtitle="Scanner le QR client, ajouter un tampon ou valider un cadeau"
                 >
-                  <div className="flex flex-col sm:flex-row gap-2">
-                    <div className="relative flex-1 flex items-center">
-                      <Search className="w-4 h-4 text-[#66706B] absolute left-4 pointer-events-none" />
+                  <div className="flex items-center gap-2">
+                    <div className="relative flex-[4] min-w-0 flex items-center group">
+                      <motion.span
+                        animate={memberSearch ? { scale: [1, 1.18, 1], rotate: -10 } : { scale: 1, rotate: 0 }}
+                        transition={SPRING_BOUNCY}
+                        className="absolute left-3.5 pointer-events-none flex items-center justify-center text-[#003F2F]/70"
+                      >
+                        <Search className="w-4 h-4" />
+                      </motion.span>
                       <input
                         type="text"
                         value={memberSearch}
                         onChange={(e) => setMemberSearch(e.target.value)}
-                        placeholder="Rechercher membre par nom, e-mail ou N° carte..."
-                        className="w-full h-11 pl-10 pr-4 rounded-full glass-panel border border-[#003F2F]/22 text-sm text-[#003F2F] focus:outline-none focus:border-[#003F2F]/60"
+                        placeholder="Nom, e-mail ou N° carte..."
+                        className="w-full h-11 pl-10 pr-8 rounded-full glass-panel border border-[#003F2F]/22 text-sm text-[#003F2F] focus:outline-none focus:border-[#003F2F]/60"
                       />
+                      {memberSearch && (
+                        <button
+                          type="button"
+                          onClick={() => setMemberSearch('')}
+                          aria-label="Effacer recherche membre"
+                          className="absolute right-2.5 w-6 h-6 rounded-full flex items-center justify-center text-[#66706B]"
+                        >
+                          <X className="w-3.5 h-3.5" />
+                        </button>
+                      )}
                     </div>
                     <BouncyButton
                       type="button"
                       onClick={() => setScannerOpen(true)}
-                      className="h-11 px-4 rounded-full bg-[#003F2F] text-[#DFAF71] text-xs font-extrabold flex items-center justify-center gap-1.5 shadow-sm shrink-0"
+                      aria-label="Scanner Carte QR"
+                      className="flex-1 min-w-[78px] max-w-[116px] h-11 px-3 rounded-full bg-[#003F2F] text-[#DFAF71] text-xs font-extrabold flex items-center justify-center gap-1.5 shadow-sm shrink-0"
                     >
-                      <QrCode className="w-4 h-4" />
-                      Scanner Carte QR
+                      <motion.span whileTap={{ scale: 0.85, rotate: 8 }} transition={SPRING_BOUNCY} className="inline-flex shrink-0">
+                        <QrCode className="w-4 h-4" />
+                      </motion.span>
+                      <span className="truncate">Scan QR</span>
                     </BouncyButton>
                   </div>
 
@@ -3607,14 +4031,9 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                         ))}
                       </div>
 
-                      {emailStatus.senderIsSandbox && (
-                        <p className="text-[10px] leading-snug text-[#8C5B1A] bg-[#DFAF71]/20 rounded-xl px-2.5 py-1.5">
-                          Expéditeur Resend sandbox ({emailStatus.fromAddress}). Ajoutez EMAIL_FROM sur domaine vérifié ou Gmail SMTP pour afficher le logo sur l’avatar expéditeur.
-                        </p>
-                      )}
                     </div>
 
-                    <div className="flex flex-col sm:flex-row gap-2">
+                    <div className="grid grid-cols-2 gap-2">
                       <BouncyButton
                         onClick={async () => {
                           if (runningCampaigns) return;
@@ -3634,17 +4053,17 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                           }
                         }}
                         disabled={runningCampaigns}
-                        className="flex-1 py-3 px-4 rounded-full bg-gradient-to-r from-[#003F2F] to-[#1D352B] text-[#DFAF71] font-extrabold text-xs shadow-md flex items-center justify-center gap-2 disabled:opacity-60"
+                        className="py-3 px-3 rounded-full bg-gradient-to-r from-[#003F2F] to-[#1D352B] text-[#DFAF71] font-extrabold text-[11px] shadow-md flex items-center justify-center gap-1.5 disabled:opacity-60 min-w-0"
                       >
-                        <Sparkles className="w-4 h-4 shrink-0" />
-                        {runningCampaigns
-                          ? 'Exécution du funnel de rétention...'
-                          : selectedTemplateKey === 'auto'
-                          ? 'Lancer Campagne Auto Multi-Scénarios'
-                          : `Envoyer : ${
-                              campaignTemplates.find((t) => t.key === selectedTemplateKey)?.label ||
-                              selectedTemplateKey
-                            }`}
+                        <Sparkles className="w-3.5 h-3.5 shrink-0" />
+                        <span className="truncate">
+                          {runningCampaigns
+                            ? 'Envoi...'
+                            : selectedTemplateKey === 'auto'
+                            ? 'Campagne Auto'
+                            : campaignTemplates.find((t) => t.key === selectedTemplateKey)?.label ||
+                              selectedTemplateKey}
+                        </span>
                       </BouncyButton>
 
                       <BouncyButton
@@ -3674,10 +4093,12 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                             setTestingProximity(false);
                           }
                         }}
-                        className="py-3 px-4 rounded-full glass-card border border-[#003F2F]/20 text-[#003F2F] font-bold text-xs flex items-center justify-center gap-1.5 shrink-0 disabled:opacity-50"
+                        className="py-3 px-3 rounded-full glass-card border border-[#003F2F]/20 text-[#003F2F] font-bold text-[11px] flex items-center justify-center gap-1.5 disabled:opacity-50 min-w-0"
                       >
-                        <MapPin className="w-3.5 h-3.5 text-[#BC7E34]" />
-                        {testingProximity ? 'GPS...' : 'Simuler Proximité GPS'}
+                        <MapPin className="w-3.5 h-3.5 text-[#BC7E34] shrink-0" />
+                        <span className="truncate">
+                          {testingProximity ? 'GPS...' : 'Proximité GPS'}
+                        </span>
                       </BouncyButton>
                     </div>
 
@@ -3745,7 +4166,8 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                   <form
                     onSubmit={async (e) => {
                       e.preventDefault();
-                      if (!notifTitle.trim() || !notifMessage.trim()) return;
+                      if (broadcastSending || !notifTitle.trim() || !notifMessage.trim()) return;
+                      setBroadcastSending(true);
                       try {
                         const res = await api.sendLoyaltyNotification({
                           memberId: notifTarget,
@@ -3764,6 +4186,8 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                         );
                       } catch (err) {
                         showFailure(err instanceof Error ? err.message : 'Échec envoi campagne');
+                      } finally {
+                        setBroadcastSending(false);
                       }
                     }}
                     className="space-y-3"
@@ -3861,10 +4285,31 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                     />
                     <BouncyButton
                       type="submit"
-                      className="w-full py-3 rounded-full bg-[#6A1413] text-white font-bold text-xs shadow-md flex items-center justify-center gap-2"
+                      disabled={broadcastSending}
+                      className="w-full py-3 rounded-full bg-[#6A1413] text-white font-bold text-xs shadow-md flex items-center justify-center gap-2 disabled:opacity-65 overflow-hidden"
                     >
-                      <Send className="w-3.5 h-3.5 text-[#DFAF71]" />
-                      Diffuser campagne ({loyaltyNotifications.length} envoyées)
+                      <motion.span
+                        animate={
+                          broadcastSending
+                            ? { x: [0, 8, -4, 0], y: [0, -8, 2, 0], rotate: [0, -18, 0] }
+                            : { x: 0, y: 0, rotate: 0 }
+                        }
+                        whileHover={{ x: 3, y: -2, rotate: -10 }}
+                        whileTap={{ x: 6, y: -6, scale: 0.9 }}
+                        transition={
+                          broadcastSending
+                            ? { duration: 0.65, repeat: Infinity, ease: 'easeInOut' }
+                            : SPRING_BOUNCY
+                        }
+                        className="inline-flex shrink-0"
+                      >
+                        <Send className="w-3.5 h-3.5 text-[#DFAF71]" />
+                      </motion.span>
+                      <span>
+                        {broadcastSending
+                          ? 'Diffusion en cours...'
+                          : `Diffuser campagne (${loyaltyNotifications.length} envoyées)`}
+                      </span>
                     </BouncyButton>
                   </form>
                 </AdminSectionToggleCard>
@@ -4010,36 +4455,6 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
           {/* TAB 5: CLEAN MODULAR SETTINGS ACCORDION + ADMIN PASSWORD + MOBILE TIMETABLE */}
           {tab === 'settings' && (
             <div className="space-y-3.5 max-w-2xl mx-auto">
-              <BouncyButton
-                type="button"
-                onClick={() => {
-                  setOpenSettingSection('qr');
-                  requestAnimationFrame(() => {
-                    document
-                      .querySelector('[data-testid="table-qr-section-card"]')
-                      ?.scrollIntoView({ behavior: 'smooth', block: 'start' });
-                  });
-                }}
-                className="w-full rounded-[24px] bg-[#003F2F] text-white p-3.5 flex items-center justify-between gap-3 shadow-md border border-[#DFAF71]/25"
-              >
-                <div className="flex items-center gap-3 min-w-0 text-start">
-                  <div className="w-9 h-9 rounded-full bg-[#DFAF71] text-[#003F2F] flex items-center justify-center shrink-0">
-                    <QrCode className="w-4.5 h-4.5" />
-                  </div>
-                  <div className="min-w-0">
-                    <div className="text-xs font-extrabold text-[#DFAF71] truncate">
-                      QR Codes &amp; Liens des Tables (01 → {String(storeDraft.tableCount || 20).padStart(2, '0')})
-                    </div>
-                    <div className="text-[11px] text-white/80 truncate">
-                      Touchez ici pour ouvrir / copier les liens ?table=01… et télécharger les QR
-                    </div>
-                  </div>
-                </div>
-                <span className="px-3 py-1 rounded-full bg-white/15 text-[10px] font-extrabold text-[#DFAF71] shrink-0">
-                  Ouvrir
-                </span>
-              </BouncyButton>
-
               <form onSubmit={handleSaveSettings} className="space-y-3">
                 {/* SECTION 1: Identity */}
                 <div className="glass-card rounded-[28px] overflow-hidden border border-[#003F2F]/12">
@@ -4704,20 +5119,6 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                 <h2 className="text-2xl font-extrabold text-[#003F2F]">
                   Appel en Salle !
                 </h2>
-                {soundEnabled && audioBlocked && (
-                  <BouncyButton
-                    type="button"
-                    onClick={(e) => {
-                      e.stopPropagation();
-                      unlockAudioEngine({ skipElPrime: true });
-                      void fireSonarNow();
-                    }}
-                    className="mx-auto px-3.5 py-1.5 rounded-full bg-[#6A1413] text-[#DFAF71] text-[11px] font-extrabold inline-flex items-center gap-1.5 shadow-sm"
-                  >
-                    <Volume2 className="w-3.5 h-3.5" />
-                    Touchez pour activer le bip sonore
-                  </BouncyButton>
-                )}
               </div>
 
               <div className="space-y-2.5 max-h-60 overflow-y-auto no-scrollbar text-start">
@@ -4772,35 +5173,42 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
         )}
       </AnimatePresence>
 
-      {/* ============ REAL SWIPE-TO-DELETE CONFIRMATION POP-UP ============ */}
+      {/* ============ UNIFIED SLIDE-TO-DELETE VERIFIER POP-UP ============ */}
       <AnimatePresence>
-        {confirmDeleteItem && (
+        {confirmSingleDelete && (
           <motion.div
             initial={{ opacity: 0 }}
             animate={{ opacity: 1 }}
             exit={{ opacity: 0 }}
-            onClick={() => setConfirmDeleteItem(null)}
+            onClick={() => setConfirmSingleDelete(null)}
             className="fixed inset-0 z-[80] bg-black/60 backdrop-blur-sm flex items-center justify-center p-4"
           >
             <motion.div
-              initial={{ scale: 0.9, y: 14 }}
-              animate={{ scale: 1, y: 0 }}
-              exit={{ scale: 0.9, y: 14 }}
+              initial={{ scale: 0.9, y: 14, filter: 'blur(4px)' }}
+              animate={{ scale: 1, y: 0, filter: 'blur(0px)' }}
+              exit={{ scale: 0.9, y: 14, filter: 'blur(4px)' }}
               transition={SPRING_BOUNCY}
               onClick={(e) => e.stopPropagation()}
+              data-testid="single-delete-confirm-modal"
               className="w-full max-w-sm rounded-[28px] bg-[#FAF9F5] border border-[#6A1413]/25 p-5 shadow-2xl space-y-4"
             >
               <div className="flex items-center gap-3">
                 <div className="w-14 h-14 rounded-2xl overflow-hidden bg-[#EFECE4] shrink-0">
-                  {confirmDeleteItem.image ? (
+                  {confirmSingleDelete.kind === 'item' && confirmSingleDelete.item.image ? (
                     <img
-                      src={confirmDeleteItem.image}
-                      alt={confirmDeleteItem.name}
+                      src={confirmSingleDelete.item.image}
+                      alt={confirmSingleDelete.item.name}
+                      className="w-full h-full object-cover"
+                    />
+                  ) : confirmSingleDelete.kind === 'category' && confirmSingleDelete.cat.image ? (
+                    <img
+                      src={confirmSingleDelete.cat.image}
+                      alt={confirmSingleDelete.cat.name}
                       className="w-full h-full object-cover"
                     />
                   ) : (
                     <div className="w-full h-full flex items-center justify-center text-[#6A1413]">
-                      <Trash2 className="w-5 h-5" />
+                      <AnimatedTrashIcon active className="w-5 h-5" />
                     </div>
                   )}
                 </div>
@@ -4809,30 +5217,49 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                     Confirmation de suppression
                   </span>
                   <h3 className="text-base font-extrabold text-[#003F2F] truncate">
-                    {confirmDeleteItem.name}
+                    {confirmSingleDelete.kind === 'item'
+                      ? confirmSingleDelete.item.name
+                      : confirmSingleDelete.kind === 'category'
+                      ? confirmSingleDelete.cat.name
+                      : confirmSingleDelete.kind === 'order'
+                      ? `Ticket #${confirmSingleDelete.ord.orderNumber}`
+                      : `Table ${confirmSingleDelete.call.tableNumber}`}
                   </h3>
                   <p className="text-xs font-bold text-[#BC7E34]">
-                    {formatDT(confirmDeleteItem.price, store.currency)}
+                    {confirmSingleDelete.kind === 'item'
+                      ? formatDT(confirmSingleDelete.item.price, store.currency)
+                      : confirmSingleDelete.kind === 'category'
+                      ? `${optItems.filter((i) => i.categoryId === confirmSingleDelete.cat.id).length} article(s)`
+                      : confirmSingleDelete.kind === 'order'
+                      ? formatDT(confirmSingleDelete.ord.total, store.currency)
+                      : confirmSingleDelete.call.reason}
                   </p>
                 </div>
               </div>
 
               <p className="text-xs text-[#66706B] leading-relaxed">
-                Voulez-vous vraiment supprimer définitivement cet article du menu ?
+                {confirmSingleDelete.kind === 'item'
+                  ? 'Voulez-vous vraiment supprimer définitivement cet article du menu ?'
+                  : confirmSingleDelete.kind === 'category'
+                  ? `Voulez-vous supprimer définitivement la catégorie « ${confirmSingleDelete.cat.name} » ?`
+                  : confirmSingleDelete.kind === 'order'
+                  ? `Voulez-vous supprimer définitivement la commande #${confirmSingleDelete.ord.orderNumber} ?`
+                  : `Voulez-vous supprimer cet appel serveur de la Table ${confirmSingleDelete.call.tableNumber} ?`}
               </p>
 
               <div className="grid grid-cols-2 gap-2.5 pt-1">
                 <BouncyButton
-                  onClick={() => setConfirmDeleteItem(null)}
-                  className="py-3 rounded-full glass-card border border-[#003F2F]/15 text-xs font-bold text-[#003F2F]"
+                  onClick={() => setConfirmSingleDelete(null)}
+                  className="py-3 px-3 rounded-full glass-card border border-[#003F2F]/15 text-[11px] font-bold text-[#003F2F] whitespace-nowrap"
                 >
                   Annuler
                 </BouncyButton>
                 <BouncyButton
-                  onClick={() => handleConfirmDeleteReal(confirmDeleteItem)}
-                  className="py-3 rounded-full bg-[#6A1413] text-white text-xs font-extrabold shadow-md"
+                  onClick={handleConfirmSingleDelete}
+                  className="py-3 px-3 rounded-full bg-[#6A1413] text-white text-[11px] font-extrabold shadow-md flex items-center justify-center gap-1.5 whitespace-nowrap"
                 >
-                  Supprimer pour de vrai
+                  <AnimatedTrashIcon className="w-3.5 h-3.5" />
+                  <span>Supprimer pour de vrai</span>
                 </BouncyButton>
               </div>
             </motion.div>

@@ -36,18 +36,18 @@ export const FloatingDock: React.FC<FloatingDockProps> = ({
         aria-label="Navigation principale"
         className="pointer-events-auto relative rounded-full px-4 py-2.5 h-[62px] flex items-center justify-between gap-2 w-[244px] overflow-visible drop-shadow-[0_18px_36px_rgba(0,40,30,0.22)]"
       >
-        {/* Clipped frosted glass surface using inline path() so Blink/Chromium preserves backdrop-filter blur */}
+        {/* Clipped frosted glass surface using inline path() so Blink/Chromium preserves bold backdrop-filter blur */}
         <div
           aria-hidden="true"
           className="absolute inset-0 pointer-events-none"
           style={{
-            backgroundColor: 'rgba(255, 255, 255, 0.56)',
+            backgroundColor: 'rgba(255, 255, 255, 0.46)',
             WebkitClipPath:
               "path('M 31 0 L 68 0 C 87 0, 95 21, 122 21 C 149 21, 157 0, 176 0 L 213 0 A 31 31 0 0 1 213 62 L 31 62 A 31 31 0 0 1 31 0 Z')",
             clipPath:
               "path('M 31 0 L 68 0 C 87 0, 95 21, 122 21 C 149 21, 157 0, 176 0 L 213 0 A 31 31 0 0 1 213 62 L 31 62 A 31 31 0 0 1 31 0 Z')",
-            WebkitBackdropFilter: 'blur(36px) saturate(210%)',
-            backdropFilter: 'blur(36px) saturate(210%)',
+            WebkitBackdropFilter: 'blur(48px) saturate(235%)',
+            backdropFilter: 'blur(48px) saturate(235%)',
             transform: 'translateZ(0)',
           }}
         />
@@ -58,10 +58,9 @@ export const FloatingDock: React.FC<FloatingDockProps> = ({
           className="absolute inset-0 w-full h-full pointer-events-none"
         >
           <path
-            d="M 31 1 L 68 1 C 87 1, 95 21, 122 21 C 149 21, 157 1, 176 1 L 213 1 A 30 30 0 0 1 213 61 L 31 61 A 30 30 0 0 1 31 1 Z"
-            fill="rgba(255, 255, 255, 0.22)"
-            stroke="rgba(255, 255, 255, 0.98)"
-            strokeWidth="1.6"
+            d="M 31 0 L 68 0 C 87 0, 95 21, 122 21 C 149 21, 157 0, 176 0 L 213 0 A 31 31 0 0 1 213 62 L 31 62 A 31 31 0 0 1 31 0 Z"
+            fill="rgba(255, 255, 255, 0.14)"
+            stroke="none"
           />
         </svg>
 
