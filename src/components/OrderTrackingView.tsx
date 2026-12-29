@@ -1,7 +1,6 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import { motion } from 'framer-motion';
 import {
-  ArrowLeft,
   BellRing,
   CheckCircle2,
   ChefHat,
@@ -12,7 +11,7 @@ import {
   Utensils,
 } from 'lucide-react';
 import type { AppLang, LoyaltyMember, OrderRecord, StoreConfig } from '../types';
-import { BouncyButton, RollingDT, RollingNumber, SPRING_BOUNCY, SPRING_SMOOTH, formatDT } from './Bouncy';
+import { BackButton, BouncyButton, RollingDT, RollingNumber, SPRING_BOUNCY, SPRING_SMOOTH, formatDT } from './Bouncy';
 import { fetchOrderById } from '../services/menuApi';
 import { localizeCurrency, useT } from '../i18n';
 
@@ -124,13 +123,13 @@ export const OrderTrackingView: React.FC<OrderTrackingViewProps> = ({
       className="min-h-[100dvh] pb-20 max-w-xl mx-auto px-4 pt-5 space-y-5"
     >
       <div className="flex items-center justify-between gap-3">
-        <BouncyButton
+        <BackButton
           onClick={onBackToMenu}
+          iconClassName="w-4 h-4"
           className="px-3.5 py-2 rounded-full glass-card flex items-center gap-1.5 text-xs font-bold text-[#003F2F]"
         >
-          <ArrowLeft className="w-4 h-4 rtl:rotate-180" />
           {t.navMenu}
-        </BouncyButton>
+        </BackButton>
 
         <span className="px-3.5 py-1.5 rounded-full bg-[#003F2F] text-[#DFAF71] text-xs font-extrabold tracking-wide shadow-sm">
           #{liveOrder.orderNumber} ·{' '}

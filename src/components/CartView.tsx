@@ -1,7 +1,6 @@
 import React, { useRef, useState } from 'react';
 import { AnimatePresence, motion, useMotionValue, useTransform } from 'framer-motion';
 import {
-  ArrowLeft,
   ArrowRight,
   Coffee,
   Menu,
@@ -13,7 +12,7 @@ import {
   UtensilsCrossed,
 } from 'lucide-react';
 import type { AppLang, CartItem, StoreConfig } from '../types';
-import { BouncyButton, RollingDT, RollingNumber, SPRING_BOUNCY } from './Bouncy';
+import { BackButton, BouncyButton, RollingDT, RollingNumber, SPRING_BOUNCY } from './Bouncy';
 import { localizeCurrency, useT } from '../i18n';
 
 interface CartViewProps {
@@ -101,13 +100,11 @@ export const CartView: React.FC<CartViewProps> = ({
       {/* Top Bar */}
       <header className="sticky top-0 z-30 glass-panel border-b border-[#003F2F]/6 px-4 sm:px-6 py-3.5">
         <div className="max-w-2xl mx-auto flex items-center justify-between">
-          <BouncyButton
+          <BackButton
             onClick={onBack}
             className="w-10 h-10 rounded-full glass-card flex items-center justify-center text-[#003F2F]"
             aria-label={t.backLabel}
-          >
-            <ArrowLeft className="w-4.5 h-4.5 rtl:rotate-180" />
-          </BouncyButton>
+          />
 
           <div className="text-center">
             <h1 className="text-lg font-bold text-[#003F2F] leading-tight">{t.cartTitle}</h1>

@@ -2,7 +2,6 @@ import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { AnimatePresence, motion } from 'framer-motion';
 import QRCode from 'qrcode';
 import {
-  ArrowLeft,
   Bell,
   BellRing,
   Cake,
@@ -32,7 +31,7 @@ import type {
   LoyaltyNotification,
   StoreConfig,
 } from '../types';
-import { BouncyButton, RollingNumber, SPRING_BOUNCY, SPRING_SMOOTH } from './Bouncy';
+import { BackButton, BouncyButton, RollingNumber, SPRING_BOUNCY, SPRING_SMOOTH } from './Bouncy';
 import { useT } from '../i18n';
 import {
   fetchLoyaltyMember,
@@ -593,13 +592,11 @@ export const WalletView: React.FC<WalletViewProps> = ({
       {/* Top Wallet Header */}
       <div className="flex items-center justify-between gap-2">
         <div className="flex items-center gap-2.5">
-          <BouncyButton
+          <BackButton
             onClick={onBack}
             className="w-9 h-9 rounded-full glass-card flex items-center justify-center text-[#003F2F]"
             aria-label={t.backLabel}
-          >
-            <ArrowLeft className="w-4.5 h-4.5 rtl:rotate-180" />
-          </BouncyButton>
+          />
           <h1 className="font-serif-receipt text-[36px] leading-none text-[#121715] tracking-tight">
             {t.walletTitle}
           </h1>

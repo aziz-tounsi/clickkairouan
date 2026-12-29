@@ -434,9 +434,16 @@ export const ReceiptScreen: React.FC<ReceiptScreenProps> = ({
             >
               <BouncyButton
                 onClick={onBackToMenu}
-                className="px-6 py-2.5 rounded-full bg-white/10 text-white/85 text-xs font-semibold flex items-center gap-2 border border-white/12"
+                className="px-6 py-2.5 rounded-full bg-white/10 text-white/85 text-xs font-semibold flex items-center gap-2 border border-white/12 group"
               >
-                <RotateCcw className="w-3.5 h-3.5" />
+                <motion.span
+                  whileTap={{ rotate: -180, scale: 0.82 }}
+                  whileHover={{ rotate: -45 }}
+                  transition={SPRING_BOUNCY}
+                  className="inline-flex items-center justify-center"
+                >
+                  <RotateCcw className="w-3.5 h-3.5" />
+                </motion.span>
                 {t.navMenu}
               </BouncyButton>
             </motion.div>

@@ -1,7 +1,6 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { AnimatePresence, motion } from 'framer-motion';
 import {
-  ArrowLeft,
   Heart,
   Minus,
   Plus,
@@ -12,7 +11,7 @@ import {
   X,
 } from 'lucide-react';
 import type { AppLang, CartItem, Category, MenuItem, StoreConfig } from '../types';
-import { BouncyButton, RollingNumber, SPRING_BOUNCY, formatDT } from './Bouncy';
+import { BackButton, BouncyButton, RollingNumber, SPRING_BOUNCY, formatDT } from './Bouncy';
 import { ShimmerImage } from './Skeletons';
 import {
   localizeCategoryName,
@@ -148,13 +147,11 @@ export const BrowseView: React.FC<BrowseViewProps> = ({
         <div className="max-w-7xl mx-auto space-y-3">
           <div className="flex items-center justify-between gap-3">
             <div className="flex items-center gap-2.5 min-w-0">
-              <BouncyButton
+              <BackButton
                 onClick={onBackHome}
                 className="w-9 h-9 rounded-full glass-card flex items-center justify-center text-[#003F2F] shrink-0"
                 aria-label={t.backLabel}
-              >
-                <ArrowLeft className="w-4.5 h-4.5 rtl:rotate-180" />
-              </BouncyButton>
+              />
               <div className="min-w-0">
                 <div className="text-[11px] font-semibold uppercase tracking-wider text-[#AD6B42]">
                   {store.name}

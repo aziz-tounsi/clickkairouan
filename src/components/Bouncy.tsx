@@ -1,5 +1,6 @@
 import React, { useRef, useState } from 'react';
 import { AnimatePresence, motion, type HTMLMotionProps } from 'framer-motion';
+import { ArrowLeft } from 'lucide-react';
 
 export const SPRING_BOUNCY = {
   type: 'spring' as const,
@@ -76,6 +77,49 @@ export const BouncyButton: React.FC<BouncyButtonProps> = ({
     >
       {children}
     </motion.button>
+  );
+};
+
+interface BackButtonProps extends Omit<BouncyButtonProps, 'children'> {
+  iconClassName?: string;
+  children?: React.ReactNode;
+}
+
+/**
+ * Consistent Return button that animates its inner ArrowLeft icon inward on press/click.
+ */
+export const BackButton: React.FC<BackButtonProps> = ({
+  iconClassName = 'w-4.5 h-4.5',
+  children,
+  onClick,
+  ...rest
+}) => {
+  const [kicking, setKicking] = useState(false);
+  const isRtl = typeof document !== 'undefined' && document.documentElement.dir === 'rtl';
+
+  return (
+    <BouncyButton
+      onClick={(e) => {
+        setKicking(true);
+        setTimeout(() => setKicking(false), 320);
+        onClick?.(e);
+      }}
+      {...rest}
+    >
+      <motion.span
+        whileTap={{ x: isRtl ? 5 : -5, scale: 0.85 }}
+        animate={
+          kicking
+            ? { x: isRtl ? [0, 6, -1, 0] : [0, -6, 1, 0], scale: [1, 0.85, 1.06, 1] }
+            : { x: 0, scale: 1 }
+        }
+        transition={SPRING_BOUNCY}
+        className="inline-flex items-center justify-center shrink-0"
+      >
+        <ArrowLeft className={`${iconClassName} rtl:rotate-180`} />
+      </motion.span>
+      {children}
+    </BouncyButton>
   );
 };
 

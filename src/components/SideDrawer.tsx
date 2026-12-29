@@ -150,7 +150,7 @@ export const SideDrawer: React.FC<SideDrawerProps> = ({
                     animate={{ opacity: 1, y: 0, scale: 1, filter: 'blur(0px)' }}
                     exit={{ opacity: 0, y: -6, scale: 0.95, filter: 'blur(6px)' }}
                     transition={{ duration: 0.24, ease: [0.22, 1, 0.36, 1] }}
-                    className="glass-card rounded-2xl p-2 grid grid-cols-3 gap-1.5 border border-[#003F2F]/12 shadow-md"
+                    className="glass-card rounded-full p-2 grid grid-cols-3 gap-1.5 border border-[#003F2F]/12 shadow-md"
                   >
                     {(
                       [
@@ -165,7 +165,7 @@ export const SideDrawer: React.FC<SideDrawerProps> = ({
                           onChangeLang(code);
                           setTranslateOpen(false);
                         }}
-                        className={`py-2 rounded-xl text-xs font-bold transition-colors ${
+                        className={`py-2.5 rounded-full text-xs font-bold transition-colors ${
                           lang === code
                             ? 'bg-[#003F2F] text-[#DFAF71] shadow-xs'
                             : 'text-[#003F2F]/80 hover:bg-white'

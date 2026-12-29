@@ -628,10 +628,10 @@ export const TRANSLATIONS: Record<AppLang, Translations> = {
       sun: 'الأحد',
     },
 
-    heroTagline: 'مقهى وصالون شاي مختص — القيروان',
+    heroTagline: 'Café & Artisanat · Kairouan',
     orderNow: 'استكشف القائمة',
     quickFiltersTitle: 'الأقسام',
-    featuredTitle: 'إبداعات كليك القيروان',
+    featuredTitle: 'إبداعات Click’airouan',
     popularTitle: 'الأكثر طلباً',
     exploreCategories: 'تصفح حسب الرغبة',
     exploreMenuCta: 'عرض القائمة الكاملة',
@@ -647,10 +647,10 @@ export const TRANSLATIONS: Record<AppLang, Translations> = {
     mapDirectionsBtn: 'الموقع على خرائط غوغل',
     callUsBtn: 'الاتصال بالمقهى',
     googleReviewTitle: 'رأيك يهمنا كثيراً',
-    googleReviewSubtitle: 'شاركنا تقييمك لتجربة كليك القيروان على غوغل',
+    googleReviewSubtitle: 'شاركنا تقييمك لتجربة Click’airouan على غوغل',
     googleReviewCta: 'أضف تقييمك على غوغل',
 
-    authTitle: 'نادي كليك القيروان',
+    authTitle: 'نادي Click’airouan',
     authSubtitle: 'اجمع أختام القهوة واستمتع بعروض الأعضاء الحصرية.',
     authAccountTitle: 'مساحة العضو',
     authSignedInAs: 'تم الدخول بحساب',
@@ -728,7 +728,7 @@ export const TRANSLATIONS: Record<AppLang, Translations> = {
     trackingStepPreparing: 'قيد التحضير',
     trackingStepPreparingDesc: 'جاري استخلاص القهوة والتقديم.',
     trackingStepServed: 'جاهز للتقديم',
-    trackingStepServedDesc: 'بالصحة والراحة في كليك القيروان.',
+    trackingStepServedDesc: 'بالصحة والراحة في Click’airouan.',
     trackingNewOrderBtn: 'طلب إضافي',
     trackingHomeBtn: 'العودة للرئيسية',
 
@@ -753,7 +753,7 @@ export const TRANSLATIONS: Record<AppLang, Translations> = {
     waiterSentDesc: 'أحد أعضاء الفريق في طريقه إلى طاولتك.',
 
     walletHeaderSubtitle: 'بطاقة الوفاء والمزايا',
-    walletMemberBadge: 'عضو كليك القيروان',
+    walletMemberBadge: 'عضو Click’airouan',
     walletPointsLabel: 'نقطة',
     walletStampsLabel: 'أختام',
     walletVisitsLabel: 'زيارات',
@@ -815,13 +815,13 @@ export function localizeCategoryName(
   cat: { id: string; name: string },
   lang: AppLang
 ): string {
+  if (lang === 'fr' || lang === 'ar') return cat.name;
   const idLower = (cat.id || '').toLowerCase();
   for (const key of Object.keys(CATEGORY_MAP)) {
     if (idLower.includes(key)) {
       return CATEGORY_MAP[key][lang];
     }
   }
-  if (lang === 'fr') return cat.name;
 
   const lower = (cat.name || '').toLowerCase();
   if (lower.includes('petit') || lower.includes('déj') || lower.includes('breakfast') || lower.includes('brunch')) {
@@ -868,39 +868,27 @@ export function localizeStoreCopy(
     };
   }
   return {
-    heroTitle:
-      store.heroTitle === 'L’Art du Café Kairouanais' || !store.heroTitle
-        ? 'فن القهوة المختصة في القيروان'
-        : 'كليك القيروان — فن القهوة والذوق',
-    heroSubtitle: 'إسبريسو مختص، ماتشا يابانية، فطور شهي وأجواء راقية.',
-    tagline: 'مقهى وصالون شاي مختص — القيروان',
-    hours: 'مفتوح يومياً من 08:00 إلى 23:00',
-    receiptGreeting: 'شكراً لزيارتكم مقهى كليك القيروان.',
+    heroTitle: store.heroTitle,
+    heroSubtitle: store.heroSubtitle,
+    tagline: store.tagline,
+    hours: store.hours,
+    receiptGreeting: 'شكراً لزيارتكم Click’airouan.',
     receiptFooterNote: 'تم تحضير طلبكم طازجاً بكل عناية.',
   };
 }
 
 export function localizeItemSubtitle(item: { ingredient?: string; description?: string }, lang: AppLang): string {
   const raw = item.ingredient || item.description || '';
-  if (lang === 'fr' || !raw) return raw;
-  const lower = raw.toLowerCase();
-  if (lang === 'en') {
-    return raw
-      .replace(/Café/gi, 'Coffee')
-      .replace(/Lait/gi, 'Milk')
-      .replace(/Crème/gi, 'Cream')
-      .replace(/Chocolat/gi, 'Chocolate')
-      .replace(/Fraise/gi, 'Strawberry')
-      .replace(/Citron/gi, 'Lemon')
-      .replace(/Menthe/gi, 'Mint')
-      .replace(/Glace/gi, 'Ice cream')
-      .replace(/Miel/gi, 'Honey')
-      .replace(/Vanille/gi, 'Vanilla');
-  }
-  if (lower.includes('espresso') || lower.includes('café')) return 'تحضير بقهوة مختصة طازجة';
-  if (lower.includes('matcha')) return 'شاي ماتشا فاخر مخفوق';
-  if (lower.includes('chocolat') || lower.includes('nutella')) return 'شوكولاتة غنية محضرة طازجة';
-  if (lower.includes('fraise') || lower.includes('fruits')) return 'فواكه موسمية طازجة';
-  if (lower.includes('citron') || lower.includes('menthe')) return 'ليمون طازج وأوراق نعناع';
-  return 'وصفة كليك القيروان المميزة';
+  if (lang === 'fr' || lang === 'ar' || !raw) return raw;
+  return raw
+    .replace(/Café/gi, 'Coffee')
+    .replace(/Lait/gi, 'Milk')
+    .replace(/Crème/gi, 'Cream')
+    .replace(/Chocolat/gi, 'Chocolate')
+    .replace(/Fraise/gi, 'Strawberry')
+    .replace(/Citron/gi, 'Lemon')
+    .replace(/Menthe/gi, 'Mint')
+    .replace(/Glace/gi, 'Ice cream')
+    .replace(/Miel/gi, 'Honey')
+    .replace(/Vanille/gi, 'Vanilla');
 }

@@ -1,7 +1,6 @@
 import React, { useEffect, useState } from 'react';
 import { AnimatePresence, motion } from 'framer-motion';
 import {
-  ArrowLeft,
   Cake,
   CreditCard,
   Eye,
@@ -23,7 +22,7 @@ import type {
   LoyaltyNotification,
   StoreConfig,
 } from '../types';
-import { BouncyButton, RollingNumber, SPRING_BOUNCY, SPRING_SMOOTH } from './Bouncy';
+import { BackButton, BouncyButton, RollingNumber, SPRING_BOUNCY, SPRING_SMOOTH } from './Bouncy';
 import { useT } from '../i18n';
 import {
   authenticateLoyaltyMember,
@@ -315,13 +314,11 @@ export const ClientAuthView: React.FC<ClientAuthViewProps> = ({
     >
       {/* Clean Header */}
       <div className="flex items-center justify-between">
-        <BouncyButton
+        <BackButton
           onClick={onBack}
           className="w-9 h-9 rounded-full glass-card flex items-center justify-center text-[#003F2F]"
           aria-label={t.backLabel}
-        >
-          <ArrowLeft className="w-4.5 h-4.5 rtl:rotate-180" />
-        </BouncyButton>
+        />
 
         <img
           src={store.iconUrl || '/images/brand/clickairouan-icon.png'}
