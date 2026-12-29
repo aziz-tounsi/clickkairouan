@@ -431,6 +431,39 @@ export async function updateOrderStatus(id: string, status: OrderRecord['status'
 }
 
 // --- Waiter Calls ---
+export class WaiterPendingError extends Error {
+  activeCall?: WaiterCall;
+  constructor(message: string, activeCall?: WaiterCall) {
+    super(message);
+    this.activeCall = activeCall;
+  }
+}
+
+export async function fetchPendingWaiterCall(tableNumber: string): Promise<{
+  hasPending: boolean;
+  activeCall: WaiterCall | null;
+}> {
+  try {
+    const res = await fetch(
+      `/api/waiter-calls/table/${encodeURIComponent(tableNumber.trim() || '04')}`,
+      { cache: 'no-store' }
+    );
+    if (isJsonResponse(res) && res.ok) {
+      const data = (await res.json()) as {
+        hasPending?: boolean;
+        activeCall?: WaiterCall | null;
+      };
+      return {
+        hasPending: Boolean(data.hasPending && data.activeCall),
+        activeCall: data.activeCall || null,
+      };
+    }
+  } catch {
+    // offline fallback
+  }
+  return { hasPending: false, activeCall: null };
+}
+
 export async function createWaiterCall(payload: {
   tableNumber: string;
   reason: string;
@@ -444,16 +477,25 @@ export async function createWaiterCall(payload: {
     status: 'pending',
     createdAt: new Date().toISOString(),
   };
-  try {
-    const res = await fetch('/api/waiter-calls', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify(payload),
-    });
-    if (isJsonResponse(res)) return (await res.json()) as WaiterCall;
-  } catch {
-    // fallback
+  const res = await fetch('/api/waiter-calls', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(payload),
+  }).catch(() => null);
+
+  if (res) {
+    if (res.status === 409 && isJsonResponse(res)) {
+      const errBody = (await res.json()) as { error?: string; activeCall?: WaiterCall };
+      throw new WaiterPendingError(
+        errBody.error || 'Un appel est déjà en attente pour cette table.',
+        errBody.activeCall
+      );
+    }
+    if (isJsonResponse(res) && res.ok) {
+      return (await res.json()) as WaiterCall;
+    }
   }
+
   try {
     const prev: WaiterCall[] = JSON.parse(localStorage.getItem(LS_WAITER_CALLS_KEY) || '[]');
     localStorage.setItem(LS_WAITER_CALLS_KEY, JSON.stringify([fallback, ...prev].slice(0, 50)));

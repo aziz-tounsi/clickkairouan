@@ -1585,6 +1585,8 @@ export function createApiApp({ loadDb, saveDb, handleUpload, storageMode = 'pers
   });
 
   // --- Waiter Calls ---
+  const normalizeWaiterTable = (val) => String(val || '04').trim().toUpperCase();
+
   app.get('/api/waiter-calls', async (_req, res) => {
     const db = normalizeDb(await loadDb());
     res.json(
@@ -1594,11 +1596,39 @@ export function createApiApp({ loadDb, saveDb, handleUpload, storageMode = 'pers
     );
   });
 
+  app.get('/api/waiter-calls/table/:tableNumber', async (req, res) => {
+    const db = normalizeDb(await loadDb());
+    const targetTable = normalizeWaiterTable(req.params.tableNumber);
+    const activeCall =
+      [...db.waiterCalls]
+        .sort((a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime())
+        .find((c) => c.status === 'pending' && normalizeWaiterTable(c.tableNumber) === targetTable) ||
+      null;
+    res.json({
+      tableNumber: String(req.params.tableNumber || '').trim(),
+      hasPending: Boolean(activeCall),
+      activeCall,
+    });
+  });
+
   app.post('/api/waiter-calls', async (req, res) => {
     const db = normalizeDb(await loadDb());
+    const rawTable = String(req.body.tableNumber || '04').trim();
+    const normTable = normalizeWaiterTable(rawTable);
+    const existingPending = db.waiterCalls.find(
+      (c) => c.status === 'pending' && normalizeWaiterTable(c.tableNumber) === normTable
+    );
+    if (existingPending) {
+      return res.status(409).json({
+        error: 'Un appel est déjà en attente pour cette table.',
+        code: 'WAITER_CALL_PENDING',
+        activeCall: existingPending,
+      });
+    }
+
     const call = {
       id: `wc_${Date.now()}`,
-      tableNumber: String(req.body.tableNumber || '04').trim(),
+      tableNumber: rawTable,
       reason: String(req.body.reason || 'Besoin d’un serveur').trim(),
       note: String(req.body.note || '').trim(),
       status: 'pending',

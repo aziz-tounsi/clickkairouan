@@ -5,6 +5,7 @@ import {
   BellRing,
   Check,
   CheckCircle2,
+  Clock,
   Copy,
   Eye,
   EyeOff,
@@ -13,9 +14,9 @@ import {
   Wifi,
   X,
 } from 'lucide-react';
-import type { AppLang, StoreConfig } from '../types';
+import type { AppLang, StoreConfig, WaiterCall } from '../types';
 import { BouncyButton, SPRING_BOUNCY, SPRING_SMOOTH } from './Bouncy';
-import { createWaiterCall } from '../services/menuApi';
+import { createWaiterCall, fetchPendingWaiterCall, WaiterPendingError } from '../services/menuApi';
 import { useT } from '../i18n';
 
 interface WifiModalProps {
@@ -233,6 +234,7 @@ export const WaiterCallModal: React.FC<WaiterCallModalProps> = ({
   const [note, setNote] = useState('');
   const [sending, setSending] = useState(false);
   const [sent, setSent] = useState(false);
+  const [activePendingCall, setActivePendingCall] = useState<WaiterCall | null>(null);
 
   useEffect(() => {
     setSelectedReason(reasons[0]);
@@ -245,23 +247,51 @@ export const WaiterCallModal: React.FC<WaiterCallModalProps> = ({
     if (!open) {
       setSent(false);
       setNote('');
+      setActivePendingCall(null);
+      return;
     }
-  }, [open]);
+    let cancelled = false;
+    const syncPending = async () => {
+      const res = await fetchPendingWaiterCall(tableNumber);
+      if (!cancelled) {
+        setActivePendingCall(res.hasPending ? res.activeCall : null);
+      }
+    };
+    void syncPending();
+    const iv = setInterval(syncPending, 2500);
+    return () => {
+      cancelled = true;
+      clearInterval(iv);
+    };
+  }, [open, tableNumber]);
 
   const handleCall = async () => {
-    if (sending) return;
+    if (sending || activePendingCall) return;
     setSending(true);
     try {
-      await createWaiterCall({
+      const created = await createWaiterCall({
         tableNumber,
         reason: selectedReason,
         note: note.trim() || undefined,
       });
+      setActivePendingCall(created);
       setSent(true);
       onCalledSuccess?.(selectedReason);
       setTimeout(() => {
         onClose();
       }, 1700);
+    } catch (err) {
+      if (err instanceof WaiterPendingError) {
+        setActivePendingCall(
+          err.activeCall || {
+            id: `wc_pending_${tableNumber}`,
+            tableNumber,
+            reason: selectedReason,
+            status: 'pending',
+            createdAt: new Date().toISOString(),
+          }
+        );
+      }
     } finally {
       setSending(false);
     }
@@ -367,48 +397,77 @@ export const WaiterCallModal: React.FC<WaiterCallModalProps> = ({
                   </div>
                 </div>
 
-                <div className="space-y-2">
-                  <label className="text-[11px] font-bold uppercase tracking-wider text-[#66706B]">
-                    {t.waiterSubtitle}
-                  </label>
-                  <div className="flex flex-wrap gap-2">
-                    {reasons.map((reason) => {
-                      const active = selectedReason === reason;
-                      return (
-                        <BouncyButton
-                          key={reason}
-                          onClick={() => setSelectedReason(reason)}
-                          className={`px-3.5 py-2 rounded-full text-xs font-bold transition-all ${
-                            active
-                              ? 'bg-[#003F2F] text-white shadow-md shadow-[#003F2F]/20'
-                              : 'bg-white/90 text-[#003F2F] border border-[#003F2F]/10'
-                          }`}
-                        >
-                          {reason}
-                        </BouncyButton>
-                      );
-                    })}
-                  </div>
-                </div>
+                {activePendingCall ? (
+                  <motion.div
+                    initial={{ opacity: 0, y: 8 }}
+                    animate={{ opacity: 1, y: 0 }}
+                    transition={SPRING_SMOOTH}
+                    className="rounded-[24px] bg-[#DFAF71]/16 border border-[#BC7E34]/35 p-5 text-center space-y-3"
+                  >
+                    <div className="w-12 h-12 mx-auto rounded-full bg-[#003F2F] text-[#DFAF71] flex items-center justify-center shadow-md">
+                      <Clock className="w-5 h-5" />
+                    </div>
+                    <div className="space-y-1">
+                      <span className="inline-flex items-center gap-1.5 px-3 py-0.5 rounded-full bg-[#003F2F]/10 text-[#003F2F] text-[10px] font-extrabold uppercase tracking-wider">
+                        {t.waiterWaitingBadge}
+                      </span>
+                      <h4 className="font-serif-receipt text-2xl text-[#003F2F] pt-1">
+                        {t.waiterAlreadyPendingTitle} · {t.table} {tableNumber}
+                      </h4>
+                      <p className="text-xs text-[#66706B] leading-relaxed">
+                        {t.waiterAlreadyPendingDesc}
+                      </p>
+                    </div>
+                    <div className="text-[11px] font-bold text-[#6A1413] bg-white/80 rounded-full px-3 py-1.5 inline-block border border-[#6A1413]/15">
+                      {activePendingCall.reason}
+                    </div>
+                  </motion.div>
+                ) : (
+                  <>
+                    <div className="space-y-2">
+                      <label className="text-[11px] font-bold uppercase tracking-wider text-[#66706B]">
+                        {t.waiterSubtitle}
+                      </label>
+                      <div className="flex flex-wrap gap-2">
+                        {reasons.map((reason) => {
+                          const active = selectedReason === reason;
+                          return (
+                            <BouncyButton
+                              key={reason}
+                              onClick={() => setSelectedReason(reason)}
+                              className={`px-3.5 py-2 rounded-full text-xs font-bold transition-all ${
+                                active
+                                  ? 'bg-[#003F2F] text-white shadow-md shadow-[#003F2F]/20'
+                                  : 'bg-white/90 text-[#003F2F] border border-[#003F2F]/10'
+                              }`}
+                            >
+                              {reason}
+                            </BouncyButton>
+                          );
+                        })}
+                      </div>
+                    </div>
 
-                <div className="space-y-1.5">
-                  <input
-                    type="text"
-                    value={note}
-                    onChange={(e) => setNote(e.target.value)}
-                    placeholder={t.waiterNotePlaceholder}
-                    className="w-full rounded-2xl bg-white/90 border border-[#003F2F]/22 px-4 py-3 text-sm text-[#003F2F] placeholder:text-[#66706B]/60 focus:outline-none focus:border-[#003F2F]/60"
-                  />
-                </div>
+                    <div className="space-y-1.5">
+                      <input
+                        type="text"
+                        value={note}
+                        onChange={(e) => setNote(e.target.value)}
+                        placeholder={t.waiterNotePlaceholder}
+                        className="w-full rounded-2xl bg-white/90 border border-[#003F2F]/22 px-4 py-3 text-sm text-[#003F2F] placeholder:text-[#66706B]/60 focus:outline-none focus:border-[#003F2F]/60"
+                      />
+                    </div>
 
-                <BouncyButton
-                  onClick={handleCall}
-                  disabled={sending}
-                  className="w-full py-4 rounded-full bg-[#6A1413] text-white font-bold text-sm shadow-xl shadow-[#6A1413]/25 flex items-center justify-center gap-2 disabled:opacity-60"
-                >
-                  <BellRing className="w-4 h-4 text-[#DFAF71]" />
-                  {sending ? t.checkoutSending : `${t.waiterSendBtn} · ${t.table} ${tableNumber}`}
-                </BouncyButton>
+                    <BouncyButton
+                      onClick={handleCall}
+                      disabled={sending}
+                      className="w-full py-4 rounded-full bg-[#6A1413] text-white font-bold text-sm shadow-xl shadow-[#6A1413]/25 flex items-center justify-center gap-2 disabled:opacity-60"
+                    >
+                      <BellRing className="w-4 h-4 text-[#DFAF71]" />
+                      {sending ? t.checkoutSending : `${t.waiterSendBtn} · ${t.table} ${tableNumber}`}
+                    </BouncyButton>
+                  </>
+                )}
               </>
             )}
           </motion.div>
