@@ -506,28 +506,21 @@ export const BouncyBottomSheet: React.FC<BouncyBottomSheetProps> = ({
   onSubmit,
 }) => {
   useBodyScrollLock(open);
-  const [expanded, setExpanded] = useState(false);
   const dragControls = useDragControls();
   const bodyRef = useRef<HTMLDivElement | null>(null);
   const swipePointerRef = useRef<{ event: PointerEvent; x: number; y: number } | null>(null);
   const backdropPointerDownRef = useRef(false);
-  const lastDragEndedAtRef = useRef(0);
   const lastDragMovedAtRef = useRef(0);
 
   useEffect(() => {
-    if (!open || !expanded) {
-      if (bodyRef.current) {
-        bodyRef.current.scrollTop = 0;
-      }
+    if (!open && bodyRef.current) {
+      bodyRef.current.scrollTop = 0;
     }
-    if (!open) {
-      setExpanded(false);
-    }
-  }, [open, expanded]);
+  }, [open]);
 
   useEffect(() => {
     const bodyEl = bodyRef.current;
-    if (!open || !bodyEl || !expanded) return;
+    if (!open || !bodyEl) return;
 
     const onDown = (event: PointerEvent) => {
       const target = event.target as HTMLElement | null;
@@ -571,7 +564,7 @@ export const BouncyBottomSheet: React.FC<BouncyBottomSheetProps> = ({
       bodyEl.removeEventListener('pointerup', clear);
       bodyEl.removeEventListener('pointercancel', clear);
     };
-  }, [open, expanded, dragControls]);
+  }, [open, dragControls]);
 
   const handleHeaderPointerDown = (e: React.PointerEvent) => {
     const target = e.target as HTMLElement | null;
@@ -584,32 +577,21 @@ export const BouncyBottomSheet: React.FC<BouncyBottomSheetProps> = ({
     _e: MouseEvent | TouchEvent | PointerEvent,
     info: { offset: { y: number }; velocity: { y: number } }
   ) => {
-    lastDragEndedAtRef.current = Date.now();
     backdropPointerDownRef.current = false;
     const dy = info.offset.y;
     const vy = info.velocity.y;
-    if (dy < -32 || vy < -260) {
-      if (!expanded) {
-        if (!isIosDevice()) triggerDeviceHaptic(18);
-        setExpanded(true);
-      }
-      return;
-    }
     if (dy > 50 || vy > 280) {
       if (!isIosDevice()) triggerDeviceHaptic(18);
       onClose();
     }
   };
 
-  const expandedPxHeight =
-    typeof window !== 'undefined' ? Math.round(window.innerHeight * 0.95) : 760;
-
   const sharedPanelProps = {
     drag: 'y' as const,
     dragControls,
-    dragListener: !expanded,
+    dragListener: false,
     dragConstraints: { top: 0, bottom: 0 },
-    dragElastic: { top: expanded ? 0.08 : 0.35, bottom: 0.65 },
+    dragElastic: { top: 0.08, bottom: 0.65 },
     onDragStart: () => {
       backdropPointerDownRef.current = false;
     },
@@ -627,17 +609,12 @@ export const BouncyBottomSheet: React.FC<BouncyBottomSheetProps> = ({
       y: 0,
       scale: 1,
       opacity: 1,
-      height: expanded ? expandedPxHeight : 'auto',
     },
     exit: { y: '105%', scale: 0.96, opacity: 0.9 },
     transition: SPRING_SHEET_BOUNCE,
     onClick: (e: React.MouseEvent) => e.stopPropagation(),
     'data-testid': testId,
-    className: `w-full ${maxWidthClass} ${
-      expanded
-        ? 'max-h-[96dvh] rounded-t-[28px] sm:rounded-[34px]'
-        : 'max-h-[60dvh] sm:max-h-[68dvh] rounded-t-[34px] sm:rounded-[34px]'
-    } shadow-2xl ${panelClassName} flex flex-col overflow-hidden`,
+    className: `w-full ${maxWidthClass} h-[95dvh] sm:h-[92dvh] max-h-[96dvh] rounded-t-[28px] sm:rounded-[34px] shadow-2xl ${panelClassName} flex flex-col overflow-hidden`,
   };
 
   const sheetInner = (
@@ -648,10 +625,6 @@ export const BouncyBottomSheet: React.FC<BouncyBottomSheetProps> = ({
         className="shrink-0 touch-none select-none cursor-grab active:cursor-grabbing"
       >
         <div
-          onClick={() => {
-            if (Date.now() - lastDragEndedAtRef.current < 260) return;
-            setExpanded((prev) => !prev);
-          }}
           className="pt-3 pb-2 flex justify-center"
           aria-hidden="true"
         >
@@ -660,17 +633,11 @@ export const BouncyBottomSheet: React.FC<BouncyBottomSheetProps> = ({
         {header && <div className="px-5 pb-3">{header}</div>}
       </div>
 
-      {/* Scrollable strictly when full-screen expanded; half-screen drags the whole sheet instead */}
+      {/* Full-screen scrollable body; pulling down at top edge dismisses smoothly */}
       <div
         ref={bodyRef}
         data-sheet-body=""
-        data-expanded={expanded ? 'true' : 'false'}
-        onPointerDownCapture={(e) => {
-          const target = e.target as HTMLElement | null;
-          if (!expanded && target?.closest('input, textarea, select, option, [data-horizontal-scroll]')) {
-            e.stopPropagation();
-          }
-        }}
+        data-expanded="true"
         onDragStartCapture={(e) => {
           if ((e.target as HTMLElement | null)?.tagName === 'IMG') {
             e.preventDefault();
@@ -683,11 +650,7 @@ export const BouncyBottomSheet: React.FC<BouncyBottomSheetProps> = ({
           }
         }}
         className={`${bodyClassName} select-none`}
-        style={
-          expanded
-            ? { overflowY: 'auto', touchAction: 'pan-y', overscrollBehaviorY: 'contain' }
-            : { overflowY: 'hidden', touchAction: 'none', overscrollBehaviorY: 'none' }
-        }
+        style={{ overflowY: 'auto', touchAction: 'pan-y', overscrollBehaviorY: 'contain' }}
       >
         {children}
       </div>
@@ -710,7 +673,7 @@ export const BouncyBottomSheet: React.FC<BouncyBottomSheetProps> = ({
             if (
               backdropPointerDownRef.current &&
               e.target === e.currentTarget &&
-              Date.now() - lastDragEndedAtRef.current > 260
+              Date.now() - lastDragMovedAtRef.current > 260
             ) {
               onClose();
             }

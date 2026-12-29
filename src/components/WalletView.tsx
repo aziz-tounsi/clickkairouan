@@ -1073,7 +1073,15 @@ export const WalletView: React.FC<WalletViewProps> = ({
                 >
                   <div
                     aria-hidden="true"
-                    className="absolute inset-0 pointer-events-none wallet-texture-lattice opacity-45"
+                    className="absolute inset-0 pointer-events-none wallet-texture-lattice-warm opacity-90"
+                  />
+                  <div
+                    aria-hidden="true"
+                    className="absolute -right-12 -top-12 w-44 h-44 rounded-full border border-[#5C3723]/18 pointer-events-none"
+                  />
+                  <div
+                    aria-hidden="true"
+                    className="absolute -right-6 -top-6 w-32 h-32 rounded-full border border-dashed border-[#5C3723]/15 pointer-events-none"
                   />
                   <div className="relative z-10 flex items-center justify-between gap-3">
                     <div className="flex items-center gap-3 min-w-0">
@@ -1386,21 +1394,18 @@ export const WalletView: React.FC<WalletViewProps> = ({
             <Smartphone className="w-3.5 h-3.5 text-[#003F2F]" />
             {t.walletNativeStatusTitle}
           </span>
-          <span className="text-[10px] font-semibold text-[#61CE70] flex items-center gap-1">
-            <ShieldCheck className="w-3 h-3" />
-            PassKit / Pay
-          </span>
         </div>
 
         <div className="grid grid-cols-2 gap-2.5">
           <BouncyButton
             onClick={() => handleNativeWalletPass('apple')}
             disabled={busyAction !== null}
+            data-testid="apple-wallet-btn"
             style={{
               background:
                 'linear-gradient(142deg, #003829 0%, #093024 48%, #3C2417 90%, #5C3723 100%)',
             }}
-            className="wallet-glint wallet-texture-noise wallet-card-bezel relative overflow-hidden py-3 px-2.5 sm:px-3.5 rounded-[20px] text-[#FAF8F3] text-[11px] sm:text-xs font-extrabold flex items-center justify-between gap-1.5 shadow-[0_12px_24px_rgba(0,40,30,0.28)] border border-[#DFAF71]/40"
+            className="wallet-glint wallet-texture-noise wallet-card-bezel relative overflow-hidden py-3 px-3 sm:px-4 rounded-full text-[#FAF8F3] text-[11px] sm:text-xs font-extrabold flex items-center justify-between gap-1.5 shadow-[0_12px_24px_rgba(0,40,30,0.28)] border border-[#DFAF71]/40"
           >
             <span
               aria-hidden="true"
@@ -1420,10 +1425,11 @@ export const WalletView: React.FC<WalletViewProps> = ({
           <BouncyButton
             onClick={() => handleNativeWalletPass('google')}
             disabled={busyAction !== null}
+            data-testid="google-wallet-btn"
             style={{
               background: 'linear-gradient(135deg, #102B22 0%, #1F2429 52%, #4A2D1E 100%)',
             }}
-            className="wallet-glint wallet-texture-noise wallet-card-bezel relative overflow-hidden py-3 px-2.5 sm:px-3.5 rounded-[20px] text-[#FAF8F3] text-[11px] sm:text-xs font-extrabold flex items-center justify-between gap-1.5 shadow-[0_12px_24px_rgba(0,40,30,0.24)] border border-[#DFAF71]/35"
+            className="wallet-glint wallet-texture-noise wallet-card-bezel relative overflow-hidden py-3 px-3 sm:px-4 rounded-full text-[#FAF8F3] text-[11px] sm:text-xs font-extrabold flex items-center justify-between gap-1.5 shadow-[0_12px_24px_rgba(0,40,30,0.24)] border border-[#DFAF71]/35"
           >
             <span
               aria-hidden="true"
@@ -1448,7 +1454,10 @@ export const WalletView: React.FC<WalletViewProps> = ({
         </div>
 
         {/* Closed-App Push Alerts Activation Bar */}
-        <div className="rounded-2xl bg-[#003F2F]/[0.05] p-3 flex items-center justify-between gap-2.5 border border-[#003F2F]/8">
+        <div
+          data-testid="wallet-alerts-note"
+          className="rounded-2xl bg-[#003F2F]/[0.05] p-3 flex items-center justify-between gap-2.5 border-0"
+        >
           <div className="min-w-0">
             <div className="text-xs font-bold text-[#003F2F]">{t.walletPushTitle}</div>
             <p className="text-[10px] text-[#66706B] leading-snug mt-0.5">{t.walletPushClosedHint}</p>
@@ -1466,7 +1475,10 @@ export const WalletView: React.FC<WalletViewProps> = ({
         </div>
 
         {/* Cafe Proximity GPS Alerts Activation Bar */}
-        <div className="rounded-2xl bg-[#DFAF71]/[0.11] p-3 flex items-center justify-between gap-2.5 border border-[#DFAF71]/30">
+        <div
+          data-testid="wallet-gps-note"
+          className="rounded-2xl bg-[#DFAF71]/[0.11] p-3 flex items-center justify-between gap-2.5 border-0"
+        >
           <div className="min-w-0">
             <div className="text-xs font-bold text-[#003F2F]">{t.walletProximityTitle}</div>
             <p className="text-[10px] text-[#66706B] leading-snug mt-0.5">

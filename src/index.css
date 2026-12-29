@@ -210,6 +210,14 @@
   background-size: 28px 28px;
 }
 
+.wallet-texture-lattice-warm {
+  background-image:
+    radial-gradient(circle at 14px 14px, rgba(60, 36, 23, 0.24) 1.2px, transparent 1.35px),
+    repeating-linear-gradient(45deg, rgba(60, 36, 23, 0.085) 0 1px, transparent 1px 14px),
+    repeating-linear-gradient(-45deg, rgba(255, 255, 255, 0.24) 0 1px, transparent 1px 14px);
+  background-size: 28px 28px;
+}
+
 .wallet-card-bezel {
   box-shadow:
     inset 0 1px 0 rgba(255, 255, 255, 0.34),
