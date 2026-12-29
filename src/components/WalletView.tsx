@@ -32,7 +32,7 @@ import type {
   LoyaltyNotification,
   StoreConfig,
 } from '../types';
-import { BouncyButton, SPRING_BOUNCY, SPRING_SMOOTH } from './Bouncy';
+import { BouncyButton, RollingNumber, SPRING_BOUNCY, SPRING_SMOOTH } from './Bouncy';
 import { useT } from '../i18n';
 import {
   fetchLoyaltyMember,
@@ -373,6 +373,16 @@ export const WalletView: React.FC<WalletViewProps> = ({
   const [showProfileEdit, setShowProfileEdit] = useState(false);
   const [walletStatusMsg, setWalletStatusMsg] = useState<string | null>(null);
   const [busyAction, setBusyAction] = useState<'apple' | 'google' | 'share' | null>(null);
+  const [deferredInstallPrompt, setDeferredInstallPrompt] = useState<{
+    prompt: () => Promise<void>;
+    userChoice: Promise<{ outcome: 'accepted' | 'dismissed' }>;
+  } | null>(null);
+  const [walletPassSheet, setWalletPassSheet] = useState<{
+    platform: 'apple' | 'google';
+    configured: boolean;
+    hint: string;
+    cardNumber: string;
+  } | null>(null);
 
   const [formName, setFormName] = useState(member?.name || '');
   const [formBirthday, setFormBirthday] = useState(member?.birthday || '');
@@ -382,6 +392,20 @@ export const WalletView: React.FC<WalletViewProps> = ({
   const qrPayload = member
     ? `CLICKAIROUAN:${member.id}:${member.cardNumber}`
     : `CLICKAIROUAN:GUEST:PREVIEW`;
+
+  useEffect(() => {
+    const onInstallPrompt = (e: Event) => {
+      e.preventDefault();
+      setDeferredInstallPrompt(
+        e as unknown as {
+          prompt: () => Promise<void>;
+          userChoice: Promise<{ outcome: 'accepted' | 'dismissed' }>;
+        }
+      );
+    };
+    window.addEventListener('beforeinstallprompt', onInstallPrompt);
+    return () => window.removeEventListener('beforeinstallprompt', onInstallPrompt);
+  }, []);
 
   useEffect(() => {
     if (!counterModalOpen) {
@@ -425,7 +449,7 @@ export const WalletView: React.FC<WalletViewProps> = ({
     setTimeout(() => setSwappingCard(false), 300);
   };
 
-  // Direct Native Apple / Google Wallet — ZERO PNG/PDF fallback downloads
+  // Direct Native Apple / Google Wallet — navigates directly or opens visible Phone Pass Sheet
   const handleNativeWalletPass = async (platform: 'apple' | 'google') => {
     if (!member) {
       onOpenAuth();
@@ -435,14 +459,33 @@ export const WalletView: React.FC<WalletViewProps> = ({
     try {
       const res = await requestNativeWalletPass(platform, member.id);
       if (platform === 'google' && res.configured && res.saveUrl) {
-        window.open(res.saveUrl, '_blank', 'noopener,noreferrer');
-      } else if (platform === 'apple' && res.configured && res.passUrl) {
-        window.open(res.passUrl, '_blank', 'noopener,noreferrer');
+        window.location.assign(res.saveUrl);
+        return;
       }
-      setWalletStatusMsg(res.hint);
+      if (platform === 'apple' && res.configured && res.passUrl) {
+        window.location.assign(res.passUrl);
+        return;
+      }
+      setWalletPassSheet({
+        platform,
+        configured: false,
+        hint: res.hint,
+        cardNumber: res.cardNumber || member.cardNumber,
+      });
+    } catch {
+      setWalletPassSheet({
+        platform,
+        configured: false,
+        hint:
+          lang === 'ar'
+            ? 'أضف البطاقة إلى الشاشة الرئيسية للوصول الفوري.'
+            : lang === 'en'
+            ? 'Add your loyalty card directly to your Home Screen.'
+            : 'Ajoutez votre carte directement sur l’écran d’accueil de votre téléphone.',
+        cardNumber: member.cardNumber,
+      });
     } finally {
       setBusyAction(null);
-      setTimeout(() => setWalletStatusMsg(null), 6500);
     }
   };
 
@@ -591,9 +634,10 @@ export const WalletView: React.FC<WalletViewProps> = ({
 
       {/* Sub-header summary */}
       <div className="flex items-center justify-between px-1">
-        <span className="text-xs font-semibold text-[#66706B]">
-          {t.walletMemberBadge} · <strong className="text-[#121715]">{currentPoints.toLocaleString()}</strong>{' '}
-          {t.walletPointsLabel}
+        <span className="text-xs font-semibold text-[#66706B] inline-flex items-center gap-1">
+          <span>{t.walletMemberBadge} ·</span>
+          <RollingNumber value={currentPoints} className="font-extrabold text-[#121715]" />
+          <span>{t.walletPointsLabel}</span>
         </span>
         <div className="flex items-center gap-1.5">
           {member && onOpenBrowseFavorites && (
@@ -602,7 +646,7 @@ export const WalletView: React.FC<WalletViewProps> = ({
               className="px-2.5 py-1 rounded-full glass-card border border-[#6A1413]/15 text-[11px] font-bold text-[#6A1413] flex items-center gap-1"
             >
               <Heart className="w-3 h-3 fill-[#6A1413]" />
-              <span>{member.favorites?.length || 0}</span>
+              <RollingNumber value={member.favorites?.length || 0} />
             </BouncyButton>
           )}
           <BouncyButton
@@ -918,23 +962,19 @@ export const WalletView: React.FC<WalletViewProps> = ({
                     <span className="block text-[9px] uppercase tracking-widest text-white/65 font-bold">
                       {t.walletPointsLabel}
                     </span>
-                    <motion.span
-                      key={currentPoints}
-                      initial={{ scale: 1.25 }}
-                      animate={{ scale: 1 }}
-                      transition={SPRING_BOUNCY}
+                    <RollingNumber
+                      value={currentPoints}
                       className="text-2xl font-extrabold leading-none text-[#FAF8F3]"
-                    >
-                      {currentPoints}
-                    </motion.span>
+                    />
                   </div>
                 </div>
 
                 <div className="pt-3 space-y-3.5" onClick={(e) => e.stopPropagation()}>
                   <div className="flex items-center justify-between text-[10px] font-bold uppercase tracking-[0.18em] text-[#DFAF71]/90">
                     <span>{t.walletStampsLabel}</span>
-                    <span dir="ltr" className="font-mono-receipt text-xs text-white/90">
-                      {currentStamps} / {stampsRequired}
+                    <span dir="ltr" className="font-mono-receipt text-xs text-white/90 inline-flex items-center gap-1">
+                      <RollingNumber value={currentStamps} />
+                      <span>/ {stampsRequired}</span>
                     </span>
                   </div>
 
@@ -1392,6 +1432,107 @@ export const WalletView: React.FC<WalletViewProps> = ({
                   {t.authLogout}
                 </button>
               </form>
+            </motion.div>
+          </motion.div>
+        )}
+      </AnimatePresence>
+
+      {/* Interactive Phone Wallet Pass Sheet (Always visible in-viewport on tap) */}
+      <AnimatePresence>
+        {walletPassSheet && member && (
+          <motion.div
+            initial={{ opacity: 0 }}
+            animate={{ opacity: 1 }}
+            exit={{ opacity: 0 }}
+            onClick={() => setWalletPassSheet(null)}
+            className="fixed inset-0 z-[70] glass-overlay flex items-end sm:items-center justify-center p-0 sm:p-4"
+          >
+            <motion.div
+              initial={{ y: '100%' }}
+              animate={{ y: 0 }}
+              exit={{ y: '100%' }}
+              transition={SPRING_SMOOTH}
+              onClick={(e) => e.stopPropagation()}
+              className="w-full sm:max-w-md rounded-t-[34px] sm:rounded-[34px] bg-[#FAF9F5] border border-[#003F2F]/12 p-6 space-y-4 safe-pb shadow-2xl"
+            >
+              <div className="flex items-center justify-between">
+                <div className="flex items-center gap-2.5">
+                  <div className="w-10 h-10 rounded-full bg-[#0D0F0E] text-white flex items-center justify-center shrink-0">
+                    {walletPassSheet.platform === 'apple' ? (
+                      <AppleLogoSvg />
+                    ) : (
+                      <CreditCard className="w-4.5 h-4.5 text-[#61CE70]" />
+                    )}
+                  </div>
+                  <div>
+                    <span className="text-[10px] font-bold uppercase tracking-wider text-[#BC7E34]">
+                      {walletPassSheet.platform === 'apple' ? 'Apple Wallet' : 'Google Wallet'}
+                    </span>
+                    <h3 className="text-lg font-extrabold text-[#003F2F] leading-tight">
+                      {loyaltyConfig.cardTitle}
+                    </h3>
+                  </div>
+                </div>
+                <BouncyButton
+                  onClick={() => setWalletPassSheet(null)}
+                  className="w-9 h-9 rounded-full bg-[#003F2F]/10 text-[#003F2F] flex items-center justify-center"
+                  aria-label={t.closeLabel}
+                >
+                  <X className="w-4 h-4" />
+                </BouncyButton>
+              </div>
+
+              <div className="rounded-[22px] bg-gradient-to-br from-[#003F2F] to-[#1D352B] text-white p-4 space-y-2 shadow-lg">
+                <div className="flex items-center justify-between text-xs">
+                  <span className="font-bold text-[#DFAF71]">{member.name}</span>
+                  <span className="font-mono-receipt text-white/85">{walletPassSheet.cardNumber}</span>
+                </div>
+                <div className="text-[11px] text-white/80">
+                  {currentStamps}/{stampsRequired} {t.walletStampsLabel} · {currentPoints} {t.walletPointsLabel}
+                </div>
+              </div>
+
+              <p className="text-xs text-[#66706B] leading-relaxed bg-[#003F2F]/[0.05] border border-[#003F2F]/10 rounded-2xl p-3">
+                {walletPassSheet.hint}
+              </p>
+
+              <div className="space-y-2.5">
+                {deferredInstallPrompt ? (
+                  <BouncyButton
+                    onClick={async () => {
+                      await deferredInstallPrompt.prompt();
+                      setDeferredInstallPrompt(null);
+                      setWalletPassSheet(null);
+                    }}
+                    className="w-full py-3.5 px-5 rounded-full bg-[#003F2F] text-[#DFAF71] font-extrabold text-xs flex items-center justify-center gap-2 shadow-lg"
+                  >
+                    <Smartphone className="w-4 h-4" />
+                    <span>Ajouter la Carte sur l’Écran d’Accueil</span>
+                  </BouncyButton>
+                ) : (
+                  <div className="rounded-2xl bg-white border border-[#003F2F]/15 p-3.5 space-y-1.5 text-xs text-[#003F2F]">
+                    <div className="font-extrabold flex items-center gap-1.5">
+                      <Share2 className="w-3.5 h-3.5 text-[#BC7E34]" />
+                      <span>Accès direct 1-clic sur iPhone & Android :</span>
+                    </div>
+                    <p className="text-[11px] text-[#66706B] leading-relaxed">
+                      Dans le menu du navigateur (<strong className="text-[#003F2F]">Partager</strong>), touchez{' '}
+                      <strong className="text-[#003F2F]">Sur l’écran d’accueil</strong> pour fixer votre carte QR + recevoir les alertes même navigateur fermé.
+                    </p>
+                  </div>
+                )}
+
+                <BouncyButton
+                  onClick={() => {
+                    setWalletPassSheet(null);
+                    setCounterModalOpen(true);
+                  }}
+                  className="w-full py-3 rounded-full glass-card border border-[#003F2F]/15 text-[#003F2F] font-bold text-xs flex items-center justify-center gap-2"
+                >
+                  <QrCode className="w-4 h-4 text-[#BC7E34]" />
+                  <span>{t.walletQrTitle}</span>
+                </BouncyButton>
+              </div>
             </motion.div>
           </motion.div>
         )}

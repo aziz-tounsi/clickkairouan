@@ -12,7 +12,7 @@ import {
   Utensils,
 } from 'lucide-react';
 import type { AppLang, LoyaltyMember, OrderRecord, StoreConfig } from '../types';
-import { BouncyButton, SPRING_BOUNCY, SPRING_SMOOTH, formatDT } from './Bouncy';
+import { BouncyButton, RollingDT, RollingNumber, SPRING_BOUNCY, SPRING_SMOOTH, formatDT } from './Bouncy';
 import { fetchOrderById } from '../services/menuApi';
 import { localizeCurrency, useT } from '../i18n';
 
@@ -148,9 +148,11 @@ export const OrderTrackingView: React.FC<OrderTrackingViewProps> = ({
             />
             {statusMeta.label}
           </span>
-          <span className="text-xs font-mono-receipt text-[#66706B]">
-            {Math.round(smartProgress)}%
-          </span>
+          <RollingNumber
+            value={Math.round(smartProgress)}
+            suffix="%"
+            className="text-xs font-mono-receipt text-[#66706B]"
+          />
         </div>
 
         <div className="flex flex-col items-center text-center space-y-2 py-2">
@@ -253,7 +255,7 @@ export const OrderTrackingView: React.FC<OrderTrackingViewProps> = ({
             {t.cartItemsLabel(liveOrder.items.length)}
           </h2>
           <span dir="ltr" className="text-sm font-extrabold text-[#003F2F]">
-            {formatDT(liveOrder.total, displayCurrency)}
+            <RollingDT amount={liveOrder.total} currency={displayCurrency} />
           </span>
         </div>
 

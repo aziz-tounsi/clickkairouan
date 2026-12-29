@@ -23,7 +23,7 @@ import type {
   LoyaltyNotification,
   StoreConfig,
 } from '../types';
-import { BouncyButton, SPRING_BOUNCY, SPRING_SMOOTH } from './Bouncy';
+import { BouncyButton, RollingNumber, SPRING_BOUNCY, SPRING_SMOOTH } from './Bouncy';
 import { useT } from '../i18n';
 import {
   authenticateLoyaltyMember,
@@ -96,8 +96,8 @@ export const ClientAuthView: React.FC<ClientAuthViewProps> = ({
   const [oauthNotice, setOauthNotice] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
 
-  const googleClientId = import.meta.env.VITE_GOOGLE_CLIENT_ID as string | undefined;
-  const appleClientId = import.meta.env.VITE_APPLE_CLIENT_ID as string | undefined;
+  const googleClientId = (import.meta.env.VITE_GOOGLE_CLIENT_ID as string | undefined)?.trim();
+  const appleClientId = (import.meta.env.VITE_APPLE_CLIENT_ID as string | undefined)?.trim();
 
   useEffect(() => {
     if (googleClientId && !document.getElementById('ck-gis-script')) {
@@ -135,47 +135,68 @@ export const ClientAuthView: React.FC<ClientAuthViewProps> = ({
       };
     };
 
-    if (googleClientId && w.google?.accounts?.oauth2) {
+    if (googleClientId) {
       setLoading(true);
-      try {
-        const client = w.google.accounts.oauth2.initTokenClient({
-          client_id: googleClientId,
-          scope: 'openid email profile',
-          callback: async (resp) => {
-            if (!resp.access_token) {
-              setLoading(false);
-              setError(lang === 'ar' ? 'تم إلغاء تسجيل الدخول عبر غوغل.' : lang === 'en' ? 'Google authorization canceled.' : 'Autorisation Google annulée.');
-              return;
-            }
-            try {
-              const session = await authenticateLoyaltyMember({
-                mode: 'oauth',
-                provider: 'google',
-                googleAccessToken: resp.access_token,
-                localFavorites,
-              });
-              setSwitchingAccount(false);
-              onAuthSuccess(session);
-            } catch (err) {
-              setError(err instanceof Error ? err.message : 'Google OAuth error.');
-            } finally {
-              setLoading(false);
-            }
-          },
-        });
-        client.requestAccessToken();
-        return;
-      } catch {
+      for (let i = 0; i < 16 && !w.google?.accounts?.oauth2; i++) {
+        await new Promise((r) => setTimeout(r, 150));
+      }
+      if (w.google?.accounts?.oauth2) {
+        try {
+          const client = w.google.accounts.oauth2.initTokenClient({
+            client_id: googleClientId,
+            scope: 'openid email profile',
+            callback: async (resp) => {
+              if (!resp.access_token) {
+                setLoading(false);
+                setError(
+                  lang === 'ar'
+                    ? 'تم إلغاء تسجيل الدخول عبر غوغل.'
+                    : lang === 'en'
+                    ? 'Google authorization canceled.'
+                    : 'Autorisation Google annulée.'
+                );
+                return;
+              }
+              try {
+                const session = await authenticateLoyaltyMember({
+                  mode: 'oauth',
+                  provider: 'google',
+                  googleAccessToken: resp.access_token,
+                  localFavorites,
+                });
+                setSwitchingAccount(false);
+                onAuthSuccess(session);
+              } catch (err) {
+                setError(err instanceof Error ? err.message : 'Google OAuth error.');
+              } finally {
+                setLoading(false);
+              }
+            },
+          });
+          client.requestAccessToken();
+          return;
+        } catch {
+          setLoading(false);
+        }
+      } else {
         setLoading(false);
+        setOauthNotice(
+          lang === 'ar'
+            ? 'تعذر فتح نافذة غوغل الآن. تأكد من السماح بالنوافذ المنبثقة أو استخدم البريد الإلكتروني أدناه.'
+            : lang === 'en'
+            ? 'Google sign-in popup could not open right now. Allow popups or sign in via email below.'
+            : 'La fenêtre Google n’a pas pu s’ouvrir. Autorisez les pop-ups ou utilisez votre e-mail ci-dessous.'
+        );
+        return;
       }
     }
 
     setOauthNotice(
       lang === 'ar'
-        ? 'يتطلب دخول غوغل المباشر معرف VITE_GOOGLE_CLIENT_ID. استخدم بريدك الإلكتروني أدناه.'
+        ? 'سجّل الدخول ببريدك الإلكتروني وكلمة المرور أدناه.'
         : lang === 'en'
-        ? 'Direct Google OAuth requires VITE_GOOGLE_CLIENT_ID. Enter your email below.'
-        : 'OAuth Google direct nécessite VITE_GOOGLE_CLIENT_ID. Saisissez votre e-mail ci-dessous.'
+        ? 'Sign in with your email and password below.'
+        : 'Connectez-vous directement avec votre e-mail ci-dessous.'
     );
     setMode('signup');
     if (!email.includes('@')) setEmail('');
@@ -196,43 +217,55 @@ export const ClientAuthView: React.FC<ClientAuthViewProps> = ({
       };
     };
 
-    if (appleClientId && w.AppleID?.auth) {
+    if (appleClientId) {
       setLoading(true);
-      try {
-        w.AppleID.auth.init({
-          clientId: appleClientId,
-          scope: 'name email',
-          redirectURI: window.location.origin,
-          usePopup: true,
-        });
-        const appleResp = await w.AppleID.auth.signIn();
-        const idToken = appleResp?.authorization?.id_token;
-        if (idToken) {
-          const session = await authenticateLoyaltyMember({
-            mode: 'oauth',
-            provider: 'apple',
-            appleIdentityToken: idToken,
-            appleUser: appleResp.user,
-            localFavorites,
-          });
-          setSwitchingAccount(false);
-          onAuthSuccess(session);
-          return;
-        }
-      } catch {
-        setError(lang === 'ar' ? 'تعذر الاتصال بحساب آبل.' : lang === 'en' ? 'Apple Sign In canceled.' : 'Connexion Apple interrompue.');
-      } finally {
-        setLoading(false);
+      for (let i = 0; i < 16 && !w.AppleID?.auth; i++) {
+        await new Promise((r) => setTimeout(r, 150));
       }
-      return;
+      if (w.AppleID?.auth) {
+        try {
+          w.AppleID.auth.init({
+            clientId: appleClientId,
+            scope: 'name email',
+            redirectURI: window.location.origin,
+            usePopup: true,
+          });
+          const appleResp = await w.AppleID.auth.signIn();
+          const idToken = appleResp?.authorization?.id_token;
+          if (idToken) {
+            const session = await authenticateLoyaltyMember({
+              mode: 'oauth',
+              provider: 'apple',
+              appleIdentityToken: idToken,
+              appleUser: appleResp.user,
+              localFavorites,
+            });
+            setSwitchingAccount(false);
+            onAuthSuccess(session);
+            return;
+          }
+        } catch {
+          setError(
+            lang === 'ar'
+              ? 'تعذر الاتصال بحساب آبل.'
+              : lang === 'en'
+              ? 'Apple Sign In canceled.'
+              : 'Connexion Apple interrompue.'
+          );
+        } finally {
+          setLoading(false);
+        }
+        return;
+      }
+      setLoading(false);
     }
 
     setOauthNotice(
       lang === 'ar'
-        ? 'يتطلب دخول آبل الرسمي معرف VITE_APPLE_CLIENT_ID. يمكنك التسجيل بالبريد الإلكتروني أدناه.'
+        ? 'يتطلب تسجيل الدخول الرسمي عبر آبل تفعيل خدمة Apple Developer. يمكنك الدخول عبر Google أو البريد الإلكتروني أدناه.'
         : lang === 'en'
-        ? 'Native Sign in with Apple requires VITE_APPLE_CLIENT_ID. Use email sign-up below.'
-        : 'Sign in with Apple natif nécessite VITE_APPLE_CLIENT_ID. Utilisez votre e-mail ci-dessous.'
+        ? 'Native Sign in with Apple requires an Apple Developer Services ID. Use Google or your email below.'
+        : 'La connexion Apple native nécessite un compte Apple Developer. Utilisez Google ou votre e-mail ci-dessous.'
     );
     setMode('signup');
   };
@@ -324,15 +357,22 @@ export const ClientAuthView: React.FC<ClientAuthViewProps> = ({
 
             <div className="grid grid-cols-3 gap-2 pt-1 text-center">
               <div className="rounded-2xl bg-white/10 py-2.5 px-2">
-                <div className="text-lg font-extrabold text-[#DFAF71]">{member.stamps}/10</div>
+                <div className="text-lg font-extrabold text-[#DFAF71] inline-flex items-center justify-center">
+                  <RollingNumber value={member.stamps} />
+                  <span>/10</span>
+                </div>
                 <div className="text-[10px] text-white/75 uppercase">{t.walletStampsLabel}</div>
               </div>
               <div className="rounded-2xl bg-white/10 py-2.5 px-2">
-                <div className="text-lg font-extrabold text-white">{member.points}</div>
+                <div className="text-lg font-extrabold text-white">
+                  <RollingNumber value={member.points} />
+                </div>
                 <div className="text-[10px] text-white/75 uppercase">{t.walletPointsLabel}</div>
               </div>
               <div className="rounded-2xl bg-white/10 py-2.5 px-2">
-                <div className="text-lg font-extrabold text-[#61CE70]">{member.totalVisits ?? 0}</div>
+                <div className="text-lg font-extrabold text-[#61CE70]">
+                  <RollingNumber value={member.totalVisits ?? 0} />
+                </div>
                 <div className="text-[10px] text-white/75 uppercase">{t.walletVisitsLabel}</div>
               </div>
             </div>
@@ -427,17 +467,19 @@ export const ClientAuthView: React.FC<ClientAuthViewProps> = ({
             </BouncyButton>
           </div>
 
-          {/* Apple & Google One-Tap Sign-In Buttons */}
+          {/* One-Tap OAuth Buttons (Apple native appears automatically once VITE_APPLE_CLIENT_ID is configured) */}
           <div className="space-y-2.5">
-            <BouncyButton
-              type="button"
-              onClick={handleAppleOAuth}
-              disabled={loading}
-              className="w-full py-3.5 px-4 rounded-full bg-[#0D0F0E] text-white text-xs sm:text-sm font-bold flex items-center justify-center gap-2.5 shadow-md"
-            >
-              <AppleMark />
-              <span>{t.authAppleBtn}</span>
-            </BouncyButton>
+            {appleClientId && (
+              <BouncyButton
+                type="button"
+                onClick={handleAppleOAuth}
+                disabled={loading}
+                className="w-full py-3.5 px-4 rounded-full bg-[#0D0F0E] text-white text-xs sm:text-sm font-bold flex items-center justify-center gap-2.5 shadow-md"
+              >
+                <AppleMark />
+                <span>{t.authAppleBtn}</span>
+              </BouncyButton>
+            )}
 
             <BouncyButton
               type="button"
@@ -481,6 +523,7 @@ export const ClientAuthView: React.FC<ClientAuthViewProps> = ({
                 </label>
                 <input
                   type="text"
+                  autoComplete="name"
                   required
                   value={name}
                   onChange={(e) => setName(e.target.value)}
@@ -497,6 +540,7 @@ export const ClientAuthView: React.FC<ClientAuthViewProps> = ({
               </label>
               <input
                 type="email"
+                autoComplete="email"
                 required
                 value={email}
                 onChange={(e) => setEmail(e.target.value)}
@@ -513,6 +557,7 @@ export const ClientAuthView: React.FC<ClientAuthViewProps> = ({
               <div className="relative flex items-center">
                 <input
                   type={showPwd ? 'text' : 'password'}
+                  autoComplete={mode === 'signup' ? 'new-password' : 'current-password'}
                   required
                   minLength={4}
                   value={password}

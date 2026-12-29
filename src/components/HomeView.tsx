@@ -22,7 +22,7 @@ import type {
   OrderRecord,
   StoreConfig,
 } from '../types';
-import { BouncyButton, SPRING_BOUNCY, formatDT } from './Bouncy';
+import { BouncyButton, RollingNumber, SPRING_BOUNCY, formatDT } from './Bouncy';
 import { ShimmerImage } from './Skeletons';
 import { WorkingHoursCard } from './WorkingHoursCard';
 import {
@@ -186,7 +186,7 @@ export const HomeView: React.FC<HomeViewProps> = ({
           >
             <BouncyButton
               onClick={onOpenTracking}
-              className="w-full rounded-[24px] bg-gradient-to-r from-[#003F2F] via-[#0B533F] to-[#1D352B] text-white p-3.5 px-4 flex items-center justify-between gap-3 shadow-lg shadow-[#003F2F]/20"
+              className="w-full rounded-full bg-gradient-to-r from-[#003F2F] via-[#0B533F] to-[#1D352B] text-white py-3.5 px-5 flex items-center justify-between gap-3 shadow-lg shadow-[#003F2F]/22 border border-[#DFAF71]/25"
             >
               <div className="flex items-center gap-3 min-w-0">
                 <span className="w-2.5 h-2.5 rounded-full bg-[#61CE70] animate-ping shrink-0" />
@@ -378,7 +378,7 @@ export const HomeView: React.FC<HomeViewProps> = ({
                       aria-label={item.name}
                     >
                       {qty > 0 ? (
-                        <span className="text-xs font-extrabold text-white">{qty}</span>
+                        <RollingNumber value={qty} className="text-xs font-extrabold text-white" />
                       ) : (
                         <Plus className="w-5 h-5 stroke-[2.5]" />
                       )}
@@ -510,7 +510,7 @@ export const HomeView: React.FC<HomeViewProps> = ({
                         aria-label={item.name}
                       >
                         {qty > 0 ? (
-                          <span className="text-[11px] font-bold text-white">{qty}</span>
+                          <RollingNumber value={qty} className="text-[11px] font-bold text-white" />
                         ) : (
                           <Plus className="w-4 h-4 stroke-[2.5]" />
                         )}

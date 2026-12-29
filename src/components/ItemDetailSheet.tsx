@@ -12,7 +12,7 @@ import {
   X,
 } from 'lucide-react';
 import type { AppLang, CartExtra, Category, MenuItem, StoreConfig } from '../types';
-import { BouncyButton, SPRING_BOUNCY, SPRING_SHEET, formatDT } from './Bouncy';
+import { BouncyButton, RollingDT, RollingNumber, SPRING_BOUNCY, SPRING_SHEET, formatDT } from './Bouncy';
 import {
   localizeCategoryName,
   localizeCurrency,
@@ -244,7 +244,7 @@ export const ItemDetailSheet: React.FC<ItemDetailSheetProps> = ({
               <div className="flex items-center justify-between gap-3 py-1">
                 <div className="flex items-center gap-2.5 flex-wrap">
                   <span dir="ltr" className="text-[26px] font-extrabold tracking-tight text-[#003F2F]">
-                    {formatDT(unitPrice, displayCurrency)}
+                    <RollingDT amount={unitPrice} currency={displayCurrency} />
                   </span>
                   <span className="inline-flex items-center gap-1 rounded-full bg-[#DFAF71]/35 px-2.5 py-1 text-[11px] font-bold text-[#003F2F]">
                     <Sparkles className="w-3 h-3 text-[#BC7E34]" />
@@ -356,9 +356,10 @@ export const ItemDetailSheet: React.FC<ItemDetailSheetProps> = ({
                 >
                   <Minus className="w-4 h-4" />
                 </BouncyButton>
-                <span className="min-w-5 text-center text-base font-extrabold text-[#003F2F]">
-                  {quantity}
-                </span>
+                <RollingNumber
+                  value={quantity}
+                  className="min-w-6 justify-center text-base font-extrabold text-[#003F2F]"
+                />
                 <BouncyButton
                   onClick={() => setQuantity((q) => q + 1)}
                   className="w-9 h-9 rounded-full bg-[#003F2F] text-[#DFAF71] flex items-center justify-center"
@@ -373,8 +374,9 @@ export const ItemDetailSheet: React.FC<ItemDetailSheetProps> = ({
                 holdScale={0.94}
                 className="flex-1 h-12.5 rounded-full bg-[#003F2F] text-white ps-5 pe-1.5 flex items-center justify-between gap-2 shadow-xl shadow-[#003F2F]/25"
               >
-                <span className="text-sm sm:text-base font-bold truncate">
-                  {t.addToCartBtn} · <span dir="ltr">{formatDT(lineTotal, displayCurrency)}</span>
+                <span className="text-sm sm:text-base font-bold truncate inline-flex items-center gap-1.5">
+                  <span>{t.addToCartBtn} ·</span>
+                  <RollingDT amount={lineTotal} currency={displayCurrency} />
                 </span>
                 <span className="w-9.5 h-9.5 rounded-full bg-[#DFAF71] text-[#003F2F] flex items-center justify-center shrink-0">
                   <ShoppingBag className="w-4.5 h-4.5 stroke-[2.2]" />

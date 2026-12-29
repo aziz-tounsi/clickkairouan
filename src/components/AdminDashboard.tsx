@@ -453,6 +453,9 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
   const [notifTitle, setNotifTitle] = useState('');
   const [notifMessage, setNotifMessage] = useState('');
   const [sendNotifEmail, setSendNotifEmail] = useState(true);
+  const [testEmailAddr, setTestEmailAddr] = useState('');
+  const [testingChannels, setTestingChannels] = useState(false);
+  const [channelTestSummary, setChannelTestSummary] = useState<string | null>(null);
 
   // Clean Collapsible Settings Accordion + Password Change State
   const [storeDraft, setStoreDraft] = useState<StoreConfig>(store);
@@ -2052,6 +2055,56 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                     ? 'Exécution du funnel de rétention...'
                     : 'Lancer Campagne Auto (Cold, Proche Cadeau, VIP)'}
                 </BouncyButton>
+
+                {/* Direct E-mail & Closed-Browser Push Diagnostic Tester */}
+                <div className="pt-2 border-t border-[#003F2F]/10 space-y-2">
+                  <div className="text-[11px] font-bold text-[#003F2F]">
+                    Tester E-mail SMTP/Resend & Push (App Fermée)
+                  </div>
+                  <div className="flex flex-col sm:flex-row gap-2">
+                    <input
+                      type="email"
+                      value={testEmailAddr}
+                      onChange={(e) => setTestEmailAddr(e.target.value)}
+                      placeholder="E-mail test (ex: votre@gmail.com)"
+                      className="flex-1 min-w-0 px-3.5 py-2 rounded-full glass-panel border border-[#003F2F]/22 text-xs text-[#003F2F]"
+                    />
+                    <BouncyButton
+                      type="button"
+                      disabled={testingChannels}
+                      onClick={async () => {
+                        setTestingChannels(true);
+                        setChannelTestSummary(null);
+                        try {
+                          const r = await api.testLoyaltyChannels({
+                            email: testEmailAddr.trim() || undefined,
+                            sendEmail: Boolean(testEmailAddr.trim()),
+                            sendPush: true,
+                          });
+                          const summary = `E-mail (${r.email.provider}): ${
+                            r.email.sent ? 'ENVOYÉ' : r.email.reason
+                          } · Push (${r.push.totalSubscriptions} abonnés): ${r.push.sent} envoyé(s)`;
+                          setChannelTestSummary(summary);
+                          if (r.email.sent || r.push.sent > 0) {
+                            showToast(summary);
+                          }
+                        } catch (err) {
+                          showFailure(err instanceof Error ? err.message : 'Échec test canaux');
+                        } finally {
+                          setTestingChannels(false);
+                        }
+                      }}
+                      className="px-4 py-2 rounded-full bg-[#003F2F] text-[#DFAF71] font-bold text-xs shrink-0 disabled:opacity-60"
+                    >
+                      {testingChannels ? 'Test en cours...' : 'Tester E-mail & Push'}
+                    </BouncyButton>
+                  </div>
+                  {channelTestSummary && (
+                    <div className="text-[11px] font-semibold px-3 py-2 rounded-xl bg-[#003F2F]/6 text-[#003F2F]">
+                      {channelTestSummary}
+                    </div>
+                  )}
+                </div>
               </div>
 
               <form

@@ -189,7 +189,11 @@ async function sendMarketingEmail({ to, subject, html, text }) {
         },
         body: JSON.stringify({ from, to: [to], subject, html, text }),
       });
-      return { sent: r.ok };
+      if (!r.ok) {
+        const errBody = await r.text().catch(() => '');
+        return { sent: false, reason: `resend_${r.status}: ${errBody.slice(0, 140)}` };
+      }
+      return { sent: true };
     }
     if (info.provider === 'sendgrid') {
       const r = await fetch('https://api.sendgrid.com/v3/mail/send', {
@@ -208,7 +212,11 @@ async function sendMarketingEmail({ to, subject, html, text }) {
           ],
         }),
       });
-      return { sent: r.ok };
+      if (!r.ok) {
+        const errBody = await r.text().catch(() => '');
+        return { sent: false, reason: `sendgrid_${r.status}: ${errBody.slice(0, 140)}` };
+      }
+      return { sent: true };
     }
     if (info.provider === 'smtp') {
       const user = process.env.SMTP_USER;
@@ -223,8 +231,8 @@ async function sendMarketingEmail({ to, subject, html, text }) {
       await transporter.sendMail({ from, to, subject, text, html });
       return { sent: true };
     }
-  } catch {
-    return { sent: false, reason: 'send_error' };
+  } catch (err) {
+    return { sent: false, reason: err instanceof Error ? err.message : 'send_error' };
   }
   return { sent: false };
 }
@@ -359,6 +367,20 @@ function buildGoogleWalletSaveUrl(member, cfg, store) {
       origins: ['https://clickkairouan.vercel.app'],
       typ: 'savetowallet',
       payload: {
+        loyaltyClasses: [
+          {
+            id: classId,
+            issuerName: store?.name || "Click'airouan",
+            programName: cfg?.cardTitle || 'Carte Fidélité',
+            reviewStatus: 'UNDER_REVIEW',
+            programLogo: {
+              sourceUri: {
+                uri: 'https://clickkairouan.vercel.app/images/brand/clickairouan-icon.png',
+              },
+            },
+            hexBackgroundColor: '#003F2F',
+          },
+        ],
         loyaltyObjects: [
           {
             id: objectId,
@@ -1314,6 +1336,83 @@ export function createApiApp({ loadDb, saveDb, handleUpload, storageMode = 'pers
     res.json(summary);
   });
 
+  app.post('/api/loyalty/test-channels', async (req, res) => {
+    const db = normalizeDb(await loadDb());
+    const testEmail = req.body?.email ? String(req.body.email).trim() : '';
+    const sendEmail = req.body?.sendEmail !== false && Boolean(testEmail);
+    const sendPush = req.body?.sendPush !== false;
+
+    const emailProvider = getEmailProviderInfo();
+    let emailResult = {
+      sent: false,
+      provider: emailProvider.provider,
+      reason: emailProvider.configured ? 'no_recipient' : 'not_configured',
+    };
+
+    if (sendEmail && testEmail) {
+      const html = buildBrandedEmailHtml({
+        memberName: 'Équipe Click’airouan',
+        cardNumber: 'TEST 0000 2026',
+        stamps: 5,
+        stampsRequired: db.loyaltyConfig.stampsRequired || 10,
+        points: 120,
+        title: "Test E-mail Marketing Click'airouan",
+        body: 'Votre passerelle E-mail fonctionne en production et est prête pour vos campagnes clients.',
+      });
+      const out = await sendMarketingEmail({
+        to: testEmail,
+        subject: `Click'airouan — Test E-mail (${emailProvider.provider.toUpperCase()})`,
+        html,
+        text: "Test E-mail Marketing Click'airouan : connexion réussie.",
+      });
+      emailResult = {
+        sent: Boolean(out.sent),
+        provider: emailProvider.provider,
+        reason: out.reason || (out.sent ? 'ok' : 'failed'),
+      };
+    }
+
+    let pushSent = 0;
+    const totalPushSubscriptions = (db.pushSubscriptions || []).length;
+    if (sendPush && totalPushSubscriptions > 0) {
+      const subs = db.pushSubscriptions.map((s) => s.subscription);
+      pushSent = await sendWebPushBatch(subs, {
+        title: `${db.store.name} · Test Push`,
+        body: 'Notification reçue avec succès même navigateur fermé.',
+        url: '/',
+        tag: 'clickairouan-test-push',
+      });
+    }
+
+    res.json({
+      ok: true,
+      email: emailResult,
+      push: {
+        vapidConfigured: Boolean(VAPID_PUBLIC_KEY && VAPID_PRIVATE_KEY),
+        totalSubscriptions: totalPushSubscriptions,
+        sent: pushSent,
+      },
+    });
+  });
+
+  app.get('/api/wallet/apple/:memberId.pkpass', async (req, res) => {
+    const db = normalizeDb(await loadDb());
+    const member = db.loyaltyMembers.find((m) => m.id === req.params.memberId);
+    if (!member) return res.status(404).json({ error: 'Member not found' });
+    const configured = Boolean(
+      process.env.APPLE_PASS_TYPE_ID && process.env.APPLE_TEAM_ID && process.env.APPLE_PASS_CERT
+    );
+    if (!configured) {
+      return res.status(503).json({
+        error:
+          'Certificat Apple PassKit (APPLE_PASS_TYPE_ID, APPLE_TEAM_ID, APPLE_PASS_CERT) requis sur le serveur pour signer un fichier .pkpass natif Apple Cartes.',
+      });
+    }
+    res.status(501).json({
+      error: 'Apple PKCS#7 .pkpass binary signing bridge pending APPLE_WWDR_CERT.',
+    });
+  });
+
   app.get('/api/wallet/apple/:memberId', async (req, res) => {
     const db = normalizeDb(await loadDb());
     const member = db.loyaltyMembers.find((m) => m.id === req.params.memberId);
@@ -1330,7 +1429,7 @@ export function createApiApp({ loadDb, saveDb, handleUpload, storageMode = 'pers
       qrData: `CLICKAIROUAN:${member.id}:${member.cardNumber}`,
       hint: configured
         ? 'Certificat Apple Pass Type ID configuré.'
-        : 'Nécessite un certificat Apple Pass Type ID (APPLE_PASS_CERT / compte Apple Developer) pour ajout direct dans Apple Cartes sans app.',
+        : 'Apple Cartes direct est en attente de certification PassKit pour Click’airouan. Fixez dès maintenant votre carte QR sur l’écran d’accueil en 1 geste.',
     });
   });
 
@@ -1349,7 +1448,7 @@ export function createApiApp({ loadDb, saveDb, handleUpload, storageMode = 'pers
       qrData: `CLICKAIROUAN:${member.id}:${member.cardNumber}`,
       hint: configured
         ? 'Lien officiel Google Wallet généré.'
-        : 'Ajoutez GOOGLE_WALLET_ISSUER_ID et GOOGLE_WALLET_SA_JSON (gratuit sur Google Wallet Console) pour ouverture directe dans Google Wallet.',
+        : 'L’ajout direct Google Wallet est en cours d’activation pour Click’airouan. Fixez dès maintenant votre carte QR sur l’écran d’accueil en 1 geste.',
     });
   });
 

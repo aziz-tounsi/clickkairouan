@@ -621,17 +621,21 @@ export async function subscribeWebPush(target: string): Promise<{
     const keyRes = await fetch('/api/push/vapid-public-key');
     const keyData = await keyRes.json();
     if ('serviceWorker' in navigator) {
-      const reg = await navigator.serviceWorker.register('/sw.js');
-      if (keyData?.configured && keyData.publicKey && 'PushManager' in window) {
-        const padding = '='.repeat((4 - (keyData.publicKey.length % 4)) % 4);
-        const base64 = (keyData.publicKey + padding).replace(/-/g, '+').replace(/_/g, '/');
-        const rawData = atob(base64);
-        const appServerKey = new Uint8Array(rawData.length);
-        for (let i = 0; i < rawData.length; i++) appServerKey[i] = rawData.charCodeAt(i);
-        const sub = await reg.pushManager.subscribe({
-          userVisibleOnly: true,
-          applicationServerKey: appServerKey,
-        });
+      await navigator.serviceWorker.register('/sw.js');
+      const readyReg = await navigator.serviceWorker.ready;
+      if (keyData?.configured && keyData.publicKey && 'PushManager' in window && readyReg) {
+        let sub = await readyReg.pushManager.getSubscription();
+        if (!sub) {
+          const padding = '='.repeat((4 - (keyData.publicKey.length % 4)) % 4);
+          const base64 = (keyData.publicKey + padding).replace(/-/g, '+').replace(/_/g, '/');
+          const rawData = atob(base64);
+          const appServerKey = new Uint8Array(rawData.length);
+          for (let i = 0; i < rawData.length; i++) appServerKey[i] = rawData.charCodeAt(i);
+          sub = await readyReg.pushManager.subscribe({
+            userVisibleOnly: true,
+            applicationServerKey: appServerKey,
+          });
+        }
         await fetch('/api/push/subscribe', {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
@@ -745,6 +749,23 @@ export async function runRetentionCampaigns(force = true): Promise<{
     pushSent: number;
     emailsSent: number;
   };
+}
+
+export async function testLoyaltyChannels(payload: {
+  email?: string;
+  sendEmail?: boolean;
+  sendPush?: boolean;
+}): Promise<{
+  ok: boolean;
+  email: { sent: boolean; provider: string; reason: string };
+  push: { vapidConfigured: boolean; totalSubscriptions: number; sent: number };
+}> {
+  const res = await fetch('/api/loyalty/test-channels', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(payload),
+  });
+  return assertOkJson(res, 'Impossible de tester les canaux');
 }
 
 export async function requestNativeWalletPass(

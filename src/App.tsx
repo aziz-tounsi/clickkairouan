@@ -155,9 +155,12 @@ export function App() {
 
   useEffect(() => {
     refreshMenu();
+    if (typeof window !== 'undefined' && 'serviceWorker' in navigator) {
+      navigator.serviceWorker.register('/sw.js').catch(() => {});
+    }
   }, [refreshMenu]);
 
-  // Refresh loyalty session & check smart birthday/streak alerts when returning to cafe
+  // Refresh loyalty session & sync Web Push when permission is already granted
   useEffect(() => {
     if (!loyaltyMember?.id) return;
     api.fetchLoyaltyMember(loyaltyMember.id).then((res) => {
@@ -170,6 +173,14 @@ export function App() {
         setFavorites(new Set(res.member.favorites));
       }
     });
+    if (
+      typeof window !== 'undefined' &&
+      'Notification' in window &&
+      Notification.permission === 'granted' &&
+      loyaltyMember.notificationsEnabled !== false
+    ) {
+      api.subscribeWebPush(loyaltyMember.id).catch(() => {});
+    }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [loyaltyMember?.id]);
 

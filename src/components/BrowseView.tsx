@@ -12,7 +12,7 @@ import {
   X,
 } from 'lucide-react';
 import type { AppLang, CartItem, Category, MenuItem, StoreConfig } from '../types';
-import { BouncyButton, SPRING_BOUNCY, formatDT } from './Bouncy';
+import { BouncyButton, RollingNumber, SPRING_BOUNCY, formatDT } from './Bouncy';
 import { ShimmerImage } from './Skeletons';
 import {
   localizeCategoryName,
@@ -174,7 +174,7 @@ export const BrowseView: React.FC<BrowseViewProps> = ({
                 aria-label="Favorites"
               >
                 <Heart className={`w-3.5 h-3.5 ${sortMode === 'favorites' ? 'fill-white' : 'fill-[#6A1413]'}`} />
-                <span>{favorites.size}</span>
+                <RollingNumber value={favorites.size} />
               </BouncyButton>
 
               <BouncyButton
@@ -192,7 +192,7 @@ export const BrowseView: React.FC<BrowseViewProps> = ({
                       transition={SPRING_BOUNCY}
                       className="absolute -top-1 -end-1 min-w-4.5 h-4.5 px-1 rounded-full bg-[#003F2F] text-[#DFAF71] text-[9px] font-bold flex items-center justify-center border-2 border-white shadow-sm"
                     >
-                      {totalCartCount}
+                      <RollingNumber value={totalCartCount} />
                     </motion.span>
                   )}
                 </AnimatePresence>
@@ -467,9 +467,10 @@ export const BrowseView: React.FC<BrowseViewProps> = ({
                           >
                             <Minus className="w-3.5 h-3.5" />
                           </BouncyButton>
-                          <span className="text-xs font-extrabold text-[#003F2F] min-w-4 text-center">
-                            {qty}
-                          </span>
+                          <RollingNumber
+                            value={qty}
+                            className="text-xs font-extrabold text-[#003F2F] min-w-4 justify-center"
+                          />
                           <BouncyButton
                             onClick={() => onQuickAdd(item)}
                             className="w-7 h-7 rounded-full bg-[#003F2F] text-[#DFAF71] flex items-center justify-center shadow-xs"

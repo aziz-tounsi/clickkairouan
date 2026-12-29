@@ -29,6 +29,10 @@ self.addEventListener('push', (event) => {
       body: payload.body,
       icon: '/images/brand/clickairouan-icon.png',
       badge: '/images/brand/clickairouan-icon.png',
+      tag: payload.tag || 'clickairouan-alert',
+      renotify: true,
+      requireInteraction: false,
+      vibrate: [140, 60, 140],
       data: { url: payload.url || '/' },
     })
   );
@@ -40,7 +44,12 @@ self.addEventListener('notificationclick', (event) => {
   event.waitUntil(
     self.clients.matchAll({ type: 'window', includeUncontrolled: true }).then((clients) => {
       for (const client of clients) {
-        if ('focus' in client) return client.focus();
+        if ('focus' in client) {
+          if ('navigate' in client && targetUrl) {
+            client.navigate(targetUrl).catch(() => {});
+          }
+          return client.focus();
+        }
       }
       if (self.clients.openWindow) return self.clients.openWindow(targetUrl);
     })

@@ -1,5 +1,5 @@
-import React, { useState } from 'react';
-import { motion, type HTMLMotionProps } from 'framer-motion';
+import React, { useRef, useState } from 'react';
+import { AnimatePresence, motion, type HTMLMotionProps } from 'framer-motion';
 
 export const SPRING_BOUNCY = {
   type: 'spring' as const,
@@ -78,6 +78,121 @@ export const BouncyButton: React.FC<BouncyButtonProps> = ({
     </motion.button>
   );
 };
+
+interface RollingNumberProps {
+  value: number;
+  decimals?: number;
+  trimTrailingZeros?: boolean;
+  suffix?: string;
+  prefix?: string;
+  className?: string;
+}
+
+const slotRollVariants = {
+  enter: (dir: 1 | -1) => ({
+    y: dir > 0 ? '-85%' : '85%',
+    opacity: 0,
+    filter: 'blur(4px)',
+  }),
+  center: {
+    y: '0%',
+    opacity: 1,
+    filter: 'blur(0px)',
+  },
+  exit: (dir: 1 | -1) => ({
+    y: dir > 0 ? '85%' : '-85%',
+    opacity: 0,
+    filter: 'blur(4px)',
+  }),
+};
+
+/**
+ * Casino / odometer blurry vertical rolling number counter.
+ * Rolls top-to-bottom on increment and bottom-to-top on decrement with subtle motion blur.
+ */
+export const RollingNumber: React.FC<RollingNumberProps> = ({
+  value,
+  decimals = 0,
+  trimTrailingZeros = true,
+  suffix = '',
+  prefix = '',
+  className = '',
+}) => {
+  const num = Number(value) || 0;
+  const trackerRef = useRef<{ val: number; dir: 1 | -1 }>({ val: num, dir: 1 });
+  if (num !== trackerRef.current.val) {
+    trackerRef.current = { val: num, dir: num > trackerRef.current.val ? 1 : -1 };
+  }
+  const direction = trackerRef.current.dir;
+
+  const formatted =
+    decimals > 0
+      ? trimTrailingZeros && Number.isInteger(num)
+        ? num.toFixed(0)
+        : num.toFixed(decimals).replace(trimTrailingZeros ? /\.?0+$/ : /$^/, '')
+      : Math.round(num).toString();
+
+  const chars = formatted.split('');
+
+  return (
+    <span
+      dir="ltr"
+      className={`inline-flex items-baseline overflow-hidden tabular-nums leading-none ${className}`}
+    >
+      {prefix && <span className="me-0.5">{prefix}</span>}
+      {chars.map((ch, idx) => {
+        const slotIndex = chars.length - idx;
+        return (
+          <span
+            key={`slot-${slotIndex}`}
+            className="relative inline-flex items-center justify-center overflow-hidden h-[1.18em]"
+          >
+            <AnimatePresence mode="popLayout" initial={false} custom={direction}>
+              <motion.span
+                key={`${slotIndex}:${ch}`}
+                custom={direction}
+                variants={slotRollVariants}
+                initial="enter"
+                animate="center"
+                exit="exit"
+                transition={{
+                  duration: 0.18,
+                  ease: [0.22, 1, 0.36, 1],
+                }}
+                className="inline-block will-change-transform leading-none"
+              >
+                {ch}
+              </motion.span>
+            </AnimatePresence>
+          </span>
+        );
+      })}
+      {suffix && (
+        <span className={suffix.startsWith(' ') ? 'ms-1' : ''}>{suffix.trim()}</span>
+      )}
+    </span>
+  );
+};
+
+interface RollingDTProps {
+  amount: number;
+  currency?: string;
+  className?: string;
+}
+
+export const RollingDT: React.FC<RollingDTProps> = ({
+  amount,
+  currency = 'DT',
+  className = '',
+}) => (
+  <RollingNumber
+    value={Number(amount) || 0}
+    decimals={2}
+    trimTrailingZeros
+    suffix={` ${currency}`}
+    className={className}
+  />
+);
 
 export function formatDT(price: number, currency = 'DT'): string {
   const num = Number(price) || 0;

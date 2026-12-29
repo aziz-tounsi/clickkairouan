@@ -13,7 +13,7 @@ import {
   UtensilsCrossed,
 } from 'lucide-react';
 import type { AppLang, CartItem, StoreConfig } from '../types';
-import { BouncyButton, SPRING_BOUNCY, formatDT } from './Bouncy';
+import { BouncyButton, RollingDT, RollingNumber, SPRING_BOUNCY } from './Bouncy';
 import { localizeCurrency, useT } from '../i18n';
 
 interface CartViewProps {
@@ -204,7 +204,7 @@ export const CartView: React.FC<CartViewProps> = ({
                           </p>
                         )}
                         <div dir="ltr" className="text-[14px] font-extrabold text-[#003F2F] mt-1 inline-block">
-                          {formatDT(lineTotal, displayCurrency)}
+                          <RollingDT amount={lineTotal} currency={displayCurrency} />
                         </div>
                       </div>
 
@@ -216,9 +216,10 @@ export const CartView: React.FC<CartViewProps> = ({
                         >
                           <Minus className="w-3.5 h-3.5" />
                         </BouncyButton>
-                        <span className="min-w-4 text-center text-sm font-extrabold text-[#003F2F]">
-                          {item.quantity}
-                        </span>
+                        <RollingNumber
+                          value={item.quantity}
+                          className="min-w-5 justify-center text-sm font-extrabold text-[#003F2F]"
+                        />
                         <BouncyButton
                           onClick={() => onUpdateQty(item.cartKey, 1)}
                           className="w-8 h-8 rounded-full bg-[#003F2F] text-[#DFAF71] flex items-center justify-center shadow-sm"
@@ -306,11 +307,11 @@ export const CartView: React.FC<CartViewProps> = ({
 
             <div className="glass-card rounded-[24px] p-4 space-y-2.5">
               <div className="flex items-center justify-between text-sm text-[#66706B]">
-                <span>
-                  {t.cartSubtotal} ({t.cartItemsLabel(totalCount)})
+                <span className="flex items-center gap-1.5">
+                  {t.cartSubtotal} (<RollingNumber value={totalCount} className="text-sm font-bold text-[#003F2F]" />)
                 </span>
                 <span dir="ltr" className="font-semibold text-[#003F2F]">
-                  {formatDT(subtotal, displayCurrency)}
+                  <RollingDT amount={subtotal} currency={displayCurrency} />
                 </span>
               </div>
               <div className="flex items-center justify-between text-sm text-[#66706B]">
@@ -326,7 +327,7 @@ export const CartView: React.FC<CartViewProps> = ({
               <div className="flex items-center justify-between pt-0.5">
                 <span className="text-base font-bold text-[#003F2F]">{t.cartTotal}</span>
                 <span dir="ltr" className="text-2xl font-extrabold text-[#003F2F]">
-                  {formatDT(total, displayCurrency)}
+                  <RollingDT amount={total} currency={displayCurrency} />
                 </span>
               </div>
             </div>
@@ -345,11 +346,14 @@ export const CartView: React.FC<CartViewProps> = ({
                   style={{ opacity: textOpacity }}
                   className="flex-1 text-start ps-5 pe-14 text-white font-bold text-sm sm:text-base flex items-center gap-2 cursor-pointer"
                 >
-                  <span>
-                    {submitting
-                      ? t.checkoutSending
-                      : `${t.checkoutBtn} · ${formatDT(total, displayCurrency)}`}
-                  </span>
+                  {submitting ? (
+                    <span>{t.checkoutSending}</span>
+                  ) : (
+                    <span className="inline-flex items-center gap-1.5">
+                      <span>{t.checkoutBtn} ·</span>
+                      <RollingDT amount={total} currency={displayCurrency} />
+                    </span>
+                  )}
                 </motion.button>
 
                 <motion.div
