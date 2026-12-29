@@ -1,6 +1,6 @@
-import React, { useRef, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { AnimatePresence, motion, type HTMLMotionProps } from 'framer-motion';
-import { ArrowLeft } from 'lucide-react';
+import { ArrowLeft, Heart } from 'lucide-react';
 
 export const SPRING_BOUNCY = {
   type: 'spring' as const,
@@ -120,6 +120,81 @@ export const BackButton: React.FC<BackButtonProps> = ({
       </motion.span>
       {children}
     </BouncyButton>
+  );
+};
+
+interface AnimatedHeartProps {
+  active: boolean;
+  className?: string;
+  activeClassName?: string;
+  inactiveClassName?: string;
+}
+
+const BURST_ANGLES = [0, 60, 120, 180, 240, 300];
+
+/**
+ * Interactive favorite heart icon with crimson halo pulse & pop micro-burst on activation.
+ */
+export const AnimatedHeart: React.FC<AnimatedHeartProps> = ({
+  active,
+  className = 'w-3.5 h-3.5',
+  activeClassName = 'fill-[#6A1413] text-[#6A1413]',
+  inactiveClassName = 'text-[#003F2F]/75',
+}) => {
+  const prevRef = useRef(active);
+  const [burstKey, setBurstKey] = useState(0);
+
+  useEffect(() => {
+    if (active && !prevRef.current) {
+      setBurstKey((k) => k + 1);
+    }
+    prevRef.current = active;
+  }, [active]);
+
+  return (
+    <span className="relative inline-flex items-center justify-center">
+      {burstKey > 0 && active && (
+        <>
+          <motion.span
+            key={`ring-${burstKey}`}
+            initial={{ scale: 0.45, opacity: 0.85 }}
+            animate={{ scale: 2.15, opacity: 0 }}
+            transition={{ duration: 0.45, ease: [0.22, 1, 0.36, 1] }}
+            className="absolute inset-0 rounded-full border-2 border-[#6A1413] pointer-events-none"
+          />
+          {BURST_ANGLES.map((deg) => {
+            const rad = (deg * Math.PI) / 180;
+            return (
+              <motion.span
+                key={`spark-${burstKey}-${deg}`}
+                initial={{ x: 0, y: 0, scale: 1, opacity: 0.95 }}
+                animate={{
+                  x: Math.cos(rad) * 14,
+                  y: Math.sin(rad) * 14,
+                  scale: 0,
+                  opacity: 0,
+                }}
+                transition={{ duration: 0.42, ease: 'easeOut' }}
+                className="absolute w-1 h-1 rounded-full bg-[#6A1413] pointer-events-none"
+              />
+            );
+          })}
+        </>
+      )}
+      <motion.span
+        key={active ? `liked-${burstKey}` : 'unliked'}
+        initial={active ? { scale: 0.72, rotate: -14 } : { scale: 1.12, rotate: 8 }}
+        animate={
+          active
+            ? { scale: [0.72, 1.46, 0.88, 1.14, 1], rotate: [-14, 10, -4, 0] }
+            : { scale: [1.12, 0.82, 1], rotate: [8, 0] }
+        }
+        transition={{ duration: 0.42, ease: [0.22, 1, 0.36, 1] }}
+        className="inline-flex items-center justify-center"
+      >
+        <Heart className={`${className} transition-colors ${active ? activeClassName : inactiveClassName}`} />
+      </motion.span>
+    </span>
   );
 };
 

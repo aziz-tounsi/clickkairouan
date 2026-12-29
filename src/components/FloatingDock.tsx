@@ -32,12 +32,12 @@ export const FloatingDock: React.FC<FloatingDockProps> = ({
       {/* Plump rounded floating glass dock with standout center action orb */}
       <nav
         aria-label="Navigation principale"
-        className="pointer-events-auto relative glass-dock rounded-[34px] px-5 py-2.5 flex items-center justify-between gap-4 w-auto min-w-[248px] max-w-[292px] overflow-visible shadow-[0_16px_38px_rgba(0,40,30,0.18)]"
+        className="pointer-events-auto relative glass-dock rounded-full px-4 py-2.5 flex items-center justify-between gap-2.5 w-auto min-w-[214px] max-w-[242px] overflow-visible shadow-[0_16px_38px_rgba(0,40,30,0.18)]"
       >
         {/* Left Slot: Menu (Zap) */}
         <BouncyButton
           onClick={() => onNavigate('home')}
-          className={`flex flex-col items-center justify-center gap-0.5 min-w-[56px] py-0.5 rounded-full transition-colors ${
+          className={`flex flex-col items-center justify-center gap-0.5 min-w-[48px] py-0.5 rounded-full transition-colors ${
             currentView === 'home' ? 'text-[#003F2F]' : 'text-[#66706B]'
           }`}
           aria-label={t.navMenu}
@@ -101,7 +101,7 @@ export const FloatingDock: React.FC<FloatingDockProps> = ({
         {/* Right Slot: Cart */}
         <BouncyButton
           onClick={() => onNavigate('cart')}
-          className={`relative flex flex-col items-center justify-center gap-0.5 min-w-[56px] py-0.5 rounded-full transition-colors ${
+          className={`relative flex flex-col items-center justify-center gap-0.5 min-w-[48px] py-0.5 rounded-full transition-colors ${
             currentView === 'cart' ? 'text-[#003F2F]' : 'text-[#66706B]'
           }`}
           aria-label={t.navCart}

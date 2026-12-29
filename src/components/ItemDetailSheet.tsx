@@ -2,7 +2,6 @@ import React, { useEffect, useMemo, useState } from 'react';
 import { AnimatePresence, motion } from 'framer-motion';
 import {
   Check,
-  Heart,
   Maximize2,
   Minus,
   Plus,
@@ -12,7 +11,7 @@ import {
   X,
 } from 'lucide-react';
 import type { AppLang, CartExtra, Category, MenuItem, StoreConfig } from '../types';
-import { BouncyButton, RollingDT, RollingNumber, SPRING_BOUNCY, SPRING_SHEET, formatDT } from './Bouncy';
+import { AnimatedHeart, BouncyButton, RollingDT, RollingNumber, SPRING_BOUNCY, SPRING_SHEET, formatDT } from './Bouncy';
 import {
   localizeCategoryName,
   localizeCurrency,
@@ -201,10 +200,10 @@ export const ItemDetailSheet: React.FC<ItemDetailSheetProps> = ({
                     className="w-8 h-8 rounded-full glass-panel flex items-center justify-center shadow-sm"
                     aria-label={item.name}
                   >
-                    <Heart
-                      className={`w-4 h-4 ${
-                        isFavorite ? 'fill-[#6A1413] text-[#6A1413]' : 'text-[#003F2F]'
-                      }`}
+                    <AnimatedHeart
+                      active={isFavorite}
+                      className="w-4 h-4"
+                      inactiveClassName="text-[#003F2F]"
                     />
                   </BouncyButton>
                   <BouncyButton

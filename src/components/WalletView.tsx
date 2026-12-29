@@ -1119,7 +1119,7 @@ export const WalletView: React.FC<WalletViewProps> = ({
           <BouncyButton
             onClick={() => handleNativeWalletPass('apple')}
             disabled={busyAction !== null}
-            className="py-3 px-3 rounded-2xl bg-[#0D0F0E] text-white text-xs font-bold flex items-center justify-center gap-2 shadow-md"
+            className="py-3 px-3 rounded-full bg-[#0D0F0E] text-white text-xs font-bold flex items-center justify-center gap-2 shadow-md"
           >
             <AppleLogoSvg />
             <span>{busyAction === 'apple' ? '...' : 'Apple Wallet'}</span>
@@ -1128,9 +1128,15 @@ export const WalletView: React.FC<WalletViewProps> = ({
           <BouncyButton
             onClick={() => handleNativeWalletPass('google')}
             disabled={busyAction !== null}
-            className="py-3 px-3 rounded-2xl bg-[#1F2429] text-white text-xs font-bold flex items-center justify-center gap-2 shadow-md border border-white/10"
+            className="py-3 px-3 rounded-full bg-[#1F2429] text-white text-xs font-bold flex items-center justify-center gap-2 shadow-md border border-white/15"
           >
-            <CreditCard className="w-3.5 h-3.5 text-[#61CE70] shrink-0" />
+            <svg viewBox="0 0 24 24" className="w-4 h-4 shrink-0" aria-hidden="true">
+              <rect x="3" y="5" width="18" height="14" rx="4" fill="#4285F4" />
+              <rect x="3" y="8" width="18" height="4" fill="#FBBC05" />
+              <rect x="3" y="11" width="18" height="4" fill="#34A853" />
+              <rect x="3" y="14" width="18" height="5" rx="2.5" fill="#EA4335" />
+              <rect x="4" y="11" width="16" height="8" rx="3" fill="#FFFFFF" fillOpacity="0.16" />
+            </svg>
             <span>{busyAction === 'google' ? '...' : 'Google Wallet'}</span>
           </BouncyButton>
         </div>

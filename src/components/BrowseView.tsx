@@ -1,7 +1,6 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { AnimatePresence, motion } from 'framer-motion';
 import {
-  Heart,
   Minus,
   Plus,
   Search,
@@ -11,7 +10,7 @@ import {
   X,
 } from 'lucide-react';
 import type { AppLang, CartItem, Category, MenuItem, StoreConfig } from '../types';
-import { BackButton, BouncyButton, RollingNumber, SPRING_BOUNCY, formatDT } from './Bouncy';
+import { AnimatedHeart, BackButton, BouncyButton, RollingNumber, SPRING_BOUNCY, formatDT } from './Bouncy';
 import { ShimmerImage } from './Skeletons';
 import {
   localizeCategoryName,
@@ -170,7 +169,12 @@ export const BrowseView: React.FC<BrowseViewProps> = ({
                 }`}
                 aria-label="Favorites"
               >
-                <Heart className={`w-3.5 h-3.5 ${sortMode === 'favorites' ? 'fill-white' : 'fill-[#6A1413]'}`} />
+                <AnimatedHeart
+                  active={sortMode === 'favorites'}
+                  className="w-3.5 h-3.5"
+                  activeClassName="fill-white text-white"
+                  inactiveClassName="fill-[#6A1413] text-[#6A1413]"
+                />
                 <RollingNumber value={favorites.size} />
               </BouncyButton>
 
@@ -431,10 +435,10 @@ export const BrowseView: React.FC<BrowseViewProps> = ({
                       className="absolute top-2 end-2 w-7.5 h-7.5 rounded-full glass-panel flex items-center justify-center shadow-sm"
                       aria-label={item.name}
                     >
-                      <Heart
-                        className={`w-3.5 h-3.5 transition-colors ${
-                          isFav ? 'fill-[#6A1413] text-[#6A1413]' : 'text-[#003F2F]/75'
-                        }`}
+                      <AnimatedHeart
+                        active={isFav}
+                        className="w-3.5 h-3.5"
+                        inactiveClassName="text-[#003F2F]/75"
                       />
                     </BouncyButton>
                   </div>

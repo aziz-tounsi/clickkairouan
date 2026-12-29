@@ -4,7 +4,6 @@ import {
   ArrowUpRight,
   ChevronRight,
   Clock,
-  Heart,
   Menu,
   Plus,
   Search,
@@ -22,7 +21,7 @@ import type {
   OrderRecord,
   StoreConfig,
 } from '../types';
-import { BouncyButton, RollingNumber, SPRING_BOUNCY, formatDT } from './Bouncy';
+import { AnimatedHeart, BouncyButton, RollingNumber, SPRING_BOUNCY, formatDT } from './Bouncy';
 import { ShimmerImage } from './Skeletons';
 import { WorkingHoursCard } from './WorkingHoursCard';
 import {
@@ -479,10 +478,10 @@ export const HomeView: React.FC<HomeViewProps> = ({
                       className="absolute top-2 end-2 w-7 h-7 rounded-full glass-panel flex items-center justify-center shadow-sm"
                       aria-label={item.name}
                     >
-                      <Heart
-                        className={`w-3.5 h-3.5 transition-colors ${
-                          isFav ? 'fill-[#6A1413] text-[#6A1413]' : 'text-[#003F2F]/70'
-                        }`}
+                      <AnimatedHeart
+                        active={isFav}
+                        className="w-3.5 h-3.5"
+                        inactiveClassName="text-[#003F2F]/70"
                       />
                     </BouncyButton>
                   </div>

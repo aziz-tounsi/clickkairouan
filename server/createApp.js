@@ -362,11 +362,15 @@ function ensureSmartAlertsForMember(db, member) {
 }
 
 function buildGoogleWalletSaveUrl(member, cfg, store) {
-  const issuerId = process.env.GOOGLE_WALLET_ISSUER_ID;
-  const saRaw = process.env.GOOGLE_WALLET_SA_JSON;
+  const issuerId = String(process.env.GOOGLE_WALLET_ISSUER_ID || '').trim();
+  const saRaw = String(process.env.GOOGLE_WALLET_SA_JSON || '').trim();
   if (!issuerId || !saRaw) return null;
   try {
-    const sa = JSON.parse(saRaw);
+    const parsedStr = saRaw.startsWith('{')
+      ? saRaw
+      : Buffer.from(saRaw, 'base64').toString('utf8');
+    const sa = JSON.parse(parsedStr);
+    const privateKey = String(sa.private_key || '').replace(/\\n/g, '\n');
     const classId = `${issuerId}.clickairouan_loyalty_v1`;
     const objectId = `${issuerId}.${member.id.replace(/[^a-zA-Z0-9_.-]/g, '_')}`;
     const claims = {
@@ -420,7 +424,7 @@ function buildGoogleWalletSaveUrl(member, cfg, store) {
     const body = Buffer.from(JSON.stringify(claims)).toString('base64url');
     const signer = crypto.createSign('RSA-SHA256');
     signer.update(`${header}.${body}`);
-    const sig = signer.sign(sa.private_key).toString('base64url');
+    const sig = signer.sign(privateKey).toString('base64url');
     return `https://pay.google.com/gp/v/save/${header}.${body}.${sig}`;
   } catch {
     return null;
@@ -1440,6 +1444,23 @@ export function createApiApp({ loadDb, saveDb, handleUpload, storageMode = 'pers
       });
     }
 
+    if (unlockedReward && member.email && member.notificationsEnabled !== false) {
+      sendMarketingEmail({
+        to: member.email,
+        subject: `Carte complète ! ${db.loyaltyConfig.rewardTitle} vous attend — Click’airouan`,
+        text: `Félicitations ${member.name} ! Vous avez débloqué : ${db.loyaltyConfig.rewardTitle}. Présentez votre code QR au comptoir.`,
+        html: buildBrandedEmailHtml({
+          memberName: member.name,
+          cardNumber: member.cardNumber,
+          stamps: member.stamps,
+          stampsRequired: stampsReq,
+          points: member.points,
+          title: 'Félicitations ! Boisson Offerte Débloquée',
+          body: `Votre fidélité est récompensée : vous venez de débloquer <strong>${db.loyaltyConfig.rewardTitle}</strong>. Présentez votre QR code Click’airouan au comptoir lors de votre prochaine visite.`,
+        }),
+      }).catch(() => {});
+    }
+
     res.json({ member: sanitizeMember(member), unlockedReward });
   });
 
@@ -1549,12 +1570,21 @@ export function createApiApp({ loadDb, saveDb, handleUpload, storageMode = 'pers
       if (!force && daysSinceAuto < 5) continue;
 
       const seg = classifyMemberSegment(m, cfg);
+      const bday = getBirthdayStatus(m.birthday, cfg.birthdayWindowDays);
 
       let flowTitle = '';
       let flowBody = '';
       let flowType = 'offer';
 
-      if (seg.isNearReward && (m.stamps || 0) < stampsReq) {
+      if (bday.isBirthdayNear) {
+        flowType = 'birthday';
+        flowTitle = bday.isBirthdayToday
+          ? `Joyeux Anniversaire ${m.name.split(' ')[0]} — Votre cadeau VIP vous attend`
+          : `Votre Anniversaire approche : cadeau VIP réservé chez Click’airouan`;
+        flowBody = `Pour fêter votre anniversaire${
+          bday.isBirthdayToday ? ' aujourd’hui' : ` dans ${bday.daysUntil} jour(s)`
+        }, profitez de : ${cfg.birthdayGiftTitle} sur présentation de votre carte QR au comptoir.`;
+      } else if (seg.isNearReward && (m.stamps || 0) < stampsReq) {
         const left = stampsReq - (m.stamps || 0);
         flowType = 'streak';
         flowTitle = `Plus que ${left} tampon${left > 1 ? 's' : ''} pour votre boisson offerte`;
@@ -1563,7 +1593,7 @@ export function createApiApp({ loadDb, saveDb, handleUpload, storageMode = 'pers
         flowType = 'offer';
         flowTitle = `On vous attend chez Click’airouan`;
         flowBody = `Cela fait ${seg.daysSince} jours depuis votre dernière visite. Vos ${m.points || 0} points et ${m.stamps || 0}/${stampsReq} tampons vous attendent toujours !`;
-      } else if (daysSinceAuto >= 7) {
+      } else if (daysSinceAuto >= 7 || force) {
         flowType = 'offer';
         flowTitle = `Nouvelle sélection barista & crêpes cette semaine`;
         flowBody = `Continuez votre série fidélité (${m.stamps || 0}/${stampsReq} tampons) et cumulez vos points à chaque pause.`;

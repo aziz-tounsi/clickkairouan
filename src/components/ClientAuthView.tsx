@@ -464,19 +464,17 @@ export const ClientAuthView: React.FC<ClientAuthViewProps> = ({
             </BouncyButton>
           </div>
 
-          {/* One-Tap OAuth Buttons (Apple native appears automatically once VITE_APPLE_CLIENT_ID is configured) */}
+          {/* One-Tap OAuth Buttons (Apple & Google) */}
           <div className="space-y-2.5">
-            {appleClientId && (
-              <BouncyButton
-                type="button"
-                onClick={handleAppleOAuth}
-                disabled={loading}
-                className="w-full py-3.5 px-4 rounded-full bg-[#0D0F0E] text-white text-xs sm:text-sm font-bold flex items-center justify-center gap-2.5 shadow-md"
-              >
-                <AppleMark />
-                <span>{t.authAppleBtn}</span>
-              </BouncyButton>
-            )}
+            <BouncyButton
+              type="button"
+              onClick={handleAppleOAuth}
+              disabled={loading}
+              className="w-full py-3.5 px-4 rounded-full bg-[#0D0F0E] text-white text-xs sm:text-sm font-bold flex items-center justify-center gap-2.5 shadow-md"
+            >
+              <AppleMark />
+              <span>{t.authAppleBtn}</span>
+            </BouncyButton>
 
             <BouncyButton
               type="button"
