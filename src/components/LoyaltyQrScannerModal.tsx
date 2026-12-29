@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
-import { AnimatePresence, motion } from 'framer-motion';
+import { motion } from 'framer-motion';
 import jsQR from 'jsqr';
 import {
   Camera,
@@ -13,7 +13,7 @@ import {
 } from 'lucide-react';
 import type { LoyaltyConfig, LoyaltyMember } from '../types';
 import * as api from '../services/menuApi';
-import { BouncyButton, SPRING_BOUNCY, SPRING_SHEET } from './Bouncy';
+import { BouncyBottomSheet, BouncyButton, SPRING_BOUNCY } from './Bouncy';
 
 interface LoyaltyQrScannerModalProps {
   open: boolean;
@@ -216,51 +216,43 @@ export const LoyaltyQrScannerModal: React.FC<LoyaltyQrScannerModalProps> = ({
   const stampsRequired = loyaltyConfig.stampsRequired || 10;
 
   return (
-    <AnimatePresence>
-      {open && (
-        <motion.div
-          initial={{ opacity: 0 }}
-          animate={{ opacity: 1 }}
-          exit={{ opacity: 0, transition: { duration: 0.16 } }}
-          onClick={onClose}
-          className="fixed inset-0 z-[90] glass-overlay flex items-end sm:items-center justify-center sm:p-4"
-        >
-          <motion.div
-            initial={{ y: '100%', scale: 0.96 }}
-            animate={{ y: 0, scale: 1 }}
-            exit={{ y: '100%', scale: 0.96, transition: { duration: 0.16 } }}
-            transition={SPRING_SHEET}
-            onClick={(e) => e.stopPropagation()}
-            data-testid="loyalty-scanner-modal"
-            className="w-full max-w-md rounded-t-[32px] sm:rounded-[32px] bg-[#FAF9F5] border border-[#003F2F]/10 shadow-[0_20px_50px_rgba(18,23,21,0.22)] p-5 space-y-4 max-h-[92dvh] overflow-y-auto no-scrollbar"
-          >
-            {/* Header */}
-            <div className="flex items-center justify-between gap-3">
-              <div className="flex items-center gap-2.5 min-w-0">
-                <div className="w-10 h-10 rounded-full bg-[#003F2F] text-[#DFAF71] flex items-center justify-center shrink-0">
-                  <QrCode className="w-5 h-5" />
-                </div>
-                <div className="min-w-0">
-                  <h3 className="text-base font-extrabold text-[#003F2F] truncate">
-                    Scanner Carte Fidélité
-                  </h3>
-                  <p className="text-[11px] text-[#66706B] truncate">
-                    Caméra QR, douchette USB ou N° carte client
-                  </p>
-                </div>
-              </div>
-              <motion.button
-                type="button"
-                whileHover={{ rotate: 90, scale: 1.06 }}
-                whileTap={{ scale: 0.9, rotate: 90 }}
-                transition={SPRING_BOUNCY}
-                onClick={onClose}
-                className="w-9 h-9 rounded-full bg-[#003F2F]/8 text-[#003F2F] flex items-center justify-center shrink-0 hover:bg-[#003F2F]/14 transition-colors"
-                aria-label="Fermer scanner"
-              >
-                <X className="w-4 h-4" />
-              </motion.button>
+    <BouncyBottomSheet
+      open={open}
+      onClose={onClose}
+      zIndexClass="z-[90]"
+      maxWidthClass="max-w-md sm:max-w-md"
+      panelClassName="bg-[#FAF9F5] border border-[#003F2F]/10"
+      bodyClassName="flex-1 overflow-y-auto no-scrollbar overscroll-contain touch-pan-y px-5 pb-5 space-y-4 safe-pb"
+      testId="loyalty-scanner-modal"
+      header={
+        <div className="flex items-center justify-between gap-3 pt-1">
+          <div className="flex items-center gap-2.5 min-w-0">
+            <div className="w-10 h-10 rounded-full bg-[#003F2F] text-[#DFAF71] flex items-center justify-center shrink-0">
+              <QrCode className="w-5 h-5" />
             </div>
+            <div className="min-w-0">
+              <h3 className="text-base font-extrabold text-[#003F2F] truncate">
+                Scanner Carte Fidélité
+              </h3>
+              <p className="text-[11px] text-[#66706B] truncate">
+                Caméra QR, douchette USB ou N° carte client
+              </p>
+            </div>
+          </div>
+          <motion.button
+            type="button"
+            whileHover={{ rotate: 90, scale: 1.06 }}
+            whileTap={{ scale: 0.9, rotate: 90 }}
+            transition={SPRING_BOUNCY}
+            onClick={onClose}
+            className="w-9 h-9 rounded-full bg-[#003F2F]/8 text-[#003F2F] flex items-center justify-center shrink-0 hover:bg-[#003F2F]/14 transition-colors"
+            aria-label="Fermer scanner"
+          >
+            <X className="w-4 h-4" />
+          </motion.button>
+        </div>
+      }
+    >
 
             {/* Smooth Single-Track Mode Selector (No video remount / no layout thrash) */}
             <div className="relative bg-[#003F2F]/8 p-1 rounded-full grid grid-cols-2">
@@ -434,9 +426,6 @@ export const LoyaltyQrScannerModal: React.FC<LoyaltyQrScannerModalProps> = ({
                 </div>
               </motion.div>
             )}
-          </motion.div>
-        </motion.div>
-      )}
-    </AnimatePresence>
+    </BouncyBottomSheet>
   );
 };

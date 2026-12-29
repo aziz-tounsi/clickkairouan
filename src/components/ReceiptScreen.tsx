@@ -261,7 +261,7 @@ export const ReceiptScreen: React.FC<ReceiptScreenProps> = ({
                   <div className="text-center space-y-1 pb-3">
                     <div className="flex items-center justify-center gap-1.5">
                       <img
-                        src={store.iconUrl || '/images/brand/clickairouan-icon.png'}
+                        src={store.iconUrl || store.logoUrl || '/images/brand/clickairouan-icon.png'}
                         alt={store.name}
                         className="w-5 h-5 object-contain rounded-full"
                       />

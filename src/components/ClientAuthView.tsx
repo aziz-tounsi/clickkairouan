@@ -321,7 +321,7 @@ export const ClientAuthView: React.FC<ClientAuthViewProps> = ({
         />
 
         <img
-          src={store.iconUrl || '/images/brand/clickairouan-icon.png'}
+          src={store.iconUrl || store.logoUrl || '/images/brand/clickairouan-icon.png'}
           alt={store.name}
           className="h-9 w-9 object-contain"
         />

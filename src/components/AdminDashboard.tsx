@@ -44,6 +44,7 @@ import {
   VolumeX,
   Wifi,
   X,
+  ZoomIn,
 } from 'lucide-react';
 import QRCode from 'qrcode';
 import type {
@@ -60,13 +61,15 @@ import type {
 } from '../types';
 import {
   BackButton,
+  BouncyBottomSheet,
   BouncyButton,
+  BouncyZoomLightbox,
   RollingNumber,
   SPRING_BOUNCY,
-  SPRING_SHEET,
   SPRING_SMOOTH,
   formatDT,
   prettifyCategoryName,
+  useBodyScrollLock,
 } from './Bouncy';
 import { AdminSkeleton } from './Skeletons';
 import { LoyaltyQrScannerModal } from './LoyaltyQrScannerModal';
@@ -457,22 +460,26 @@ const BulkSelectionBar: React.FC<{
                 <span>
                   {allSelected
                     ? `Tout décocher (${totalCount})`
-                    : `Tout cocher (${totalCount})`}
+                    : `Tout cocher (${selectedCount}/${totalCount})`}
                 </span>
               </button>
 
-              <div className="flex items-center gap-1.5 shrink-0">
-                <button
+              <div className="flex items-center gap-2 shrink-0">
+                <BouncyButton
                   type="button"
                   onClick={onClear}
-                  className="px-2.5 py-1.5 rounded-full bg-[#003F2F]/8 text-[#003F2F] text-[11px] font-bold hover:bg-[#003F2F]/14 cursor-pointer"
+                  aria-label="Annuler la sélection"
+                  title="Annuler la sélection"
+                  className="w-9 h-9 p-0 rounded-full bg-[#003F2F]/10 text-[#003F2F] hover:bg-[#003F2F]/16 flex items-center justify-center shrink-0"
                 >
-                  Annuler
-                </button>
+                  <X className="w-4 h-4" />
+                </BouncyButton>
                 <BouncyButton
                   type="button"
                   onClick={onDeleteSelected}
-                  className="px-3.5 py-1.5 rounded-full bg-[#6A1413] text-white text-[11px] font-extrabold flex items-center gap-1.5 shadow-sm group"
+                  aria-label={`Supprimer (${selectedCount})`}
+                  title={`Supprimer (${selectedCount})`}
+                  className="w-9 h-9 p-0 rounded-full bg-[#6A1413] text-white flex items-center justify-center shadow-sm shrink-0 group"
                 >
                   <motion.span
                     initial={{ rotate: -14, scale: 0.8 }}
@@ -480,9 +487,8 @@ const BulkSelectionBar: React.FC<{
                     transition={{ duration: 0.36 }}
                     className="inline-flex"
                   >
-                    <Trash2 className="w-3.5 h-3.5" />
+                    <Trash2 className="w-4 h-4" />
                   </motion.span>
-                  <span>Supprimer ({selectedCount})</span>
                 </BouncyButton>
               </div>
             </div>
@@ -1445,6 +1451,10 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
   const [openFilterGroup, setOpenFilterGroup] = useState<'sort' | 'cat' | 'stock' | null>(null);
   const [broadcastSending, setBroadcastSending] = useState(false);
   const [editingItem, setEditingItem] = useState<Partial<MenuItem> | null>(null);
+  const lastEditingItemRef = useRef<Partial<MenuItem> | null>(null);
+  if (editingItem) lastEditingItemRef.current = editingItem;
+  const activeEditingItem = editingItem || lastEditingItemRef.current;
+
   const [priceDraft, setPriceDraft] = useState('');
   const [variantDeltaDrafts, setVariantDeltaDrafts] = useState<Record<number, string>>({});
   const [isNewItem, setIsNewItem] = useState(false);
@@ -1457,6 +1467,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
   >(null);
   const [articleMenuItem, setArticleMenuItem] = useState<MenuItem | null>(null);
   const [draggingArticleId, setDraggingArticleId] = useState<string | null>(null);
+  const [zoomedPreview, setZoomedPreview] = useState<{ src: string; alt: string } | null>(null);
 
   useEffect(() => {
     if (editingItem) {
@@ -1473,6 +1484,9 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
 
   // Categories state
   const [editingCat, setEditingCat] = useState<Partial<Category> | null>(null);
+  const lastEditingCatRef = useRef<Partial<Category> | null>(null);
+  if (editingCat) lastEditingCatRef.current = editingCat;
+  const activeEditingCat = editingCat || lastEditingCatRef.current;
   const [isNewCat, setIsNewCat] = useState(false);
   const [catMenuCat, setCatMenuCat] = useState<Category | null>(null);
   const [draggingCategoryId, setDraggingCategoryId] = useState<string | null>(null);
@@ -1520,6 +1534,8 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
 
   // Clean Collapsible Accordion & Section Toggle States
   const [storeDraft, setStoreDraft] = useState<StoreConfig>(store);
+  const storeDraftRef = useRef<StoreConfig>(storeDraft);
+  storeDraftRef.current = storeDraft;
   const [openSettingSection, setOpenSettingSection] = useState<SettingSectionId | null>('identity');
   const [showArticleFilters, setShowArticleFilters] = useState(false);
   const [showResolvedWaiters, setShowResolvedWaiters] = useState(false);
@@ -1898,6 +1914,17 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
     [waiterCalls]
   );
   const hasPendingWaiter = pendingWaiterCalls.length > 0;
+
+  useBodyScrollLock(
+    Boolean(
+      unlocked &&
+        (hasPendingWaiter ||
+          confirmSingleDelete ||
+          confirmBulkDelete ||
+          articleMenuItem ||
+          catMenuCat)
+    )
+  );
 
   useEffect(() => {
     if (!unlocked || !hasPendingWaiter || !soundEnabled) return;
@@ -2485,12 +2512,13 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
     }
   };
 
-  const handleSaveSettings = (e: React.FormEvent) => {
-    e.preventDefault();
+  const persistStoreFields = (nextDraft: StoreConfig, okMsg = 'Paramètres enregistrés') => {
     const prevStore = store;
-    const nextDraft = { ...storeDraft };
     runOptimistic({
-      apply: () => onUpdateStoreLocal(nextDraft),
+      apply: () => {
+        setStoreDraft(nextDraft);
+        onUpdateStoreLocal(nextDraft);
+      },
       rollback: () => {
         onUpdateStoreLocal(prevStore);
         setStoreDraft(prevStore);
@@ -2499,9 +2527,14 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
         const saved = await api.updateStoreConfig(nextDraft);
         onUpdateStoreLocal(saved);
       },
-      okMsg: 'Paramètres enregistrés',
+      okMsg,
       errPrefix: 'Sauvegarde des paramètres',
     });
+  };
+
+  const handleSaveSettings = (e: React.FormEvent) => {
+    e.preventDefault();
+    persistStoreFields({ ...storeDraft });
   };
 
   const handleChangePasswordSubmit = async (e: React.FormEvent) => {
@@ -2577,9 +2610,9 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
         <div className="w-full max-w-sm glass-card rounded-[32px] p-6 sm:p-7 space-y-5 text-center shadow-2xl">
           <div className="flex items-center justify-center">
             <img
-              src={store.iconUrl || '/images/brand/clickairouan-icon.png'}
+              src={store.iconUrl || store.logoUrl || '/images/brand/clickairouan-icon.png'}
               alt={store.name}
-              className="w-11 h-11 object-contain"
+              className="w-11 h-11 object-contain rounded-xl"
             />
           </div>
 
@@ -2730,21 +2763,28 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                   Admin
                 </div>
               )}
-              <div className="min-w-0">
-                <div className="flex items-center gap-2">
-                  <h1 className="text-sm sm:text-base font-bold text-[#003F2F] truncate">
-                    {store.name}
-                  </h1>
-                  {syncCount > 0 && (
-                    <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-[#DFAF71]/30 text-[#003F2F] text-[10px] font-bold shrink-0">
-                      <RefreshCw className="w-2.5 h-2.5 animate-spin" />
-                      Sync
-                    </span>
-                  )}
+              <div className="min-w-0 flex items-center gap-2">
+                <img
+                  src={store.iconUrl || store.logoUrl || '/images/brand/clickairouan-icon.png'}
+                  alt={store.name}
+                  className="w-7 h-7 rounded-full object-contain bg-white border border-[#003F2F]/12 p-0.5 shrink-0"
+                />
+                <div className="min-w-0">
+                  <div className="flex items-center gap-2">
+                    <h1 className="text-sm sm:text-base font-bold text-[#003F2F] truncate">
+                      {store.name}
+                    </h1>
+                    {syncCount > 0 && (
+                      <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-[#DFAF71]/30 text-[#003F2F] text-[10px] font-bold shrink-0">
+                        <RefreshCw className="w-2.5 h-2.5 animate-spin" />
+                        Sync
+                      </span>
+                    )}
+                  </div>
+                  <p className="text-[11px] text-[#66706B] truncate">
+                    {optItems.length} art. · {optCategories.length} cat.
+                  </p>
                 </div>
-                <p className="text-[11px] text-[#66706B] truncate">
-                  {optItems.length} art. · {optCategories.length} cat.
-                </p>
               </div>
             </div>
 
@@ -4595,7 +4635,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                     <div className="flex items-center gap-2.5">
                       <Sparkles className="w-4 h-4 text-[#BC7E34]" />
                       <span className="text-sm font-bold text-[#003F2F]">
-                        1. Identité & Textes Accueil
+                        1. Identité, Logos & Accueil
                       </span>
                     </div>
                     <motion.span
@@ -4615,51 +4655,183 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                         transition={{ duration: 0.22, ease: [0.22, 1, 0.36, 1] }}
                         className="overflow-hidden"
                       >
-                        <div className="px-4 pb-4 grid grid-cols-1 sm:grid-cols-2 gap-3 border-t border-[#003F2F]/8 pt-3">
-                          <label className="space-y-1 text-xs font-semibold text-[#003F2F]">
-                            Nom du café
-                            <input
-                              type="text"
-                              value={storeDraft.name}
-                              onChange={(e) => setStoreDraft({ ...storeDraft, name: e.target.value })}
-                              placeholder="Ex: Click'airouan"
-                              className="w-full min-w-0 px-3.5 py-2.5 rounded-2xl glass-panel border border-[#003F2F]/22 text-sm"
-                            />
-                          </label>
-                          <label className="space-y-1 text-xs font-semibold text-[#003F2F]">
-                            Tagline
-                            <input
-                              type="text"
-                              value={storeDraft.tagline}
-                              onChange={(e) =>
-                                setStoreDraft({ ...storeDraft, tagline: e.target.value })
-                              }
-                              placeholder="Ex: Coffee & Tea House · Kairouan"
-                              className="w-full min-w-0 px-3.5 py-2.5 rounded-2xl glass-panel border border-[#003F2F]/22 text-sm"
-                            />
-                          </label>
-                          <label className="space-y-1 text-xs font-semibold text-[#003F2F]">
-                            Titre Accueil (Ligne 1)
-                            <input
-                              type="text"
-                              value={storeDraft.heroTitle}
-                              onChange={(e) =>
-                                setStoreDraft({ ...storeDraft, heroTitle: e.target.value })
-                              }
-                              className="w-full min-w-0 px-3.5 py-2.5 rounded-2xl glass-panel border border-[#003F2F]/22 text-sm"
-                            />
-                          </label>
-                          <label className="space-y-1 text-xs font-semibold text-[#003F2F]">
-                            Titre Accueil (Ligne 2)
-                            <input
-                              type="text"
-                              value={storeDraft.heroSubtitle}
-                              onChange={(e) =>
-                                setStoreDraft({ ...storeDraft, heroSubtitle: e.target.value })
-                              }
-                              className="w-full min-w-0 px-3.5 py-2.5 rounded-2xl glass-panel border border-[#003F2F]/22 text-sm"
-                            />
-                          </label>
+                        <div className="px-4 pb-4 space-y-3.5 border-t border-[#003F2F]/8 pt-3">
+                          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                            {(
+                              [
+                                {
+                                  field: 'logoUrl' as const,
+                                  title: 'Logo principal du site',
+                                  subtitle: 'En-tête client & menu',
+                                  defaultSrc: '/images/brand/clickairouan-logo-horizontal.png',
+                                  previewBox: 'h-14 w-28',
+                                  testId: 'store-logo',
+                                },
+                                {
+                                  field: 'iconUrl' as const,
+                                  title: 'Icône / Emblème',
+                                  subtitle: 'Wallet, tickets & app',
+                                  defaultSrc: '/images/brand/clickairouan-icon.png',
+                                  previewBox: 'w-14 h-14',
+                                  testId: 'store-icon',
+                                },
+                              ] as const
+                            ).map((asset) => {
+                              const currentSrc =
+                                (storeDraft[asset.field] || '').trim() || asset.defaultSrc;
+                              return (
+                                <div
+                                  key={asset.field}
+                                  className="rounded-2xl glass-panel border border-[#003F2F]/14 p-3 space-y-2.5"
+                                >
+                                  <div className="flex items-center justify-between gap-2">
+                                    <div className="min-w-0">
+                                      <div className="text-xs font-extrabold text-[#003F2F] truncate">
+                                        {asset.title}
+                                      </div>
+                                      <div className="text-[10px] text-[#66706B] truncate">
+                                        {asset.subtitle}
+                                      </div>
+                                    </div>
+                                    {storeDraft[asset.field] &&
+                                      storeDraft[asset.field] !== asset.defaultSrc && (
+                                        <button
+                                          type="button"
+                                          onClick={() =>
+                                            persistStoreFields(
+                                              { ...storeDraftRef.current, [asset.field]: asset.defaultSrc },
+                                              `${asset.title} rétabli`
+                                            )
+                                          }
+                                          className="text-[10px] font-bold text-[#BC7E34] hover:underline shrink-0 cursor-pointer"
+                                        >
+                                          Défaut
+                                        </button>
+                                      )}
+                                  </div>
+
+                                  <div className="flex items-center gap-2.5">
+                                    <button
+                                      type="button"
+                                      onClick={() =>
+                                        setZoomedPreview({ src: currentSrc, alt: asset.title })
+                                      }
+                                      title="Agrandir l'image"
+                                      className={`relative ${asset.previewBox} rounded-2xl bg-white border border-[#003F2F]/14 p-1.5 overflow-hidden shrink-0 group cursor-zoom-in`}
+                                    >
+                                      <img
+                                        src={currentSrc}
+                                        alt={asset.title}
+                                        className="w-full h-full object-contain"
+                                      />
+                                      <span className="absolute bottom-1 right-1 w-5 h-5 rounded-full bg-[#003F2F]/80 text-[#DFAF71] flex items-center justify-center opacity-85 group-hover:opacity-100">
+                                        <ZoomIn className="w-3 h-3" />
+                                      </span>
+                                    </button>
+
+                                    <div className="flex-1 min-w-0 space-y-1.5">
+                                      <label
+                                        data-testid={`upload-${asset.testId}`}
+                                        className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full bg-[#003F2F] text-[#DFAF71] text-[11px] font-bold cursor-pointer active:scale-95 transition-transform"
+                                      >
+                                        <Upload className="w-3 h-3" />
+                                        <span>Changer photo</span>
+                                        <input
+                                          type="file"
+                                          accept="image/*"
+                                          className="hidden"
+                                          onChange={(e) => {
+                                            const file = e.target.files?.[0];
+                                            e.target.value = '';
+                                            if (file) {
+                                              handleImageUpload(file, (url) => {
+                                                persistStoreFields(
+                                                  { ...storeDraftRef.current, [asset.field]: url },
+                                                  `${asset.title} enregistré`
+                                                );
+                                              });
+                                            }
+                                          }}
+                                        />
+                                      </label>
+                                      <input
+                                        type="text"
+                                        data-testid={`${asset.testId}-url-input`}
+                                        value={storeDraft[asset.field] || ''}
+                                        onChange={(e) =>
+                                          setStoreDraft({
+                                            ...storeDraft,
+                                            [asset.field]: e.target.value,
+                                          })
+                                        }
+                                        placeholder="URL ou chemin image..."
+                                        className="w-full min-w-0 px-2.5 py-1.5 rounded-xl glass-panel border border-[#003F2F]/20 text-[11px] text-[#003F2F]"
+                                      />
+                                    </div>
+                                  </div>
+                                </div>
+                              );
+                            })}
+                          </div>
+
+                          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                            <label className="space-y-1 text-xs font-semibold text-[#003F2F]">
+                              Nom du café
+                              <input
+                                type="text"
+                                value={storeDraft.name}
+                                onChange={(e) =>
+                                  setStoreDraft({ ...storeDraft, name: e.target.value })
+                                }
+                                placeholder="Ex: Click'airouan"
+                                className="w-full min-w-0 px-3.5 py-2.5 rounded-2xl glass-panel border border-[#003F2F]/22 text-sm"
+                              />
+                            </label>
+                            <label className="space-y-1 text-xs font-semibold text-[#003F2F]">
+                              Tagline
+                              <input
+                                type="text"
+                                value={storeDraft.tagline}
+                                onChange={(e) =>
+                                  setStoreDraft({ ...storeDraft, tagline: e.target.value })
+                                }
+                                placeholder="Ex: Coffee & Tea House · Kairouan"
+                                className="w-full min-w-0 px-3.5 py-2.5 rounded-2xl glass-panel border border-[#003F2F]/22 text-sm"
+                              />
+                            </label>
+                            <label className="space-y-1 text-xs font-semibold text-[#003F2F]">
+                              Titre Accueil (Ligne 1)
+                              <input
+                                type="text"
+                                value={storeDraft.heroTitle}
+                                onChange={(e) =>
+                                  setStoreDraft({ ...storeDraft, heroTitle: e.target.value })
+                                }
+                                className="w-full min-w-0 px-3.5 py-2.5 rounded-2xl glass-panel border border-[#003F2F]/22 text-sm"
+                              />
+                            </label>
+                            <label className="space-y-1 text-xs font-semibold text-[#003F2F]">
+                              Titre Accueil (Ligne 2)
+                              <input
+                                type="text"
+                                value={storeDraft.heroSubtitle}
+                                onChange={(e) =>
+                                  setStoreDraft({ ...storeDraft, heroSubtitle: e.target.value })
+                                }
+                                className="w-full min-w-0 px-3.5 py-2.5 rounded-2xl glass-panel border border-[#003F2F]/22 text-sm"
+                              />
+                            </label>
+                          </div>
+
+                          <div className="flex justify-end">
+                            <BouncyButton
+                              type="submit"
+                              data-testid="save-identity-btn"
+                              className="px-4 py-2 rounded-full bg-[#003F2F] text-[#DFAF71] text-xs font-bold shadow-sm"
+                            >
+                              Enregistrer identité & logos
+                            </BouncyButton>
+                          </div>
                         </div>
                       </motion.div>
                     )}
@@ -5217,7 +5389,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
             initial={{ opacity: 0 }}
             animate={{ opacity: 1 }}
             exit={{ opacity: 0, transition: { duration: 0.16 } }}
-            className="fixed inset-0 z-[85] bg-black/75 backdrop-blur-md flex items-center justify-center p-4"
+            className="fixed inset-0 z-[85] bg-black/75 backdrop-blur-md touch-none overscroll-none flex items-center justify-center p-4"
           >
             <motion.div
               initial={{ scale: 0.9, y: 18 }}
@@ -5248,7 +5420,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                 </h2>
               </div>
 
-              <div className="space-y-2.5 max-h-60 overflow-y-auto no-scrollbar text-start">
+              <div className="space-y-2.5 max-h-60 overflow-y-auto overscroll-contain touch-pan-y no-scrollbar text-start">
                 {pendingWaiterCalls.map((call) => (
                   <div
                     key={call.id}
@@ -5308,7 +5480,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
             animate={{ opacity: 1 }}
             exit={{ opacity: 0 }}
             onClick={() => setConfirmSingleDelete(null)}
-            className="fixed inset-0 z-[80] bg-black/60 backdrop-blur-sm flex items-center justify-center p-4"
+            className="fixed inset-0 z-[80] bg-black/60 backdrop-blur-sm touch-none overscroll-none flex items-center justify-center p-4"
           >
             <motion.div
               initial={{ scale: 0.9, y: 14, filter: 'blur(4px)' }}
@@ -5402,7 +5574,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
             animate={{ opacity: 1 }}
             exit={{ opacity: 0, transition: { duration: 0.16 } }}
             onClick={() => setConfirmBulkDelete(null)}
-            className="fixed inset-0 z-[82] bg-black/60 backdrop-blur-sm flex items-center justify-center p-4"
+            className="fixed inset-0 z-[82] bg-black/60 backdrop-blur-sm touch-none overscroll-none flex items-center justify-center p-4"
           >
             <motion.div
               initial={{ scale: 0.9, y: 14 }}
@@ -5468,358 +5640,93 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
       />
 
       {/* MOBILE-FIRST ITEM EDITOR SHEET */}
-      <AnimatePresence>
-        {editingItem && (
-          <motion.div
-            initial={{ opacity: 0 }}
-            animate={{ opacity: 1 }}
-            exit={{ opacity: 0 }}
-            onClick={() => setEditingItem(null)}
-            className="fixed inset-0 z-50 glass-overlay flex items-end sm:items-center justify-center sm:p-4"
-          >
-            <motion.form
-              initial={{ y: '100%', scale: 0.96 }}
-              animate={{ y: 0, scale: 1 }}
-              exit={{ y: '100%', scale: 0.96 }}
-              transition={SPRING_SHEET}
-              onClick={(e) => e.stopPropagation()}
-              onSubmit={(e) => {
-                const parsedPrice = priceDraft === '' || priceDraft === '.' ? 0 : Number(priceDraft);
-                setEditingItem((prev) => (prev ? { ...prev, price: parsedPrice } : prev));
-                handleSaveItem(e);
-              }}
-              className="w-full sm:max-w-lg max-h-[92dvh] bg-[#FAF9F5] rounded-t-[32px] sm:rounded-[32px] shadow-2xl flex flex-col overflow-hidden"
+      <BouncyBottomSheet
+        open={Boolean(editingItem)}
+        onClose={() => setEditingItem(null)}
+        asForm
+        testId="item-editor-sheet"
+        onSubmit={(e) => {
+          const parsedPrice = priceDraft === '' || priceDraft === '.' ? 0 : Number(priceDraft);
+          setEditingItem((prev) => (prev ? { ...prev, price: parsedPrice } : prev));
+          handleSaveItem(e);
+        }}
+        panelClassName="bg-[#FAF9F5] border border-white/80"
+        bodyClassName="flex-1 overflow-y-auto px-4 sm:px-5 py-4 space-y-3.5 no-scrollbar overscroll-contain touch-pan-y"
+        header={
+          <div className="flex items-center justify-between pb-1 border-b border-[#003F2F]/8">
+            <div>
+              <span className="text-[10px] font-extrabold uppercase tracking-wider text-[#BC7E34] block">
+                {isNewItem ? 'Création Menu' : 'Édition Menu'}
+              </span>
+              <h2 className="text-lg font-bold text-[#003F2F]">
+                {isNewItem ? 'Nouvel article' : 'Modifier l’article'}
+              </h2>
+            </div>
+            <BouncyButton
+              type="button"
+              onClick={() => setEditingItem(null)}
+              aria-label="Fermer éditeur d'article"
+              className="w-9 h-9 rounded-full bg-[#003F2F]/10 text-[#003F2F] flex items-center justify-center"
             >
-              <div className="px-5 py-4 border-b border-[#003F2F]/8 flex items-center justify-between">
-                <div>
-                  <span className="text-[10px] font-extrabold uppercase tracking-wider text-[#BC7E34] block">
-                    {isNewItem ? 'Création Menu' : 'Édition Menu'}
-                  </span>
-                  <h2 className="text-lg font-bold text-[#003F2F]">
-                    {isNewItem ? 'Nouvel article' : 'Modifier l’article'}
-                  </h2>
-                </div>
-                <BouncyButton
-                  type="button"
-                  onClick={() => setEditingItem(null)}
-                  className="w-9 h-9 rounded-full bg-[#003F2F]/10 text-[#003F2F] flex items-center justify-center"
-                >
-                  <X className="w-4 h-4" />
-                </BouncyButton>
-              </div>
-
-              <div className="overflow-y-auto px-4 sm:px-5 py-4 space-y-3.5 no-scrollbar">
-                {/* SECTION 1: Photo & Nom */}
-                <div className="rounded-[24px] bg-white/80 border border-[#003F2F]/10 p-3.5 space-y-3">
-                  <span className="text-[10px] font-extrabold uppercase tracking-wider text-[#BC7E34] block">
-                    1. Visuel & Nom
-                  </span>
-                  <div className="flex items-center gap-3.5">
-                    <div className="w-20 h-20 rounded-[20px] overflow-hidden bg-[#EFECE4] shrink-0 border border-[#003F2F]/10">
-                      {editingItem.image ? (
-                        <img src={editingItem.image} alt="" className="w-full h-full object-cover" />
-                      ) : (
-                        <div className="w-full h-full flex items-center justify-center text-[#66706B]">
-                          <ImagePlus className="w-6 h-6" />
-                        </div>
-                      )}
-                    </div>
-                    <div className="flex-1 min-w-0 space-y-2">
-                      <label className="inline-flex items-center gap-2 px-4 py-2 rounded-full bg-[#003F2F] text-[#DFAF71] text-xs font-bold cursor-pointer active:scale-95 transition-transform">
-                        <Upload className="w-3.5 h-3.5" />
-                        <span>Photo depuis mobile</span>
-                        <input
-                          type="file"
-                          accept="image/*"
-                          className="hidden"
-                          onChange={(e) => {
-                            const file = e.target.files?.[0];
-                            if (file) {
-                              handleImageUpload(file, (url) =>
-                                setEditingItem((prev) => (prev ? { ...prev, image: url } : prev))
-                              );
-                            }
-                          }}
-                        />
-                      </label>
-                      <input
-                        type="text"
-                        value={editingItem.image || ''}
-                        onChange={(e) => setEditingItem({ ...editingItem, image: e.target.value })}
-                        placeholder="Ou URL / chemin image..."
-                        className="w-full px-3 py-2 rounded-2xl glass-card border border-[#003F2F]/20 focus:outline-none focus:border-[#003F2F]/60 text-xs text-[#003F2F]"
-                      />
-                    </div>
-                  </div>
-                  <label className="block space-y-1 text-xs font-semibold text-[#003F2F]">
-                    Nom de l’article
-                    <input
-                      type="text"
-                      required
-                      value={editingItem.name || ''}
-                      onChange={(e) => setEditingItem({ ...editingItem, name: e.target.value })}
-                      placeholder="Ex: Crêpe Dubaï"
-                      className="w-full px-3.5 py-2.5 rounded-2xl glass-card border border-[#003F2F]/20 text-sm"
-                    />
-                  </label>
-                </div>
-
-                {/* SECTION 2: Catégorie & Tarification */}
-                <div className="rounded-[24px] bg-white/80 border border-[#003F2F]/10 p-3.5 space-y-3">
-                  <span className="text-[10px] font-extrabold uppercase tracking-wider text-[#BC7E34] block">
-                    2. Catégorie & Prix
-                  </span>
-                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                    <div className="space-y-1">
-                      <span className="text-xs font-semibold text-[#003F2F] block">Catégorie</span>
-                      <AdminSelect
-                        ariaLabel="Catégorie de l'article"
-                        value={editingItem.categoryId || ''}
-                        onChange={(catId) => setEditingItem({ ...editingItem, categoryId: catId })}
-                        options={sortedCategories.map((c) => ({
-                          value: c.id,
-                          label: prettifyCategoryName(c.name),
-                        }))}
-                      />
-                    </div>
-                    <label className="space-y-1 text-xs font-semibold text-[#003F2F]">
-                      Prix ({store.currency})
-                      <input
-                        type="text"
-                        inputMode="decimal"
-                        required
-                        value={priceDraft}
-                        onChange={(e) => {
-                          const clean = onlyDecimal(e.target.value, false);
-                          setPriceDraft(clean);
-                          setEditingItem({
-                            ...editingItem,
-                            price: clean === '' || clean === '.' ? 0 : Number(clean),
-                          });
-                        }}
-                        placeholder="Ex: 7.5"
-                        className="w-full px-3.5 py-2.5 rounded-2xl glass-card border border-[#003F2F]/20 text-sm font-bold text-[#003F2F]"
-                      />
-                    </label>
-                  </div>
-                </div>
-
-                {/* SECTION 3: Description & Ingrédients */}
-                <div className="rounded-[24px] bg-white/80 border border-[#003F2F]/10 p-3.5 space-y-3">
-                  <span className="text-[10px] font-extrabold uppercase tracking-wider text-[#BC7E34] block">
-                    3. Présentation & Composition
-                  </span>
-                  <label className="block space-y-1 text-xs font-semibold text-[#003F2F]">
-                    Sous-titre / Description courte
-                    <input
-                      type="text"
-                      value={editingItem.description || ''}
-                      onChange={(e) =>
-                        setEditingItem({ ...editingItem, description: e.target.value })
-                      }
-                      placeholder="Ex: Double shot & lait onctueux"
-                      className="w-full px-3.5 py-2.5 rounded-2xl glass-card border border-[#003F2F]/20 text-sm"
-                    />
-                  </label>
-                  <label className="block space-y-1 text-xs font-semibold text-[#003F2F]">
-                    Ingrédients / Détails complets
-                    <textarea
-                      rows={2}
-                      value={editingItem.ingredient || ''}
-                      onChange={(e) =>
-                        setEditingItem({ ...editingItem, ingredient: e.target.value })
-                      }
-                      placeholder="Liste des ingrédients..."
-                      className="w-full px-3.5 py-2.5 rounded-2xl glass-card border border-[#003F2F]/20 text-sm"
-                    />
-                  </label>
-                </div>
-
-                {/* SECTION 4: Variantes & Statut */}
-                <div className="rounded-[24px] bg-white/80 border border-[#003F2F]/10 p-3.5 space-y-3">
-                  <div className="flex items-center justify-between">
-                    <span className="text-[10px] font-extrabold uppercase tracking-wider text-[#BC7E34]">
-                      4. Tailles, Variantes & Statut
+              <X className="w-4 h-4" />
+            </BouncyButton>
+          </div>
+        }
+        footer={
+          <div className="px-5 py-3.5 border-t border-[#003F2F]/8 flex items-center gap-2.5 safe-pb">
+            <BouncyButton
+              type="submit"
+              className="flex-1 h-11.5 rounded-full bg-[#003F2F] text-[#DFAF71] font-bold text-sm shadow-lg"
+            >
+              Enregistrer les modifications
+            </BouncyButton>
+          </div>
+        }
+      >
+        {activeEditingItem && (
+          <>
+            {/* SECTION 1: Photo & Nom */}
+            <div className="rounded-[24px] bg-white/80 border border-[#003F2F]/10 p-3.5 space-y-3">
+              <span className="text-[10px] font-extrabold uppercase tracking-wider text-[#BC7E34] block">
+                1. Visuel & Nom
+              </span>
+              <div className="flex items-center gap-3.5">
+                {activeEditingItem.image ? (
+                  <button
+                    type="button"
+                    onClick={() =>
+                      setZoomedPreview({
+                        src: activeEditingItem.image || '',
+                        alt: activeEditingItem.name || 'Article',
+                      })
+                    }
+                    className="relative w-20 h-20 rounded-[20px] overflow-hidden bg-[#EFECE4] shrink-0 border border-[#003F2F]/10 group cursor-zoom-in"
+                    aria-label="Agrandir photo article"
+                  >
+                    <img src={activeEditingItem.image} alt="" className="w-full h-full object-cover" />
+                    <span className="absolute bottom-1 right-1 w-5 h-5 rounded-full bg-[#003F2F]/80 text-[#DFAF71] flex items-center justify-center">
+                      <ZoomIn className="w-3 h-3" />
                     </span>
-                    <BouncyButton
-                      type="button"
-                      onClick={() => {
-                        const cur = editingItem.variants || [];
-                        const nextIdx = cur.length;
-                        setVariantDeltaDrafts((d) => ({ ...d, [nextIdx]: '0' }));
-                        setEditingItem({
-                          ...editingItem,
-                          variants: [
-                            ...cur,
-                            {
-                              label: cur.length === 0 ? 'S' : cur.length === 1 ? 'M' : 'L',
-                              priceDelta: 0,
-                            },
-                          ],
-                        });
-                      }}
-                      className="px-3 py-1 rounded-full bg-[#BC7E34]/12 text-xs font-bold text-[#BC7E34] flex items-center gap-1"
-                    >
-                      <Plus className="w-3.5 h-3.5" />
-                      Ajouter taille
-                    </BouncyButton>
+                  </button>
+                ) : (
+                  <div className="w-20 h-20 rounded-[20px] overflow-hidden bg-[#EFECE4] shrink-0 border border-[#003F2F]/10 flex items-center justify-center text-[#66706B]">
+                    <ImagePlus className="w-6 h-6" />
                   </div>
-
-                  {(editingItem.variants || []).map((v: ItemVariant, vIdx: number) => (
-                    <div key={vIdx} className="flex items-center gap-2">
-                      <input
-                        type="text"
-                        value={v.label}
-                        onChange={(e) => {
-                          const next = [...(editingItem.variants || [])];
-                          next[vIdx] = { ...next[vIdx], label: e.target.value };
-                          setEditingItem({ ...editingItem, variants: next });
-                        }}
-                        placeholder="Taille (ex: M)"
-                        className="flex-1 min-w-0 px-3 py-2 rounded-2xl glass-card border border-[#003F2F]/20 text-xs"
-                      />
-                      <input
-                        type="text"
-                        inputMode="decimal"
-                        value={variantDeltaDrafts[vIdx] ?? String(v.priceDelta)}
-                        onChange={(e) => {
-                          const clean = onlyDecimal(e.target.value, true);
-                          setVariantDeltaDrafts((d) => ({ ...d, [vIdx]: clean }));
-                          const next = [...(editingItem.variants || [])];
-                          next[vIdx] = {
-                            ...next[vIdx],
-                            priceDelta:
-                              clean === '' || clean === '-' || clean === '.' || clean === '-.'
-                                ? 0
-                                : Number(clean),
-                          };
-                          setEditingItem({ ...editingItem, variants: next });
-                        }}
-                        placeholder="+0.5 DT"
-                        className="w-24 px-3 py-2 rounded-2xl glass-card border border-[#003F2F]/20 text-xs font-bold text-center text-[#003F2F]"
-                      />
-                      <BouncyButton
-                        type="button"
-                        onClick={() => {
-                          const next = (editingItem.variants || []).filter((_, i) => i !== vIdx);
-                          const nextDrafts: Record<number, string> = {};
-                          next.forEach((nv, i) => {
-                            nextDrafts[i] = String(nv.priceDelta ?? 0);
-                          });
-                          setVariantDeltaDrafts(nextDrafts);
-                          setEditingItem({ ...editingItem, variants: next });
-                        }}
-                        className="w-8 h-8 rounded-full bg-[#6A1413]/10 text-[#6A1413] flex items-center justify-center shrink-0"
-                        aria-label="Supprimer variante"
-                      >
-                        <X className="w-3.5 h-3.5" />
-                      </BouncyButton>
-                    </div>
-                  ))}
-
-                  <div className="flex flex-wrap gap-2 pt-1">
-                    {(
-                      [
-                        ['available', 'Disponible'],
-                        ['isBestseller', 'Best-seller'],
-                        ['isNew', 'Nouveau'],
-                      ] as const
-                    ).map(([field, label]) => {
-                      const active = Boolean(editingItem[field]);
-                      return (
-                        <BouncyButton
-                          key={field}
-                          type="button"
-                          onClick={() => setEditingItem({ ...editingItem, [field]: !active })}
-                          className={`px-3.5 py-2 rounded-full text-xs font-bold flex items-center gap-1.5 ${
-                            active ? 'bg-[#003F2F] text-[#DFAF71]' : 'glass-card text-[#66706B]'
-                          }`}
-                        >
-                          {active && <Check className="w-3.5 h-3.5 text-white" />}
-                          {label}
-                        </BouncyButton>
-                      );
-                    })}
-                  </div>
-                </div>
-              </div>
-
-              <div className="px-5 py-3.5 border-t border-[#003F2F]/8 flex items-center gap-2.5 safe-pb">
-                <BouncyButton
-                  type="submit"
-                  className="flex-1 h-11.5 rounded-full bg-[#003F2F] text-[#DFAF71] font-bold text-sm shadow-lg"
-                >
-                  Enregistrer les modifications
-                </BouncyButton>
-              </div>
-            </motion.form>
-          </motion.div>
-        )}
-      </AnimatePresence>
-
-      {/* CATEGORY EDITOR SHEET */}
-      <AnimatePresence>
-        {editingCat && (
-          <motion.div
-            initial={{ opacity: 0 }}
-            animate={{ opacity: 1 }}
-            exit={{ opacity: 0 }}
-            onClick={() => setEditingCat(null)}
-            className="fixed inset-0 z-50 glass-overlay flex items-end sm:items-center justify-center sm:p-4"
-          >
-            <motion.form
-              initial={{ y: '100%', scale: 0.96 }}
-              animate={{ y: 0, scale: 1 }}
-              exit={{ y: '100%', scale: 0.96 }}
-              transition={SPRING_SHEET}
-              onClick={(e) => e.stopPropagation()}
-              onSubmit={handleSaveCategory}
-              className="w-full sm:max-w-md bg-[#FAF9F5] rounded-t-[30px] sm:rounded-[30px] p-5 space-y-4 shadow-2xl"
-            >
-              <div className="flex items-center justify-between">
-                <h3 className="text-lg font-bold text-[#003F2F]">
-                  {isNewCat ? 'Nouvelle catégorie' : 'Modifier catégorie'}
-                </h3>
-                <BouncyButton
-                  type="button"
-                  onClick={() => setEditingCat(null)}
-                  className="w-8 h-8 rounded-full bg-[#003F2F]/10 text-[#003F2F] flex items-center justify-center"
-                >
-                  <X className="w-4 h-4" />
-                </BouncyButton>
-              </div>
-
-              <label className="block space-y-1 text-xs font-semibold text-[#003F2F]">
-                Nom
-                <input
-                  type="text"
-                  required
-                  value={editingCat.name || ''}
-                  onChange={(e) => setEditingCat({ ...editingCat, name: e.target.value })}
-                  placeholder="Ex: SPÉCIALITÉS"
-                  className="w-full px-3.5 py-2.5 rounded-2xl glass-card border border-[#003F2F]/22 text-sm"
-                />
-              </label>
-
-              <div className="flex items-center gap-3">
-                <div className="w-16 h-16 rounded-2xl overflow-hidden bg-[#EFECE4] shrink-0">
-                  {editingCat.image && (
-                    <img src={editingCat.image} alt="" className="w-full h-full object-cover" />
-                  )}
-                </div>
-                <div className="flex-1 space-y-2">
-                  <label className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-full bg-[#003F2F] text-[#DFAF71] text-xs font-bold cursor-pointer">
+                )}
+                <div className="flex-1 min-w-0 space-y-2">
+                  <label className="inline-flex items-center gap-2 px-4 py-2 rounded-full bg-[#003F2F] text-[#DFAF71] text-xs font-bold cursor-pointer active:scale-95 transition-transform">
                     <Upload className="w-3.5 h-3.5" />
-                    <span>Choisir photo</span>
+                    <span>Photo depuis mobile</span>
                     <input
                       type="file"
                       accept="image/*"
                       className="hidden"
                       onChange={(e) => {
                         const file = e.target.files?.[0];
+                        e.target.value = '';
                         if (file) {
                           handleImageUpload(file, (url) =>
-                            setEditingCat((prev) => (prev ? { ...prev, image: url } : prev))
+                            setEditingItem((prev) => (prev ? { ...prev, image: url } : prev))
                           );
                         }
                       }}
@@ -5827,29 +5734,345 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                   </label>
                   <input
                     type="text"
-                    value={editingCat.image || ''}
-                    onChange={(e) => setEditingCat({ ...editingCat, image: e.target.value })}
-                    placeholder="Chemin ou URL image..."
-                    className="w-full px-3 py-1.5 rounded-xl glass-card border border-[#003F2F]/22 text-xs"
+                    value={activeEditingItem.image || ''}
+                    onChange={(e) =>
+                      setEditingItem((prev) => (prev ? { ...prev, image: e.target.value } : prev))
+                    }
+                    placeholder="Ou URL / chemin image..."
+                    className="w-full px-3 py-2 rounded-2xl glass-card border border-[#003F2F]/20 focus:outline-none focus:border-[#003F2F]/60 text-xs text-[#003F2F]"
                   />
                 </div>
               </div>
+              <label className="block space-y-1 text-xs font-semibold text-[#003F2F]">
+                Nom de l’article
+                <input
+                  type="text"
+                  required
+                  value={activeEditingItem.name || ''}
+                  onChange={(e) =>
+                    setEditingItem((prev) => (prev ? { ...prev, name: e.target.value } : prev))
+                  }
+                  placeholder="Ex: Crêpe Dubaï"
+                  className="w-full px-3.5 py-2.5 rounded-2xl glass-card border border-[#003F2F]/20 text-sm"
+                />
+              </label>
+            </div>
 
-              <BouncyButton
-                type="submit"
-                className="w-full py-3.5 rounded-full bg-[#003F2F] text-[#DFAF71] font-bold text-sm"
-              >
-                Enregistrer
-              </BouncyButton>
-            </motion.form>
-          </motion.div>
+            {/* SECTION 2: Catégorie & Tarification */}
+            <div className="rounded-[24px] bg-white/80 border border-[#003F2F]/10 p-3.5 space-y-3">
+              <span className="text-[10px] font-extrabold uppercase tracking-wider text-[#BC7E34] block">
+                2. Catégorie & Prix
+              </span>
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                <div className="space-y-1">
+                  <span className="text-xs font-semibold text-[#003F2F] block">Catégorie</span>
+                  <AdminSelect
+                    ariaLabel="Catégorie de l'article"
+                    value={activeEditingItem.categoryId || ''}
+                    onChange={(catId) =>
+                      setEditingItem((prev) => (prev ? { ...prev, categoryId: catId } : prev))
+                    }
+                    options={sortedCategories.map((c) => ({
+                      value: c.id,
+                      label: prettifyCategoryName(c.name),
+                    }))}
+                  />
+                </div>
+                <label className="space-y-1 text-xs font-semibold text-[#003F2F]">
+                  Prix ({store.currency})
+                  <input
+                    type="text"
+                    inputMode="decimal"
+                    required
+                    value={priceDraft}
+                    onChange={(e) => {
+                      const clean = onlyDecimal(e.target.value, false);
+                      setPriceDraft(clean);
+                      setEditingItem((prev) =>
+                        prev
+                          ? { ...prev, price: clean === '' || clean === '.' ? 0 : Number(clean) }
+                          : prev
+                      );
+                    }}
+                    placeholder="Ex: 7.5"
+                    className="w-full px-3.5 py-2.5 rounded-2xl glass-card border border-[#003F2F]/20 text-sm font-bold text-[#003F2F]"
+                  />
+                </label>
+              </div>
+            </div>
+
+            {/* SECTION 3: Description & Ingrédients */}
+            <div className="rounded-[24px] bg-white/80 border border-[#003F2F]/10 p-3.5 space-y-3">
+              <span className="text-[10px] font-extrabold uppercase tracking-wider text-[#BC7E34] block">
+                3. Présentation & Composition
+              </span>
+              <label className="block space-y-1 text-xs font-semibold text-[#003F2F]">
+                Sous-titre / Description courte
+                <input
+                  type="text"
+                  value={activeEditingItem.description || ''}
+                  onChange={(e) =>
+                    setEditingItem((prev) =>
+                      prev ? { ...prev, description: e.target.value } : prev
+                    )
+                  }
+                  placeholder="Ex: Double shot & lait onctueux"
+                  className="w-full px-3.5 py-2.5 rounded-2xl glass-card border border-[#003F2F]/20 text-sm"
+                />
+              </label>
+              <label className="block space-y-1 text-xs font-semibold text-[#003F2F]">
+                Ingrédients / Détails complets
+                <textarea
+                  rows={2}
+                  value={activeEditingItem.ingredient || ''}
+                  onChange={(e) =>
+                    setEditingItem((prev) =>
+                      prev ? { ...prev, ingredient: e.target.value } : prev
+                    )
+                  }
+                  placeholder="Liste des ingrédients..."
+                  className="w-full px-3.5 py-2.5 rounded-2xl glass-card border border-[#003F2F]/20 text-sm"
+                />
+              </label>
+            </div>
+
+            {/* SECTION 4: Variantes & Statut */}
+            <div className="rounded-[24px] bg-white/80 border border-[#003F2F]/10 p-3.5 space-y-3">
+              <div className="flex items-center justify-between">
+                <span className="text-[10px] font-extrabold uppercase tracking-wider text-[#BC7E34]">
+                  4. Tailles, Variantes & Statut
+                </span>
+                <BouncyButton
+                  type="button"
+                  onClick={() => {
+                    const cur = activeEditingItem.variants || [];
+                    const nextIdx = cur.length;
+                    setVariantDeltaDrafts((d) => ({ ...d, [nextIdx]: '0' }));
+                    setEditingItem((prev) =>
+                      prev
+                        ? {
+                            ...prev,
+                            variants: [
+                              ...(prev.variants || []),
+                              {
+                                label: cur.length === 0 ? 'S' : cur.length === 1 ? 'M' : 'L',
+                                priceDelta: 0,
+                              },
+                            ],
+                          }
+                        : prev
+                    );
+                  }}
+                  className="px-3 py-1 rounded-full bg-[#BC7E34]/12 text-xs font-bold text-[#BC7E34] flex items-center gap-1"
+                >
+                  <Plus className="w-3.5 h-3.5" />
+                  Ajouter taille
+                </BouncyButton>
+              </div>
+
+              {(activeEditingItem.variants || []).map((v: ItemVariant, vIdx: number) => (
+                <div key={vIdx} className="flex items-center gap-2">
+                  <input
+                    type="text"
+                    value={v.label}
+                    onChange={(e) => {
+                      const next = [...(activeEditingItem.variants || [])];
+                      next[vIdx] = { ...next[vIdx], label: e.target.value };
+                      setEditingItem((prev) => (prev ? { ...prev, variants: next } : prev));
+                    }}
+                    placeholder="Taille (ex: M)"
+                    className="flex-1 min-w-0 px-3 py-2 rounded-2xl glass-card border border-[#003F2F]/20 text-xs"
+                  />
+                  <input
+                    type="text"
+                    inputMode="decimal"
+                    value={variantDeltaDrafts[vIdx] ?? String(v.priceDelta)}
+                    onChange={(e) => {
+                      const clean = onlyDecimal(e.target.value, true);
+                      setVariantDeltaDrafts((d) => ({ ...d, [vIdx]: clean }));
+                      const next = [...(activeEditingItem.variants || [])];
+                      next[vIdx] = {
+                        ...next[vIdx],
+                        priceDelta:
+                          clean === '' || clean === '-' || clean === '.' || clean === '-.'
+                            ? 0
+                            : Number(clean),
+                      };
+                      setEditingItem((prev) => (prev ? { ...prev, variants: next } : prev));
+                    }}
+                    placeholder="+0.5 DT"
+                    className="w-24 px-3 py-2 rounded-2xl glass-card border border-[#003F2F]/20 text-xs font-bold text-center text-[#003F2F]"
+                  />
+                  <BouncyButton
+                    type="button"
+                    onClick={() => {
+                      const next = (activeEditingItem.variants || []).filter(
+                        (_, i) => i !== vIdx
+                      );
+                      const nextDrafts: Record<number, string> = {};
+                      next.forEach((nv, i) => {
+                        nextDrafts[i] = String(nv.priceDelta ?? 0);
+                      });
+                      setVariantDeltaDrafts(nextDrafts);
+                      setEditingItem((prev) => (prev ? { ...prev, variants: next } : prev));
+                    }}
+                    className="w-8 h-8 rounded-full bg-[#6A1413]/10 text-[#6A1413] flex items-center justify-center shrink-0"
+                    aria-label="Supprimer variante"
+                  >
+                    <X className="w-3.5 h-3.5" />
+                  </BouncyButton>
+                </div>
+              ))}
+
+              <div className="flex flex-wrap gap-2 pt-1">
+                {(
+                  [
+                    ['available', 'Disponible'],
+                    ['isBestseller', 'Best-seller'],
+                    ['isNew', 'Nouveau'],
+                  ] as const
+                ).map(([field, label]) => {
+                  const active = Boolean(activeEditingItem[field]);
+                  return (
+                    <BouncyButton
+                      key={field}
+                      type="button"
+                      onClick={() =>
+                        setEditingItem((prev) => (prev ? { ...prev, [field]: !active } : prev))
+                      }
+                      className={`px-3.5 py-2 rounded-full text-xs font-bold flex items-center gap-1.5 ${
+                        active ? 'bg-[#003F2F] text-[#DFAF71]' : 'glass-card text-[#66706B]'
+                      }`}
+                    >
+                      {active && <Check className="w-3.5 h-3.5 text-white" />}
+                      {label}
+                    </BouncyButton>
+                  );
+                })}
+              </div>
+            </div>
+          </>
         )}
-      </AnimatePresence>
+      </BouncyBottomSheet>
+
+      {/* CATEGORY EDITOR SHEET */}
+      <BouncyBottomSheet
+        open={Boolean(editingCat)}
+        onClose={() => setEditingCat(null)}
+        asForm
+        onSubmit={handleSaveCategory}
+        maxWidthClass="sm:max-w-md"
+        testId="category-editor-sheet"
+        panelClassName="bg-[#FAF9F5] border border-white/80"
+        bodyClassName="flex-1 overflow-y-auto px-5 pb-4 space-y-4 no-scrollbar overscroll-contain touch-pan-y"
+        header={
+          <div className="flex items-center justify-between">
+            <h3 className="text-lg font-bold text-[#003F2F]">
+              {isNewCat ? 'Nouvelle catégorie' : 'Modifier catégorie'}
+            </h3>
+            <BouncyButton
+              type="button"
+              onClick={() => setEditingCat(null)}
+              aria-label="Fermer éditeur catégorie"
+              className="w-8 h-8 rounded-full bg-[#003F2F]/10 text-[#003F2F] flex items-center justify-center"
+            >
+              <X className="w-4 h-4" />
+            </BouncyButton>
+          </div>
+        }
+        footer={
+          <div className="px-5 py-3.5 border-t border-[#003F2F]/8 safe-pb">
+            <BouncyButton
+              type="submit"
+              className="w-full py-3.5 rounded-full bg-[#003F2F] text-[#DFAF71] font-bold text-sm"
+            >
+              Enregistrer
+            </BouncyButton>
+          </div>
+        }
+      >
+        {activeEditingCat && (
+          <>
+            <label className="block space-y-1 text-xs font-semibold text-[#003F2F]">
+              Nom
+              <input
+                type="text"
+                required
+                value={activeEditingCat.name || ''}
+                onChange={(e) =>
+                  setEditingCat((prev) => (prev ? { ...prev, name: e.target.value } : prev))
+                }
+                placeholder="Ex: SPÉCIALITÉS"
+                className="w-full px-3.5 py-2.5 rounded-2xl glass-card border border-[#003F2F]/22 text-sm"
+              />
+            </label>
+
+            <div className="flex items-center gap-3">
+              {activeEditingCat.image ? (
+                <button
+                  type="button"
+                  onClick={() =>
+                    setZoomedPreview({
+                      src: activeEditingCat.image || '',
+                      alt: activeEditingCat.name || 'Catégorie',
+                    })
+                  }
+                  className="relative w-16 h-16 rounded-2xl overflow-hidden bg-[#EFECE4] shrink-0 group cursor-zoom-in"
+                  aria-label="Agrandir photo catégorie"
+                >
+                  <img src={activeEditingCat.image} alt="" className="w-full h-full object-cover" />
+                  <span className="absolute bottom-1 right-1 w-4.5 h-4.5 rounded-full bg-[#003F2F]/80 text-[#DFAF71] flex items-center justify-center">
+                    <ZoomIn className="w-2.5 h-2.5" />
+                  </span>
+                </button>
+              ) : (
+                <div className="w-16 h-16 rounded-2xl overflow-hidden bg-[#EFECE4] shrink-0" />
+              )}
+              <div className="flex-1 space-y-2">
+                <label className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-full bg-[#003F2F] text-[#DFAF71] text-xs font-bold cursor-pointer">
+                  <Upload className="w-3.5 h-3.5" />
+                  <span>Choisir photo</span>
+                  <input
+                    type="file"
+                    accept="image/*"
+                    className="hidden"
+                    onChange={(e) => {
+                      const file = e.target.files?.[0];
+                      e.target.value = '';
+                      if (file) {
+                        handleImageUpload(file, (url) =>
+                          setEditingCat((prev) => (prev ? { ...prev, image: url } : prev))
+                        );
+                      }
+                    }}
+                  />
+                </label>
+                <input
+                  type="text"
+                  value={activeEditingCat.image || ''}
+                  onChange={(e) =>
+                    setEditingCat((prev) => (prev ? { ...prev, image: e.target.value } : prev))
+                  }
+                  placeholder="Chemin ou URL image..."
+                  className="w-full px-3 py-1.5 rounded-xl glass-card border border-[#003F2F]/22 text-xs"
+                />
+              </div>
+            </div>
+          </>
+        )}
+      </BouncyBottomSheet>
+
+      <BouncyZoomLightbox
+        open={Boolean(zoomedPreview?.src)}
+        src={zoomedPreview?.src || ''}
+        alt={zoomedPreview?.alt || 'Aperçu'}
+        onClose={() => setZoomedPreview(null)}
+      />
 
       {/* Transparent outside-click dismisser for compact card Three-Dots popovers */}
       {(articleMenuItem || catMenuCat) && (
         <div
-          className="fixed inset-0 z-[70]"
+          className="fixed inset-0 z-[70] touch-none overscroll-none"
           onClick={() => {
             setArticleMenuItem(null);
             setCatMenuCat(null);

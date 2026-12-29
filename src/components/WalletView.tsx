@@ -32,7 +32,7 @@ import type {
   LoyaltyNotification,
   StoreConfig,
 } from '../types';
-import { BackButton, BouncyButton, RollingNumber, SPRING_BOUNCY, SPRING_SMOOTH } from './Bouncy';
+import { BackButton, BouncyBottomSheet, BouncyButton, RollingNumber, SPRING_BOUNCY, SPRING_SMOOTH } from './Bouncy';
 import { useT } from '../i18n';
 import { triggerDeviceHaptic } from '../utils/haptics';
 import {
@@ -898,7 +898,8 @@ export const WalletView: React.FC<WalletViewProps> = ({
             const restY = -depth * 30;
             const restScale = 1 - depth * 0.045;
             const restRotate = isFocused ? 0 : depth === 1 ? -1.4 : 1.5;
-            const storeLogoSrc = store.iconUrl || '/images/brand/clickairouan-icon.png';
+            const storeLogoSrc =
+              store.iconUrl || store.logoUrl || '/images/brand/clickairouan-icon.png';
 
             const storeLogoBadge = (
               <div className="w-11 h-11 rounded-full bg-[#FAF8F3]/95 p-1 shadow-[0_4px_12px_rgba(0,0,0,0.34)] border border-[#DFAF71]/45 flex items-center justify-center shrink-0">
@@ -1388,25 +1389,54 @@ export const WalletView: React.FC<WalletViewProps> = ({
           <BouncyButton
             onClick={() => handleNativeWalletPass('apple')}
             disabled={busyAction !== null}
-            className="py-3 px-3 rounded-full bg-[#0D0F0E] text-white text-xs font-bold flex items-center justify-center gap-2 shadow-md"
+            style={{
+              background:
+                'linear-gradient(142deg, #003829 0%, #093024 48%, #3C2417 90%, #5C3723 100%)',
+            }}
+            className="wallet-glint wallet-texture-noise wallet-card-bezel relative overflow-hidden py-3 px-2.5 sm:px-3.5 rounded-[20px] text-[#FAF8F3] text-[11px] sm:text-xs font-extrabold flex items-center justify-between gap-1.5 shadow-[0_12px_24px_rgba(0,40,30,0.28)] border border-[#DFAF71]/40"
           >
-            <AppleLogoSvg />
-            <span>{busyAction === 'apple' ? '...' : 'Apple Wallet'}</span>
+            <span
+              aria-hidden="true"
+              className="absolute inset-0 pointer-events-none wallet-texture-lattice opacity-75"
+            />
+            <span className="relative z-10 flex items-center gap-1.5 min-w-0">
+              <span className="w-6 h-6 sm:w-7 sm:h-7 rounded-full bg-white/14 border border-[#DFAF71]/35 flex items-center justify-center shrink-0">
+                <AppleLogoSvg />
+              </span>
+              <span className="whitespace-nowrap wallet-embossed-dark">
+                {busyAction === 'apple' ? '...' : 'Apple Wallet'}
+              </span>
+            </span>
+            <ChevronRight className="relative z-10 w-3 h-3 sm:w-3.5 sm:h-3.5 text-[#DFAF71] shrink-0" />
           </BouncyButton>
 
           <BouncyButton
             onClick={() => handleNativeWalletPass('google')}
             disabled={busyAction !== null}
-            className="py-3 px-3 rounded-full bg-[#1F2429] text-white text-xs font-bold flex items-center justify-center gap-2 shadow-md border border-white/15"
+            style={{
+              background: 'linear-gradient(135deg, #102B22 0%, #1F2429 52%, #4A2D1E 100%)',
+            }}
+            className="wallet-glint wallet-texture-noise wallet-card-bezel relative overflow-hidden py-3 px-2.5 sm:px-3.5 rounded-[20px] text-[#FAF8F3] text-[11px] sm:text-xs font-extrabold flex items-center justify-between gap-1.5 shadow-[0_12px_24px_rgba(0,40,30,0.24)] border border-[#DFAF71]/35"
           >
-            <svg viewBox="0 0 24 24" className="w-4 h-4 shrink-0" aria-hidden="true">
-              <rect x="3" y="5" width="18" height="14" rx="4" fill="#4285F4" />
-              <rect x="3" y="8" width="18" height="4" fill="#FBBC05" />
-              <rect x="3" y="11" width="18" height="4" fill="#34A853" />
-              <rect x="3" y="14" width="18" height="5" rx="2.5" fill="#EA4335" />
-              <rect x="4" y="11" width="16" height="8" rx="3" fill="#FFFFFF" fillOpacity="0.16" />
-            </svg>
-            <span>{busyAction === 'google' ? '...' : 'Google Wallet'}</span>
+            <span
+              aria-hidden="true"
+              className="absolute inset-0 pointer-events-none wallet-texture-lattice opacity-65"
+            />
+            <span className="relative z-10 flex items-center gap-1.5 min-w-0">
+              <span className="w-6 h-6 sm:w-7 sm:h-7 rounded-full bg-white/12 border border-[#DFAF71]/35 flex items-center justify-center shrink-0">
+                <svg viewBox="0 0 24 24" className="w-3.5 h-3.5 sm:w-4 sm:h-4 shrink-0" aria-hidden="true">
+                  <rect x="3" y="5" width="18" height="14" rx="4" fill="#4285F4" />
+                  <rect x="3" y="8" width="18" height="4" fill="#FBBC05" />
+                  <rect x="3" y="11" width="18" height="4" fill="#34A853" />
+                  <rect x="3" y="14" width="18" height="5" rx="2.5" fill="#EA4335" />
+                  <rect x="4" y="11" width="16" height="8" rx="3" fill="#FFFFFF" fillOpacity="0.16" />
+                </svg>
+              </span>
+              <span className="whitespace-nowrap wallet-embossed-dark">
+                {busyAction === 'google' ? '...' : 'Google Wallet'}
+              </span>
+            </span>
+            <ChevronRight className="relative z-10 w-3 h-3 sm:w-3.5 sm:h-3.5 text-[#DFAF71] shrink-0" />
           </BouncyButton>
         </div>
 
@@ -1479,357 +1509,405 @@ export const WalletView: React.FC<WalletViewProps> = ({
         </AnimatePresence>
       </div>
 
-      {/* Counter Sand-QR Lightbox Modal */}
-      <AnimatePresence>
-        {counterModalOpen && (
-          <motion.div
-            initial={{ opacity: 0 }}
-            animate={{ opacity: 1 }}
-            exit={{ opacity: 0 }}
+      {/* Counter Sand-QR Lightbox Sheet */}
+      <BouncyBottomSheet
+        open={counterModalOpen}
+        onClose={() => setCounterModalOpen(false)}
+        zIndexClass="z-50"
+        maxWidthClass="sm:max-w-sm"
+        panelClassName="bg-white border border-[#003F2F]/10"
+        bodyClassName="flex-1 overflow-y-auto no-scrollbar overscroll-contain touch-pan-y px-6 pb-8 text-center space-y-5 safe-pb"
+      >
+        <div className="space-y-1">
+          <span className="text-[10px] font-extrabold uppercase tracking-[0.2em] text-[#BC7E34]">
+            {store.name} · {currentStamps} / {stampsRequired}
+          </span>
+          <h3 className="font-serif-receipt text-[34px] leading-none text-[#121715]">
+            {t.walletQrTitle}
+          </h3>
+        </div>
+
+        <div className="mx-auto w-60 h-60 rounded-[28px] border border-[#003F2F]/20 bg-white p-4 shadow-xl flex items-center justify-center overflow-hidden">
+          <SandQrCanvas value={qrPayload} size={208} animKey={`modal-${qrAnimSeed}`} />
+        </div>
+
+        <div className="space-y-1">
+          <div className="inline-flex items-center gap-1.5 text-[11px] font-bold text-[#121715] whitespace-nowrap">
+            <span className="w-2 h-2 rounded-full bg-[#BC7E34] animate-pulse shrink-0" />
+            <span>
+              {t.walletQrHint} · 0:{String(counterSeconds).padStart(2, '0')}
+            </span>
+          </div>
+          <p className="text-[11px] text-[#66706B]">
+            {member?.name} · {member?.cardNumber}
+          </p>
+        </div>
+
+        <div className="flex items-center gap-2">
+          <BouncyButton
+            onClick={() => setQrAnimSeed((k) => k + 1)}
+            className="px-4 py-3.5 rounded-full glass-card border border-[#003F2F]/15 text-[#003F2F] text-xs font-bold flex items-center gap-1.5"
+          >
+            <RotateCcw className="w-3.5 h-3.5" />
+            <span>{t.walletReplayQr}</span>
+          </BouncyButton>
+          <BouncyButton
             onClick={() => setCounterModalOpen(false)}
-            className="fixed inset-0 z-50 glass-overlay flex items-end sm:items-center justify-center p-0 sm:p-4"
+            className="flex-1 py-3.5 rounded-full bg-[#003F2F] text-white text-xs font-bold"
           >
-            <motion.div
-              initial={{ y: '100%', scale: 0.96 }}
-              animate={{ y: 0, scale: 1 }}
-              exit={{ y: '100%', scale: 0.96 }}
-              transition={SPRING_SMOOTH}
-              onClick={(e) => e.stopPropagation()}
-              className="w-full sm:max-w-sm rounded-t-[36px] sm:rounded-[36px] bg-white shadow-2xl p-6 pb-8 text-center space-y-5 safe-pb relative"
+            {t.closeLabel}
+          </BouncyButton>
+        </div>
+      </BouncyBottomSheet>
+
+      {/* Offers Sheet */}
+      <BouncyBottomSheet
+        open={showOffersModal}
+        onClose={() => setShowOffersModal(false)}
+        zIndexClass="z-50"
+        maxWidthClass="sm:max-w-md"
+        panelClassName="bg-[#FAF9F5] border border-[#003F2F]/12"
+        bodyClassName="flex-1 overflow-y-auto no-scrollbar overscroll-contain touch-pan-y px-6 pb-6 space-y-2.5 safe-pb"
+        header={
+          <div className="flex items-center justify-between pt-1">
+            <div>
+              <span className="text-[10px] font-bold uppercase tracking-widest text-[#BC7E34]">
+                {store.name}
+              </span>
+              <h3 className="font-serif-receipt text-3xl text-[#003F2F]">
+                {t.walletOffersTitle}
+              </h3>
+            </div>
+            <BouncyButton
+              onClick={() => setShowOffersModal(false)}
+              className="w-9 h-9 rounded-full bg-[#003F2F]/10 text-[#003F2F] flex items-center justify-center"
+              aria-label={t.closeLabel}
             >
-              <div className="w-10 h-1 rounded-full bg-[#121715]/15 mx-auto" />
+              <motion.span
+                whileHover={{ rotate: 90 }}
+                whileTap={{ scale: 0.85, rotate: 90 }}
+                transition={SPRING_BOUNCY}
+                className="flex items-center justify-center"
+              >
+                <X className="w-4 h-4" />
+              </motion.span>
+            </BouncyButton>
+          </div>
+        }
+      >
+        {(loyaltyConfig.offers || []).map((offer) => (
+          <div
+            key={offer.id}
+            className="glass-card rounded-[22px] p-4 flex items-start justify-between gap-3 border border-[#003F2F]/12"
+          >
+            <div className="space-y-1">
+              <span className="inline-block px-2 py-0.5 rounded-full bg-[#003F2F] text-[#DFAF71] text-[9px] font-extrabold tracking-wider">
+                {offer.badge}
+              </span>
+              <h4 className="text-sm font-bold text-[#003F2F]">{offer.title}</h4>
+              <p className="text-xs text-[#66706B]">{offer.subtitle}</p>
+            </div>
+            <Bell className="w-4 h-4 text-[#BC7E34] shrink-0 mt-1" />
+          </div>
+        ))}
+      </BouncyBottomSheet>
 
-              <div className="space-y-1">
-                <span className="text-[10px] font-extrabold uppercase tracking-[0.2em] text-[#BC7E34]">
-                  {store.name} · {currentStamps} / {stampsRequired}
-                </span>
-                <h3 className="font-serif-receipt text-[34px] leading-none text-[#121715]">
-                  {t.walletQrTitle}
-                </h3>
-              </div>
+      {/* Profile Edit Sheet */}
+      <BouncyBottomSheet
+        open={Boolean(showProfileEdit && member)}
+        onClose={() => setShowProfileEdit(false)}
+        zIndexClass="z-50"
+        maxWidthClass="sm:max-w-md"
+        panelClassName="bg-[#FAF9F5] border border-[#003F2F]/12"
+        bodyClassName="flex-1 overflow-y-auto no-scrollbar overscroll-contain touch-pan-y px-6 pb-6 space-y-4 safe-pb"
+        header={
+          <div className="flex items-center justify-between pt-1">
+            <div>
+              <span className="text-[10px] font-bold uppercase tracking-widest text-[#BC7E34]">
+                {t.walletMemberBadge}
+              </span>
+              <h3 className="font-serif-receipt text-3xl text-[#003F2F]">
+                {t.walletEditProfileBtn}
+              </h3>
+            </div>
+            <BouncyButton
+              onClick={() => setShowProfileEdit(false)}
+              className="w-9 h-9 rounded-full bg-[#003F2F]/10 text-[#003F2F] flex items-center justify-center"
+              aria-label={t.closeLabel}
+            >
+              <motion.span
+                whileHover={{ rotate: 90 }}
+                whileTap={{ scale: 0.85, rotate: 90 }}
+                transition={SPRING_BOUNCY}
+                className="flex items-center justify-center"
+              >
+                <X className="w-4 h-4" />
+              </motion.span>
+            </BouncyButton>
+          </div>
+        }
+      >
+        {member && (
+          <form onSubmit={handleSaveProfile} className="space-y-3.5">
+            <div className="space-y-1.5 min-w-0">
+              <label className="text-[11px] font-bold uppercase tracking-wider text-[#66706B]">
+                {t.authEmail}
+              </label>
+              <input
+                type="email"
+                disabled
+                value={member.email}
+                className="w-full min-w-0 box-border rounded-2xl bg-[#003F2F]/5 px-4 py-3 text-sm text-[#66706B] border border-[#003F2F]/15"
+              />
+            </div>
 
-              <div className="mx-auto w-60 h-60 rounded-[28px] border border-[#003F2F]/20 bg-white p-4 shadow-xl flex items-center justify-center overflow-hidden">
-                <SandQrCanvas value={qrPayload} size={208} animKey={`modal-${qrAnimSeed}`} />
-              </div>
+            <div className="space-y-1.5 min-w-0">
+              <label className="text-[11px] font-bold uppercase tracking-wider text-[#66706B]">
+                {t.authFullName}
+              </label>
+              <input
+                type="text"
+                required
+                value={formName}
+                onChange={(e) => setFormName(e.target.value)}
+                className="w-full min-w-0 box-border rounded-2xl bg-white px-4 py-3 text-sm text-[#003F2F] border border-[#003F2F]/20 focus:outline-none focus:border-[#003F2F]"
+              />
+            </div>
 
-              <div className="space-y-1">
-                <div className="inline-flex items-center gap-1.5 text-[11px] font-bold text-[#121715] whitespace-nowrap">
-                  <span className="w-2 h-2 rounded-full bg-[#BC7E34] animate-pulse shrink-0" />
-                  <span>
-                    {t.walletQrHint} · 0:{String(counterSeconds).padStart(2, '0')}
-                  </span>
-                </div>
-                <p className="text-[11px] text-[#66706B]">
-                  {member?.name} · {member?.cardNumber}
-                </p>
-              </div>
+            <div className="space-y-1.5 min-w-0">
+              <label className="flex items-center gap-1.5 text-[11px] font-bold uppercase tracking-wider text-[#66706B]">
+                <Cake className="w-3.5 h-3.5 text-[#BC7E34]" />
+                {t.authBirthDate}
+              </label>
+              <input
+                type="date"
+                value={formBirthday}
+                onChange={(e) => setFormBirthday(e.target.value)}
+                className="w-full min-w-0 box-border appearance-none rounded-2xl bg-white px-4 py-3 text-sm text-[#003F2F] border border-[#003F2F]/20 focus:outline-none focus:border-[#003F2F]"
+              />
+            </div>
 
-              <div className="flex items-center gap-2">
-                <BouncyButton
-                  onClick={() => setQrAnimSeed((k) => k + 1)}
-                  className="px-4 py-3.5 rounded-full glass-card border border-[#003F2F]/15 text-[#003F2F] text-xs font-bold flex items-center gap-1.5"
-                >
-                  <RotateCcw className="w-3.5 h-3.5" />
-                  <span>{t.walletReplayQr}</span>
-                </BouncyButton>
-                <BouncyButton
-                  onClick={() => setCounterModalOpen(false)}
-                  className="flex-1 py-3.5 rounded-full bg-[#003F2F] text-white text-xs font-bold"
-                >
-                  {t.closeLabel}
-                </BouncyButton>
-              </div>
-            </motion.div>
-          </motion.div>
+            <div className="space-y-1.5 min-w-0">
+              <label className="text-[11px] font-bold uppercase tracking-wider text-[#66706B]">
+                {t.authPhoneOptional}
+              </label>
+              <input
+                type="tel"
+                value={formPhone}
+                onChange={(e) => setFormPhone(e.target.value)}
+                placeholder="+216 ..."
+                className="w-full min-w-0 box-border rounded-2xl bg-white px-4 py-3 text-sm text-[#003F2F] border border-[#003F2F]/20 focus:outline-none focus:border-[#003F2F]"
+              />
+            </div>
+
+            <BouncyButton
+              type="submit"
+              disabled={savingProfile}
+              className="w-full py-3.5 rounded-full bg-[#003F2F] text-white font-bold text-sm shadow-xl shadow-[#003F2F]/25 flex items-center justify-center gap-2 disabled:opacity-60"
+            >
+              <Sparkles className="w-4 h-4 text-[#DFAF71]" />
+              {savingProfile ? '...' : t.confirmTable}
+            </BouncyButton>
+
+            <button
+              type="button"
+              onClick={() => {
+                setShowProfileEdit(false);
+                handleLogout();
+              }}
+              className="w-full py-2 text-xs font-bold text-[#6A1413] flex items-center justify-center gap-1.5 cursor-pointer"
+            >
+              <LogOut className="w-3.5 h-3.5" />
+              {t.authLogout}
+            </button>
+          </form>
         )}
-      </AnimatePresence>
+      </BouncyBottomSheet>
 
-      {/* Offers Modal */}
-      <AnimatePresence>
-        {showOffersModal && (
-          <motion.div
-            initial={{ opacity: 0 }}
-            animate={{ opacity: 1 }}
-            exit={{ opacity: 0 }}
-            onClick={() => setShowOffersModal(false)}
-            className="fixed inset-0 z-50 glass-overlay flex items-end sm:items-center justify-center p-0 sm:p-4"
-          >
-            <motion.div
-              initial={{ y: '100%' }}
-              animate={{ y: 0 }}
-              exit={{ y: '100%' }}
-              transition={SPRING_SMOOTH}
-              onClick={(e) => e.stopPropagation()}
-              className="w-full sm:max-w-md rounded-t-[34px] sm:rounded-[34px] bg-[#FAF9F5] border border-[#003F2F]/12 p-6 space-y-4 safe-pb shadow-2xl"
-            >
-              <div className="flex items-center justify-between">
+      {/* Interactive Phone Wallet Pass Sheet (Redesigned Luxury Textured Pass Preview + Swipeable) */}
+      <BouncyBottomSheet
+        open={Boolean(walletPassSheet && member)}
+        onClose={() => setWalletPassSheet(null)}
+        zIndexClass="z-[70]"
+        maxWidthClass="sm:max-w-md"
+        panelClassName="bg-[#FAF9F5] border border-[#003F2F]/12"
+        bodyClassName="flex-1 overflow-y-auto no-scrollbar overscroll-contain touch-pan-y px-6 pb-6 space-y-4 safe-pb"
+        header={
+          walletPassSheet ? (
+            <div className="flex items-center justify-between pt-1">
+              <div className="flex items-center gap-2.5">
+                <div className="w-10 h-10 rounded-full bg-[#003829] text-[#DFAF71] border border-[#DFAF71]/40 flex items-center justify-center shrink-0 shadow-sm">
+                  {walletPassSheet.platform === 'apple' ? (
+                    <AppleLogoSvg />
+                  ) : (
+                    <CreditCard className="w-4.5 h-4.5 text-[#61CE70]" />
+                  )}
+                </div>
                 <div>
-                  <span className="text-[10px] font-bold uppercase tracking-widest text-[#BC7E34]">
-                    {store.name}
+                  <span className="text-[10px] font-bold uppercase tracking-wider text-[#BC7E34]">
+                    {walletPassSheet.platform === 'apple' ? 'Apple Wallet' : 'Google Wallet'}
                   </span>
-                  <h3 className="font-serif-receipt text-3xl text-[#003F2F]">
-                    {t.walletOffersTitle}
+                  <h3 className="text-lg font-extrabold text-[#003F2F] leading-tight">
+                    {loyaltyConfig.cardTitle}
                   </h3>
                 </div>
-                <BouncyButton
-                  onClick={() => setShowOffersModal(false)}
-                  className="w-9 h-9 rounded-full bg-[#003F2F]/10 text-[#003F2F] flex items-center justify-center"
-                  aria-label={t.closeLabel}
-                >
-                  <motion.span
-                    whileHover={{ rotate: 90 }}
-                    whileTap={{ scale: 0.85, rotate: 90 }}
-                    transition={SPRING_BOUNCY}
-                    className="flex items-center justify-center"
-                  >
-                    <X className="w-4 h-4" />
-                  </motion.span>
-                </BouncyButton>
               </div>
-
-              <div className="space-y-2.5">
-                {(loyaltyConfig.offers || []).map((offer) => (
-                  <div
-                    key={offer.id}
-                    className="glass-card rounded-[22px] p-4 flex items-start justify-between gap-3 border border-[#003F2F]/12"
-                  >
-                    <div className="space-y-1">
-                      <span className="inline-block px-2 py-0.5 rounded-full bg-[#003F2F] text-[#DFAF71] text-[9px] font-extrabold tracking-wider">
-                        {offer.badge}
-                      </span>
-                      <h4 className="text-sm font-bold text-[#003F2F]">{offer.title}</h4>
-                      <p className="text-xs text-[#66706B]">{offer.subtitle}</p>
-                    </div>
-                    <Bell className="w-4 h-4 text-[#BC7E34] shrink-0 mt-1" />
-                  </div>
-                ))}
-              </div>
-            </motion.div>
-          </motion.div>
-        )}
-      </AnimatePresence>
-
-      {/* Profile Edit Modal */}
-      <AnimatePresence>
-        {showProfileEdit && member && (
-          <motion.div
-            initial={{ opacity: 0 }}
-            animate={{ opacity: 1 }}
-            exit={{ opacity: 0 }}
-            onClick={() => setShowProfileEdit(false)}
-            className="fixed inset-0 z-50 glass-overlay flex items-end sm:items-center justify-center p-0 sm:p-4"
-          >
-            <motion.div
-              initial={{ y: '100%' }}
-              animate={{ y: 0 }}
-              exit={{ y: '100%' }}
-              transition={SPRING_SMOOTH}
-              onClick={(e) => e.stopPropagation()}
-              className="w-full sm:max-w-md rounded-t-[34px] sm:rounded-[34px] bg-[#FAF9F5] border border-[#003F2F]/12 p-6 space-y-4 safe-pb max-h-[90dvh] overflow-y-auto shadow-2xl"
-            >
-              <div className="flex items-center justify-between">
-                <div>
-                  <span className="text-[10px] font-bold uppercase tracking-widest text-[#BC7E34]">
-                    {t.walletMemberBadge}
-                  </span>
-                  <h3 className="font-serif-receipt text-3xl text-[#003F2F]">
-                    {t.walletEditProfileBtn}
-                  </h3>
-                </div>
-                <BouncyButton
-                  onClick={() => setShowProfileEdit(false)}
-                  className="w-9 h-9 rounded-full bg-[#003F2F]/10 text-[#003F2F] flex items-center justify-center"
-                  aria-label={t.closeLabel}
-                >
-                  <motion.span
-                    whileHover={{ rotate: 90 }}
-                    whileTap={{ scale: 0.85, rotate: 90 }}
-                    transition={SPRING_BOUNCY}
-                    className="flex items-center justify-center"
-                  >
-                    <X className="w-4 h-4" />
-                  </motion.span>
-                </BouncyButton>
-              </div>
-
-              <form onSubmit={handleSaveProfile} className="space-y-3.5">
-                <div className="space-y-1.5 min-w-0">
-                  <label className="text-[11px] font-bold uppercase tracking-wider text-[#66706B]">
-                    {t.authEmail}
-                  </label>
-                  <input
-                    type="email"
-                    disabled
-                    value={member.email}
-                    className="w-full min-w-0 box-border rounded-2xl bg-[#003F2F]/5 px-4 py-3 text-sm text-[#66706B] border border-[#003F2F]/15"
-                  />
-                </div>
-
-                <div className="space-y-1.5 min-w-0">
-                  <label className="text-[11px] font-bold uppercase tracking-wider text-[#66706B]">
-                    {t.authFullName}
-                  </label>
-                  <input
-                    type="text"
-                    required
-                    value={formName}
-                    onChange={(e) => setFormName(e.target.value)}
-                    className="w-full min-w-0 box-border rounded-2xl bg-white px-4 py-3 text-sm text-[#003F2F] border border-[#003F2F]/20 focus:outline-none focus:border-[#003F2F]"
-                  />
-                </div>
-
-                <div className="space-y-1.5 min-w-0">
-                  <label className="flex items-center gap-1.5 text-[11px] font-bold uppercase tracking-wider text-[#66706B]">
-                    <Cake className="w-3.5 h-3.5 text-[#BC7E34]" />
-                    {t.authBirthDate}
-                  </label>
-                  <input
-                    type="date"
-                    value={formBirthday}
-                    onChange={(e) => setFormBirthday(e.target.value)}
-                    className="w-full min-w-0 box-border appearance-none rounded-2xl bg-white px-4 py-3 text-sm text-[#003F2F] border border-[#003F2F]/20 focus:outline-none focus:border-[#003F2F]"
-                  />
-                </div>
-
-                <div className="space-y-1.5 min-w-0">
-                  <label className="text-[11px] font-bold uppercase tracking-wider text-[#66706B]">
-                    {t.authPhoneOptional}
-                  </label>
-                  <input
-                    type="tel"
-                    value={formPhone}
-                    onChange={(e) => setFormPhone(e.target.value)}
-                    placeholder="+216 ..."
-                    className="w-full min-w-0 box-border rounded-2xl bg-white px-4 py-3 text-sm text-[#003F2F] border border-[#003F2F]/20 focus:outline-none focus:border-[#003F2F]"
-                  />
-                </div>
-
-                <BouncyButton
-                  type="submit"
-                  disabled={savingProfile}
-                  className="w-full py-3.5 rounded-full bg-[#003F2F] text-white font-bold text-sm shadow-xl shadow-[#003F2F]/25 flex items-center justify-center gap-2 disabled:opacity-60"
-                >
-                  <Sparkles className="w-4 h-4 text-[#DFAF71]" />
-                  {savingProfile ? '...' : t.confirmTable}
-                </BouncyButton>
-
-                <button
-                  type="button"
-                  onClick={() => {
-                    setShowProfileEdit(false);
-                    handleLogout();
-                  }}
-                  className="w-full py-2 text-xs font-bold text-[#6A1413] flex items-center justify-center gap-1.5 cursor-pointer"
-                >
-                  <LogOut className="w-3.5 h-3.5" />
-                  {t.authLogout}
-                </button>
-              </form>
-            </motion.div>
-          </motion.div>
-        )}
-      </AnimatePresence>
-
-      {/* Interactive Phone Wallet Pass Sheet (Always visible in-viewport on tap) */}
-      <AnimatePresence>
+              <BouncyButton
+                onClick={() => setWalletPassSheet(null)}
+                className="w-9 h-9 rounded-full bg-[#003F2F]/10 text-[#003F2F] flex items-center justify-center"
+                aria-label={t.closeLabel}
+              >
+                <X className="w-4 h-4" />
+              </BouncyButton>
+            </div>
+          ) : null
+        }
+      >
         {walletPassSheet && member && (
-          <motion.div
-            initial={{ opacity: 0 }}
-            animate={{ opacity: 1 }}
-            exit={{ opacity: 0 }}
-            onClick={() => setWalletPassSheet(null)}
-            className="fixed inset-0 z-[70] glass-overlay flex items-end sm:items-center justify-center p-0 sm:p-4"
-          >
-            <motion.div
-              initial={{ y: '100%' }}
-              animate={{ y: 0 }}
-              exit={{ y: '100%' }}
-              transition={SPRING_SMOOTH}
-              onClick={(e) => e.stopPropagation()}
-              className="w-full sm:max-w-md rounded-t-[34px] sm:rounded-[34px] bg-[#FAF9F5] border border-[#003F2F]/12 p-6 space-y-4 safe-pb shadow-2xl"
+          <>
+            {/* Premium Textured Pass Card Preview matching in-app Stamp Card */}
+            <div
+              style={{
+                background:
+                  'linear-gradient(142deg, #003829 0%, #093024 45%, #3C2417 85%, #5C3723 100%)',
+              }}
+              className="wallet-glint wallet-texture-noise wallet-card-bezel relative rounded-[26px] text-[#FAF8F3] border border-[#DFAF71]/40 p-4 space-y-3.5 shadow-[0_18px_40px_rgba(0,40,30,0.34)] overflow-hidden"
             >
-              <div className="flex items-center justify-between">
-                <div className="flex items-center gap-2.5">
-                  <div className="w-10 h-10 rounded-full bg-[#0D0F0E] text-white flex items-center justify-center shrink-0">
-                    {walletPassSheet.platform === 'apple' ? (
-                      <AppleLogoSvg />
-                    ) : (
-                      <CreditCard className="w-4.5 h-4.5 text-[#61CE70]" />
-                    )}
+              <div
+                aria-hidden="true"
+                className="absolute inset-0 pointer-events-none wallet-texture-lattice opacity-75"
+              />
+              <div
+                aria-hidden="true"
+                className="absolute -right-10 -top-10 w-36 h-36 rounded-full border border-[#DFAF71]/20 pointer-events-none"
+              />
+              <div
+                aria-hidden="true"
+                className="absolute -right-4 -top-4 w-24 h-24 rounded-full border border-dashed border-[#DFAF71]/18 pointer-events-none"
+              />
+
+              <div className="relative z-10 flex items-center justify-between gap-2.5">
+                <div className="flex items-center gap-2.5 min-w-0">
+                  <div className="w-10 h-10 rounded-full bg-[#FAF8F3]/95 p-1 shadow-md border border-[#DFAF71]/50 flex items-center justify-center shrink-0">
+                    <img
+                      src={store.iconUrl || store.logoUrl || '/images/brand/clickairouan-icon.png'}
+                      alt={store.name}
+                      className="w-full h-full object-contain rounded-full"
+                    />
                   </div>
-                  <div>
-                    <span className="text-[10px] font-bold uppercase tracking-wider text-[#BC7E34]">
-                      {walletPassSheet.platform === 'apple' ? 'Apple Wallet' : 'Google Wallet'}
+                  <div className="min-w-0">
+                    <span className="font-serif-receipt text-[20px] leading-none wallet-embossed-dark block truncate">
+                      {store.name}
                     </span>
-                    <h3 className="text-lg font-extrabold text-[#003F2F] leading-tight">
-                      {loyaltyConfig.cardTitle}
-                    </h3>
+                    <span className="text-[9px] uppercase tracking-[0.16em] text-[#DFAF71] font-bold block mt-0.5 truncate">
+                      {walletPassSheet.platform === 'apple' ? 'Apple Wallet Pass' : 'Google Wallet Pass'}
+                    </span>
                   </div>
                 </div>
-                <BouncyButton
-                  onClick={() => setWalletPassSheet(null)}
-                  className="w-9 h-9 rounded-full bg-[#003F2F]/10 text-[#003F2F] flex items-center justify-center"
-                  aria-label={t.closeLabel}
-                >
-                  <X className="w-4 h-4" />
-                </BouncyButton>
-              </div>
-
-              <div className="rounded-[22px] bg-gradient-to-br from-[#003F2F] to-[#1D352B] text-white p-4 space-y-2 shadow-lg">
-                <div className="flex items-center justify-between text-xs">
-                  <span className="font-bold text-[#DFAF71]">{member.name}</span>
-                  <span className="font-mono-receipt text-white/85">{walletPassSheet.cardNumber}</span>
-                </div>
-                <div className="text-[11px] text-white/80">
-                  {currentStamps}/{stampsRequired} {t.walletStampsLabel} · {currentPoints} {t.walletPointsLabel}
+                <div className="text-end shrink-0">
+                  <span className="block text-[8.5px] uppercase tracking-widest text-white/65 font-bold">
+                    {t.walletPointsLabel}
+                  </span>
+                  <span className="text-lg font-extrabold leading-none">{currentPoints}</span>
                 </div>
               </div>
 
-              <p className="text-xs text-[#66706B] leading-relaxed bg-[#003F2F]/[0.05] border border-[#003F2F]/10 rounded-2xl p-3">
-                {walletPassSheet.hint}
-              </p>
-
-              <div className="space-y-2.5">
-                {deferredInstallPrompt ? (
-                  <BouncyButton
-                    onClick={async () => {
-                      await deferredInstallPrompt.prompt();
-                      setDeferredInstallPrompt(null);
-                      setWalletPassSheet(null);
-                    }}
-                    className="w-full py-3.5 px-5 rounded-full bg-[#003F2F] text-[#DFAF71] font-extrabold text-xs flex items-center justify-center gap-2 shadow-lg"
-                  >
-                    <Smartphone className="w-4 h-4" />
-                    <span>Ajouter la Carte sur l’Écran d’Accueil</span>
-                  </BouncyButton>
-                ) : (
-                  <div className="rounded-2xl bg-white border border-[#003F2F]/15 p-3.5 space-y-1.5 text-xs text-[#003F2F]">
-                    <div className="font-extrabold flex items-center gap-1.5">
-                      <Share2 className="w-3.5 h-3.5 text-[#BC7E34]" />
-                      <span>Accès direct 1-clic sur iPhone & Android :</span>
+              <div className="relative z-10 grid grid-cols-5 gap-1.5">
+                {Array.from({ length: Math.min(10, Math.max(5, stampsRequired)) }, (_, idx) => {
+                  const totalSlots = Math.min(10, Math.max(5, stampsRequired));
+                  const stamped = idx < currentStamps;
+                  const isMilestone = idx === totalSlots - 1 || idx === 4;
+                  const beanSrc = isMilestone
+                    ? '/images/wallet/coffee-pill-gold.png'
+                    : '/images/wallet/coffee-pill-dark.png';
+                  return (
+                    <div
+                      key={idx}
+                      className={`h-8 rounded-[10px] flex items-center justify-center ${
+                        stamped
+                          ? 'bg-gradient-to-br from-[#F4D08F]/92 via-[#DFAF71]/88 to-[#A96D24]/92 border border-[#FFF4DC]/70 shadow-sm'
+                          : 'border border-dashed border-white/25 bg-white/[0.05]'
+                      }`}
+                    >
+                      {stamped ? (
+                        <img
+                          src={beanSrc}
+                          alt=""
+                          aria-hidden="true"
+                          className="w-4.5 h-4.5 object-contain"
+                        />
+                      ) : (
+                        <span className="text-[8px] font-extrabold text-white/55">
+                          {idx === totalSlots - 1 ? 'FREE' : idx + 1}
+                        </span>
+                      )}
                     </div>
-                    <p className="text-[11px] text-[#66706B] leading-relaxed">
-                      Dans le menu du navigateur (<strong className="text-[#003F2F]">Partager</strong>), touchez{' '}
-                      <strong className="text-[#003F2F]">Sur l’écran d’accueil</strong> pour fixer votre carte QR + recevoir les alertes même navigateur fermé.
-                    </p>
-                  </div>
-                )}
-
-                <BouncyButton
-                  onClick={() => {
-                    setWalletPassSheet(null);
-                    setCounterModalOpen(true);
-                  }}
-                  className="w-full py-3 rounded-full glass-card border border-[#003F2F]/15 text-[#003F2F] font-bold text-xs flex items-center justify-center gap-2"
-                >
-                  <QrCode className="w-4 h-4 text-[#BC7E34]" />
-                  <span>{t.walletQrTitle}</span>
-                </BouncyButton>
+                  );
+                })}
               </div>
-            </motion.div>
-          </motion.div>
+
+              <div className="relative z-10 rounded-[18px] bg-white p-2.5 flex items-center gap-3 shadow-md">
+                <div className="w-12 h-12 shrink-0 rounded-md overflow-hidden">
+                  <SandQrCanvas value={qrPayload} size={48} animKey={`pass-${qrAnimSeed}`} />
+                </div>
+                <div className="min-w-0 flex-1">
+                  <span className="block text-xs font-extrabold text-[#121715] truncate">
+                    {member.name}
+                  </span>
+                  <span dir="ltr" className="block font-mono-receipt text-[11px] font-bold text-[#BC7E34]">
+                    {walletPassSheet.cardNumber}
+                  </span>
+                </div>
+                <span className="px-2 py-1 rounded-full bg-[#003F2F]/8 text-[10px] font-extrabold text-[#003F2F] shrink-0">
+                  {currentStamps}/{stampsRequired}
+                </span>
+              </div>
+            </div>
+
+            <p className="text-xs text-[#66706B] leading-relaxed bg-[#003F2F]/[0.05] border border-[#003F2F]/10 rounded-2xl p-3">
+              {walletPassSheet.hint}
+            </p>
+
+            <div className="space-y-2.5">
+              {deferredInstallPrompt ? (
+                <BouncyButton
+                  onClick={async () => {
+                    await deferredInstallPrompt.prompt();
+                    setDeferredInstallPrompt(null);
+                    setWalletPassSheet(null);
+                  }}
+                  className="w-full py-3.5 px-5 rounded-full bg-[#003F2F] text-[#DFAF71] font-extrabold text-xs flex items-center justify-center gap-2 shadow-lg"
+                >
+                  <Smartphone className="w-4 h-4" />
+                  <span>Ajouter la Carte sur l’Écran d’Accueil</span>
+                </BouncyButton>
+              ) : (
+                <div className="rounded-2xl bg-white border border-[#003F2F]/15 p-3.5 space-y-1.5 text-xs text-[#003F2F]">
+                  <div className="font-extrabold flex items-center gap-1.5">
+                    <Share2 className="w-3.5 h-3.5 text-[#BC7E34]" />
+                    <span>Accès direct 1-clic sur iPhone & Android :</span>
+                  </div>
+                  <p className="text-[11px] text-[#66706B] leading-relaxed">
+                    Dans le menu du navigateur (<strong className="text-[#003F2F]">Partager</strong>), touchez{' '}
+                    <strong className="text-[#003F2F]">Sur l’écran d’accueil</strong> pour fixer votre carte QR + recevoir les alertes même navigateur fermé.
+                  </p>
+                </div>
+              )}
+
+              <BouncyButton
+                onClick={() => {
+                  setWalletPassSheet(null);
+                  setCounterModalOpen(true);
+                }}
+                className="w-full py-3 rounded-full glass-card border border-[#003F2F]/15 text-[#003F2F] font-bold text-xs flex items-center justify-center gap-2"
+              >
+                <QrCode className="w-4 h-4 text-[#BC7E34]" />
+                <span>{t.walletQrTitle}</span>
+              </BouncyButton>
+            </div>
+          </>
         )}
-      </AnimatePresence>
+      </BouncyBottomSheet>
     </motion.div>
   );
 };

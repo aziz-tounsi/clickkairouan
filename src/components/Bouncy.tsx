@@ -1,7 +1,21 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { AnimatePresence, motion, type HTMLMotionProps } from 'framer-motion';
-import { ArrowLeft, Heart } from 'lucide-react';
-import { attachIosTapHaptic, isIosDevice, triggerDeviceHaptic } from '../utils/haptics';
+import {
+  animate,
+  AnimatePresence,
+  motion,
+  useDragControls,
+  useMotionValue,
+  useTransform,
+  type HTMLMotionProps,
+} from 'framer-motion';
+import { ArrowLeft, Heart, X } from 'lucide-react';
+import {
+  attachIosDragHaptic,
+  attachIosTapHaptic,
+  type DragHapticHandle,
+  isIosDevice,
+  triggerDeviceHaptic,
+} from '../utils/haptics';
 
 export const SPRING_BOUNCY = {
   type: 'spring' as const,
@@ -371,3 +385,440 @@ export function prettifyCategoryName(name: string): string {
   };
   return map[clean] || clean;
 }
+
+let activeScrollLockCount = 0;
+let savedLockScrollY = 0;
+let prevBodyStyleSnapshot: Partial<CSSStyleDeclaration> | null = null;
+let prevHtmlOverflow = '';
+let prevHtmlOverscroll = '';
+
+/**
+ * Reference-counted page scroll lock (including iOS Safari `position: fixed` freeze)
+ * so any popup, lightbox, or sheet prevents background scrolling or rubber-banding.
+ */
+export function useBodyScrollLock(active: boolean): void {
+  useEffect(() => {
+    if (!active || typeof document === 'undefined' || typeof window === 'undefined') {
+      return;
+    }
+
+    activeScrollLockCount += 1;
+    if (activeScrollLockCount === 1) {
+      const html = document.documentElement;
+      const body = document.body;
+      savedLockScrollY = window.scrollY || window.pageYOffset || 0;
+      prevHtmlOverflow = html.style.overflow;
+      prevHtmlOverscroll = html.style.overscrollBehavior;
+      prevBodyStyleSnapshot = {
+        position: body.style.position,
+        top: body.style.top,
+        left: body.style.left,
+        right: body.style.right,
+        width: body.style.width,
+        overflow: body.style.overflow,
+        overscrollBehavior: body.style.overscrollBehavior,
+        touchAction: body.style.touchAction,
+      };
+
+      html.style.overflow = 'hidden';
+      html.style.overscrollBehavior = 'none';
+      body.style.position = 'fixed';
+      body.style.top = `-${savedLockScrollY}px`;
+      body.style.left = '0';
+      body.style.right = '0';
+      body.style.width = '100%';
+      body.style.overflow = 'hidden';
+      body.style.overscrollBehavior = 'none';
+      body.style.touchAction = 'none';
+    }
+
+    return () => {
+      activeScrollLockCount = Math.max(0, activeScrollLockCount - 1);
+      if (activeScrollLockCount === 0 && typeof document !== 'undefined') {
+        const html = document.documentElement;
+        const body = document.body;
+        const prevScrollBehavior = html.style.scrollBehavior;
+        html.style.overflow = prevHtmlOverflow;
+        html.style.overscrollBehavior = prevHtmlOverscroll;
+        if (prevBodyStyleSnapshot) {
+          body.style.position = prevBodyStyleSnapshot.position || '';
+          body.style.top = prevBodyStyleSnapshot.top || '';
+          body.style.left = prevBodyStyleSnapshot.left || '';
+          body.style.right = prevBodyStyleSnapshot.right || '';
+          body.style.width = prevBodyStyleSnapshot.width || '';
+          body.style.overflow = prevBodyStyleSnapshot.overflow || '';
+          body.style.overscrollBehavior = prevBodyStyleSnapshot.overscrollBehavior || '';
+          body.style.touchAction = prevBodyStyleSnapshot.touchAction || '';
+        }
+        prevBodyStyleSnapshot = null;
+        html.style.scrollBehavior = 'auto';
+        window.scrollTo(0, savedLockScrollY);
+        html.style.scrollBehavior = prevScrollBehavior;
+      }
+    };
+  }, [active]);
+}
+
+interface BouncyBottomSheetProps {
+  open: boolean;
+  onClose: () => void;
+  children: React.ReactNode;
+  header?: React.ReactNode;
+  footer?: React.ReactNode;
+  zIndexClass?: string;
+  maxWidthClass?: string;
+  panelClassName?: string;
+  bodyClassName?: string;
+  testId?: string;
+  asForm?: boolean;
+  onSubmit?: (e: React.FormEvent<HTMLFormElement>) => void;
+}
+
+const SPRING_SHEET_BOUNCE = {
+  type: 'spring' as const,
+  stiffness: 370,
+  damping: 26,
+  mass: 0.85,
+};
+
+/**
+ * Unified bouncy bottom-sheet subpage across Client & Admin:
+ * - Locks background page scrolling & isolates clicks strictly inside the active sheet/backdrop.
+ * - Drag UP (or tap handle) expands smoothly with bounce to full-screen (`96dvh`).
+ * - Drag DOWN hides smoothly (or steps down from full-screen on a gentle pull).
+ */
+export const BouncyBottomSheet: React.FC<BouncyBottomSheetProps> = ({
+  open,
+  onClose,
+  children,
+  header,
+  footer,
+  zIndexClass = 'z-50',
+  maxWidthClass = 'sm:max-w-lg',
+  panelClassName = 'glass-panel bg-[#F8F6F0]/95 border border-white/85',
+  bodyClassName = 'flex-1 overflow-y-auto no-scrollbar overscroll-contain touch-pan-y px-5 pb-5',
+  testId,
+  asForm = false,
+  onSubmit,
+}) => {
+  useBodyScrollLock(open);
+  const [expanded, setExpanded] = useState(false);
+  const dragControls = useDragControls();
+  const bodyRef = useRef<HTMLDivElement | null>(null);
+  const swipePointerRef = useRef<{ event: PointerEvent; x: number; y: number } | null>(null);
+  const backdropPointerDownRef = useRef(false);
+  const lastDragEndedAtRef = useRef(0);
+
+  useEffect(() => {
+    if (!open) {
+      setExpanded(false);
+    }
+  }, [open]);
+
+  useEffect(() => {
+    const bodyEl = bodyRef.current;
+    if (!open || !bodyEl) return;
+
+    const onDown = (event: PointerEvent) => {
+      const target = event.target as HTMLElement | null;
+      if (target?.closest('button, input, textarea, select, option, a, label')) {
+        swipePointerRef.current = null;
+        return;
+      }
+      swipePointerRef.current = { event, x: event.clientX, y: event.clientY };
+    };
+
+    const onMove = (event: PointerEvent) => {
+      const start = swipePointerRef.current;
+      if (!start) return;
+      const dx = event.clientX - start.x;
+      const dy = event.clientY - start.y;
+      if (Math.abs(dx) < 8 && Math.abs(dy) < 8) return;
+
+      if (Math.abs(dy) > Math.abs(dx)) {
+        const atTop = bodyEl.scrollTop <= 1;
+        const atBottom = bodyEl.scrollTop >= bodyEl.scrollHeight - bodyEl.clientHeight - 2;
+        if (dy > 10 && atTop) {
+          swipePointerRef.current = null;
+          dragControls.start(start.event);
+          return;
+        }
+        if (dy < -10 && !expanded && atBottom) {
+          swipePointerRef.current = null;
+          dragControls.start(start.event);
+          return;
+        }
+      }
+      swipePointerRef.current = null;
+    };
+
+    const clear = () => {
+      swipePointerRef.current = null;
+    };
+
+    bodyEl.addEventListener('pointerdown', onDown, { passive: true });
+    bodyEl.addEventListener('pointermove', onMove, { passive: true });
+    bodyEl.addEventListener('pointerup', clear, { passive: true });
+    bodyEl.addEventListener('pointercancel', clear, { passive: true });
+    return () => {
+      bodyEl.removeEventListener('pointerdown', onDown);
+      bodyEl.removeEventListener('pointermove', onMove);
+      bodyEl.removeEventListener('pointerup', clear);
+      bodyEl.removeEventListener('pointercancel', clear);
+    };
+  }, [open, expanded, dragControls]);
+
+  const handleHeaderPointerDown = (e: React.PointerEvent) => {
+    const target = e.target as HTMLElement | null;
+    if (target?.closest('button, input, textarea, select, a, label')) return;
+    backdropPointerDownRef.current = false;
+    dragControls.start(e);
+  };
+
+  const handleDragEnd = (
+    _e: MouseEvent | TouchEvent | PointerEvent,
+    info: { offset: { y: number }; velocity: { y: number } }
+  ) => {
+    lastDragEndedAtRef.current = Date.now();
+    backdropPointerDownRef.current = false;
+    const dy = info.offset.y;
+    const vy = info.velocity.y;
+    if (dy < -42 || vy < -320) {
+      if (!expanded) {
+        if (!isIosDevice()) triggerDeviceHaptic(18);
+        setExpanded(true);
+      }
+      return;
+    }
+    if (dy > 58 || vy > 340) {
+      if (!isIosDevice()) triggerDeviceHaptic(18);
+      if (expanded && dy < 135 && vy < 560) {
+        setExpanded(false);
+      } else {
+        onClose();
+      }
+    }
+  };
+
+  const expandedPxHeight =
+    typeof window !== 'undefined' ? Math.round(window.innerHeight * 0.95) : 760;
+
+  const sharedPanelProps = {
+    drag: 'y' as const,
+    dragControls,
+    dragListener: false,
+    dragConstraints: { top: 0, bottom: 0 },
+    dragElastic: { top: expanded ? 0.08 : 0.35, bottom: 0.65 },
+    onDragStart: () => {
+      backdropPointerDownRef.current = false;
+    },
+    onDragEnd: handleDragEnd,
+    initial: { y: '100%', scale: 0.96, opacity: 0.92 },
+    animate: {
+      y: 0,
+      scale: 1,
+      opacity: 1,
+      height: expanded ? expandedPxHeight : 'auto',
+    },
+    exit: { y: '105%', scale: 0.96, opacity: 0.9 },
+    transition: SPRING_SHEET_BOUNCE,
+    onClick: (e: React.MouseEvent) => e.stopPropagation(),
+    'data-testid': testId,
+    className: `w-full ${maxWidthClass} ${
+      expanded
+        ? 'max-h-[96dvh] rounded-t-[28px] sm:rounded-[34px]'
+        : 'max-h-[76dvh] sm:max-h-[86dvh] rounded-t-[34px] sm:rounded-[34px]'
+    } ${panelClassName} shadow-2xl flex flex-col overflow-hidden`,
+  };
+
+  const sheetInner = (
+    <>
+      {/* Draggable Handle + Optional Header */}
+      <div
+        onPointerDown={handleHeaderPointerDown}
+        className="shrink-0 touch-none select-none cursor-grab active:cursor-grabbing"
+      >
+        <div
+          onClick={() => {
+            if (Date.now() - lastDragEndedAtRef.current < 260) return;
+            setExpanded((prev) => !prev);
+          }}
+          className="pt-3 pb-2 flex justify-center"
+          aria-hidden="true"
+        >
+          <div className="w-11 h-1.5 rounded-full bg-[#003F2F]/22 transition-colors hover:bg-[#003F2F]/35" />
+        </div>
+        {header && <div className="px-5 pb-3">{header}</div>}
+      </div>
+
+      {/* Scrollable Inner Body */}
+      <div ref={bodyRef} className={bodyClassName}>
+        {children}
+      </div>
+
+      {footer && <div className="shrink-0">{footer}</div>}
+    </>
+  );
+
+  return (
+    <AnimatePresence>
+      {open && (
+        <motion.div
+          initial={{ opacity: 0 }}
+          animate={{ opacity: 1 }}
+          exit={{ opacity: 0, transition: { duration: 0.16 } }}
+          onPointerDown={(e) => {
+            backdropPointerDownRef.current = e.target === e.currentTarget;
+          }}
+          onClick={(e) => {
+            if (
+              backdropPointerDownRef.current &&
+              e.target === e.currentTarget &&
+              Date.now() - lastDragEndedAtRef.current > 260
+            ) {
+              onClose();
+            }
+            backdropPointerDownRef.current = false;
+          }}
+          className={`fixed inset-0 ${zIndexClass} glass-overlay touch-none overscroll-none flex items-end sm:items-center justify-center p-0 sm:p-4`}
+        >
+          {asForm ? (
+            <motion.form {...sharedPanelProps} onSubmit={onSubmit}>
+              {sheetInner}
+            </motion.form>
+          ) : (
+            <motion.div {...sharedPanelProps}>{sheetInner}</motion.div>
+          )}
+        </motion.div>
+      )}
+    </AnimatePresence>
+  );
+};
+
+interface BouncyZoomLightboxProps {
+  open: boolean;
+  src?: string;
+  alt: string;
+  onClose: () => void;
+}
+
+const SPRING_GRAVITY_CENTER = {
+  type: 'spring' as const,
+  stiffness: 380,
+  damping: 14,
+  mass: 0.78,
+};
+
+/**
+ * Full-screen image zoom overlay with free 2D drag panning anywhere and gravitational
+ * elastic spring snap-back into the center of the screen upon release.
+ */
+export const BouncyZoomLightbox: React.FC<BouncyZoomLightboxProps> = ({
+  open,
+  src,
+  alt,
+  onClose,
+}) => {
+  useBodyScrollLock(open && Boolean(src));
+  const x = useMotionValue(0);
+  const y = useMotionValue(0);
+  const rotateZ = useTransform(x, [-240, 0, 240], [-9, 0, 9]);
+  const rotateX = useTransform(y, [-240, 0, 240], [8, 0, -8]);
+  const pullScale = useTransform([x, y], ([vx, vy]: number[]) => {
+    const dist = Math.hypot(vx, vy);
+    return Math.max(0.84, 1 - dist / 1400);
+  });
+
+  const dragContainerRef = useRef<HTMLDivElement | null>(null);
+  const dragHapticRef = useRef<DragHapticHandle | null>(null);
+  const hapticStepRef = useRef(0);
+  const draggedRecentlyRef = useRef(false);
+
+  useEffect(() => {
+    if (!open || !src) return;
+    x.set(0);
+    y.set(0);
+    const handle = attachIosDragHaptic(dragContainerRef.current);
+    dragHapticRef.current = handle;
+    return () => {
+      handle.destroy();
+      if (dragHapticRef.current === handle) dragHapticRef.current = null;
+    };
+  }, [open, src, x, y]);
+
+  return (
+    <AnimatePresence>
+      {open && src && (
+        <motion.div
+          initial={{ opacity: 0 }}
+          animate={{ opacity: 1 }}
+          exit={{ opacity: 0, transition: { duration: 0.16 } }}
+          onClick={(e) => {
+            e.stopPropagation();
+            if (!draggedRecentlyRef.current) onClose();
+          }}
+          className="fixed inset-0 z-[105] bg-black/88 backdrop-blur-xl touch-none overscroll-none select-none flex items-center justify-center p-4 overflow-hidden"
+        >
+          <motion.div
+            ref={dragContainerRef}
+            drag
+            dragConstraints={{ left: -240, right: 240, top: -300, bottom: 300 }}
+            dragElastic={0.85}
+            style={{ x, y, rotateZ, rotateX, scale: pullScale, touchAction: 'none' }}
+            initial={{ scale: 0.84, opacity: 0 }}
+            animate={{ scale: 1, opacity: 1 }}
+            exit={{ scale: 0.84, opacity: 0 }}
+            transition={SPRING_BOUNCY}
+            whileDrag={{ cursor: 'grabbing', scale: 1.04 }}
+            onDragStart={() => {
+              draggedRecentlyRef.current = true;
+              hapticStepRef.current = 0;
+            }}
+            onDrag={(_e, info) => {
+              const dist = Math.hypot(info.offset.x, info.offset.y);
+              if (dist > 4) draggedRecentlyRef.current = true;
+              const step = Math.floor(dist / 48);
+              if (step > hapticStepRef.current) {
+                hapticStepRef.current = step;
+                dragHapticRef.current?.trigger();
+                if (!isIosDevice()) triggerDeviceHaptic(18);
+              }
+            }}
+            onDragEnd={(_e, info) => {
+              dragHapticRef.current?.trigger();
+              if (!isIosDevice()) triggerDeviceHaptic(22);
+              animate(x, 0, { ...SPRING_GRAVITY_CENTER, velocity: info.velocity.x });
+              animate(y, 0, { ...SPRING_GRAVITY_CENTER, velocity: info.velocity.y });
+              setTimeout(() => {
+                draggedRecentlyRef.current = false;
+              }, 160);
+            }}
+            onClick={(e) => e.stopPropagation()}
+            data-testid="zoom-gravity-wrapper"
+            className="cursor-grab active:cursor-grabbing max-w-full max-h-[82dvh] flex items-center justify-center"
+          >
+            <img
+              src={src}
+              alt={alt}
+              draggable={false}
+              className="max-w-full max-h-[82dvh] rounded-3xl object-contain shadow-2xl pointer-events-none select-none"
+            />
+          </motion.div>
+
+          <BouncyButton
+            type="button"
+            onClick={(e) => {
+              e.stopPropagation();
+              onClose();
+            }}
+            aria-label="Fermer zoom"
+            className="fixed top-5 end-5 z-10 w-10 h-10 rounded-full bg-white/15 hover:bg-white/25 text-white border border-white/20 backdrop-blur-md flex items-center justify-center"
+          >
+            <X className="w-5 h-5" />
+          </BouncyButton>
+        </motion.div>
+      )}
+    </AnimatePresence>
+  );
+};
+

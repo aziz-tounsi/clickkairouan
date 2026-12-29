@@ -16,7 +16,7 @@ import {
   X,
 } from 'lucide-react';
 import type { AppLang, LoyaltyMember, StoreConfig } from '../types';
-import { BouncyButton, SPRING_BOUNCY, SPRING_SMOOTH } from './Bouncy';
+import { BouncyBottomSheet, BouncyButton, SPRING_BOUNCY, SPRING_SMOOTH, useBodyScrollLock } from './Bouncy';
 import { useT } from '../i18n';
 
 const GOOGLE_MAPS_URL =
@@ -78,6 +78,7 @@ export const SideDrawer: React.FC<SideDrawerProps> = ({
   const igUrl = store.instagramUrl || 'https://www.instagram.com/clickairouanstore/';
   const webUrl = store.websiteUrl || 'https://clickairouan.com';
   const cleanPhoneHref = `tel:${(store.phone || '+21600000000').replace(/[^\d+]/g, '')}`;
+  useBodyScrollLock(open);
 
   return (
     <AnimatePresence>
@@ -87,21 +88,33 @@ export const SideDrawer: React.FC<SideDrawerProps> = ({
           animate={{ opacity: 1 }}
           exit={{ opacity: 0 }}
           onClick={onClose}
-          className="fixed inset-0 z-50 glass-overlay flex justify-end"
+          className="fixed inset-0 z-50 glass-overlay touch-none overscroll-none flex justify-end"
         >
           <motion.aside
+            drag="x"
+            dragDirectionLock
+            dragConstraints={lang === 'ar' ? { left: -320, right: 0 } : { left: 0, right: 320 }}
+            dragElastic={0.2}
+            dragSnapToOrigin
+            onDragEnd={(_e, info) => {
+              const dismissSwipe =
+                lang === 'ar'
+                  ? info.offset.x < -72 || info.velocity.x < -360
+                  : info.offset.x > 72 || info.velocity.x > 360;
+              if (dismissSwipe) onClose();
+            }}
             initial={{ x: lang === 'ar' ? '-100%' : '100%' }}
             animate={{ x: 0 }}
             exit={{ x: lang === 'ar' ? '-100%' : '100%' }}
             transition={SPRING_SMOOTH}
             onClick={(e) => e.stopPropagation()}
-            className="w-full max-w-[345px] h-full glass-panel bg-[#F8F6F0]/95 shadow-2xl border-s border-white/80 p-5 flex flex-col justify-between overflow-y-auto"
+            className="w-full max-w-[345px] h-full glass-panel bg-[#F8F6F0]/95 shadow-2xl border-s border-white/80 p-5 flex flex-col justify-between overflow-y-auto overscroll-contain touch-pan-y"
           >
             <div className="space-y-4">
               {/* Brand Top + Animated Translate Orb & Close Orb */}
               <div className="flex items-center justify-between gap-2">
                 <img
-                  src={store.logoUrl || '/images/brand/clickairouan-logo-horizontal.png'}
+                  src={store.logoUrl || store.iconUrl || '/images/brand/clickairouan-logo-horizontal.png'}
                   alt={store.name}
                   className="h-9 object-contain"
                 />
@@ -429,100 +442,87 @@ export const TablePickerModal: React.FC<TablePickerModalProps> = ({
   const t = useT(lang);
   const count = store.tableCount || 20;
   return (
-    <AnimatePresence>
-      {open && (
-        <motion.div
-          initial={{ opacity: 0 }}
-          animate={{ opacity: 1 }}
-          exit={{ opacity: 0 }}
-          onClick={onClose}
-          className="fixed inset-0 z-50 glass-overlay flex items-end sm:items-center justify-center p-0 sm:p-4"
-        >
-          <motion.div
-            initial={{ y: '100%', scale: 0.96 }}
-            animate={{ y: 0, scale: 1 }}
-            exit={{ y: '100%', scale: 0.96 }}
-            transition={SPRING_SMOOTH}
-            onClick={(e) => e.stopPropagation()}
-            className="w-full sm:max-w-md rounded-t-[34px] sm:rounded-[34px] glass-panel bg-[#F8F6F0]/95 shadow-2xl border border-white/85 p-6 space-y-5 safe-pb"
+    <BouncyBottomSheet
+      open={open}
+      onClose={onClose}
+      zIndexClass="z-50"
+      maxWidthClass="sm:max-w-md"
+      panelClassName="glass-panel bg-[#F8F6F0]/95 border border-white/85"
+      bodyClassName="flex-1 overflow-y-auto no-scrollbar overscroll-contain touch-pan-y px-6 pb-6 space-y-5 safe-pb"
+      header={
+        <div className="flex items-center justify-between pt-1">
+          <div>
+            <span className="text-[11px] font-bold uppercase tracking-wider text-[#BC7E34]">
+              {t.tableService}
+            </span>
+            <h3 className="font-serif-receipt text-3xl text-[#003F2F]">{t.changeTable}</h3>
+          </div>
+          <BouncyButton
+            onClick={onClose}
+            className="w-9 h-9 rounded-full bg-[#003F2F]/8 text-[#003F2F] flex items-center justify-center"
+            aria-label={t.closeLabel}
           >
-            <div className="w-10 h-1 rounded-full bg-[#003F2F]/20 mx-auto sm:hidden" />
+            <motion.span
+              whileHover={{ rotate: 90 }}
+              whileTap={{ scale: 0.85, rotate: 90 }}
+              transition={SPRING_BOUNCY}
+              className="flex items-center justify-center"
+            >
+              <X className="w-4 h-4" />
+            </motion.span>
+          </BouncyButton>
+        </div>
+      }
+    >
+      <div className="grid grid-cols-2 gap-2">
+        <BouncyButton
+          onClick={() => onSelectMode('table')}
+          className={`py-2.5 px-4 rounded-full text-xs font-bold ${
+            serviceMode === 'table'
+              ? 'bg-[#003F2F] text-[#DFAF71]'
+              : 'glass-card text-[#003F2F]'
+          }`}
+        >
+          {t.table}
+        </BouncyButton>
+        <BouncyButton
+          onClick={() => {
+            onSelectMode('counter');
+            onClose();
+          }}
+          className={`py-2.5 px-4 rounded-full text-xs font-bold ${
+            serviceMode === 'counter'
+              ? 'bg-[#003F2F] text-[#DFAF71]'
+              : 'glass-card text-[#003F2F]'
+          }`}
+        >
+          {t.counter}
+        </BouncyButton>
+      </div>
 
-            <div className="flex items-center justify-between">
-              <div>
-                <span className="text-[11px] font-bold uppercase tracking-wider text-[#BC7E34]">
-                  {t.tableService}
-                </span>
-                <h3 className="font-serif-receipt text-3xl text-[#003F2F]">{t.changeTable}</h3>
-              </div>
-              <BouncyButton
-                onClick={onClose}
-                className="w-9 h-9 rounded-full bg-[#003F2F]/8 text-[#003F2F] flex items-center justify-center"
-                aria-label={t.closeLabel}
-              >
-                <motion.span
-                  whileHover={{ rotate: 90 }}
-                  whileTap={{ scale: 0.85, rotate: 90 }}
-                  transition={SPRING_BOUNCY}
-                  className="flex items-center justify-center"
-                >
-                  <X className="w-4 h-4" />
-                </motion.span>
-              </BouncyButton>
-            </div>
-
-            <div className="grid grid-cols-2 gap-2">
-              <BouncyButton
-                onClick={() => onSelectMode('table')}
-                className={`py-2.5 px-4 rounded-full text-xs font-bold ${
-                  serviceMode === 'table'
-                    ? 'bg-[#003F2F] text-[#DFAF71]'
-                    : 'glass-card text-[#003F2F]'
-                }`}
-              >
-                {t.table}
-              </BouncyButton>
-              <BouncyButton
-                onClick={() => {
-                  onSelectMode('counter');
-                  onClose();
-                }}
-                className={`py-2.5 px-4 rounded-full text-xs font-bold ${
-                  serviceMode === 'counter'
-                    ? 'bg-[#003F2F] text-[#DFAF71]'
-                    : 'glass-card text-[#003F2F]'
-                }`}
-              >
-                {t.counter}
-              </BouncyButton>
-            </div>
-
-            <div className="grid grid-cols-5 gap-2 max-h-60 overflow-y-auto no-scrollbar py-1">
-              {Array.from({ length: count }, (_, idx) => {
-                const num = String(idx + 1).padStart(2, '0');
-                const active = serviceMode === 'table' && tableNumber === num;
-                return (
-                  <BouncyButton
-                    key={num}
-                    onClick={() => {
-                      onSelectTable(num);
-                      onSelectMode('table');
-                      onClose();
-                    }}
-                    className={`h-11 rounded-2xl text-xs font-extrabold transition-colors ${
-                      active
-                        ? 'bg-[#003F2F] text-[#DFAF71] shadow-md'
-                        : 'glass-card text-[#003F2F] hover:bg-white'
-                    }`}
-                  >
-                    T·{num}
-                  </BouncyButton>
-                );
-              })}
-            </div>
-          </motion.div>
-        </motion.div>
-      )}
-    </AnimatePresence>
+      <div className="grid grid-cols-5 gap-2 py-1">
+        {Array.from({ length: count }, (_, idx) => {
+          const num = String(idx + 1).padStart(2, '0');
+          const active = serviceMode === 'table' && tableNumber === num;
+          return (
+            <BouncyButton
+              key={num}
+              onClick={() => {
+                onSelectTable(num);
+                onSelectMode('table');
+                onClose();
+              }}
+              className={`h-11 rounded-2xl text-xs font-extrabold transition-colors ${
+                active
+                  ? 'bg-[#003F2F] text-[#DFAF71] shadow-md'
+                  : 'glass-card text-[#003F2F] hover:bg-white'
+              }`}
+            >
+              T·{num}
+            </BouncyButton>
+          );
+        })}
+      </div>
+    </BouncyBottomSheet>
   );
 };

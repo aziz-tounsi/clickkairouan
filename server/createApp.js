@@ -731,6 +731,16 @@ function buildGoogleWalletSaveUrl(member, cfg, store) {
     const privateKey = String(sa.private_key || '').replace(/\\n/g, '\n');
     const classId = `${issuerId}.clickairouan_loyalty_v1`;
     const objectId = `${issuerId}.${member.id.replace(/[^a-zA-Z0-9_.-]/g, '_')}`;
+    const resolvedLogoUri = (() => {
+      const custom = String(store?.iconUrl || '').trim();
+      if (custom.startsWith('https://')) return custom;
+      if (custom.startsWith('/')) return `${PUBLIC_APP_URL}${custom}`;
+      return `${PUBLIC_APP_URL}/images/brand/clickairouan-icon.png`;
+    })();
+    const stampsReq = Number(cfg?.stampsRequired || 10);
+    const heroClassUri = `${PUBLIC_APP_URL}/api/wallet/google/hero.png`;
+    const heroObjectUri = `${PUBLIC_APP_URL}/api/wallet/google/hero/${encodeURIComponent(member.id)}.png?s=${Number(member.stamps || 0)}&r=${stampsReq}`;
+
     const claims = {
       iss: sa.client_email,
       aud: 'google',
@@ -745,10 +755,21 @@ function buildGoogleWalletSaveUrl(member, cfg, store) {
             reviewStatus: 'UNDER_REVIEW',
             programLogo: {
               sourceUri: {
-                uri: 'https://clickkairouan.vercel.app/images/brand/clickairouan-icon.png',
+                uri: resolvedLogoUri,
               },
             },
-            hexBackgroundColor: '#003F2F',
+            heroImage: {
+              sourceUri: {
+                uri: heroClassUri,
+              },
+              contentDescription: {
+                defaultValue: {
+                  language: 'fr',
+                  value: `${store?.name || "Click'airouan"} — Carte Privilège Kairouan`,
+                },
+              },
+            },
+            hexBackgroundColor: '#003829',
             locations: [
               {
                 latitude: Number(store?.latitude || DEFAULT_STORE_EXTRAS.latitude),
@@ -770,7 +791,18 @@ function buildGoogleWalletSaveUrl(member, cfg, store) {
             },
             secondaryLoyaltyPoints: {
               label: 'Tampons',
-              balance: { string: `${member.stamps || 0}/${cfg.stampsRequired || 10}` },
+              balance: { string: `${member.stamps || 0}/${stampsReq}` },
+            },
+            heroImage: {
+              sourceUri: {
+                uri: heroObjectUri,
+              },
+              contentDescription: {
+                defaultValue: {
+                  language: 'fr',
+                  value: `${member.stamps || 0}/${stampsReq} tampons Café Privilège`,
+                },
+              },
             },
             barcode: {
               type: 'QR_CODE',
@@ -779,6 +811,7 @@ function buildGoogleWalletSaveUrl(member, cfg, store) {
             },
             textModulesData: [
               { header: 'Programme', body: `${cfg.cardTitle} — ${store.name}` },
+              { header: 'Récompense', body: cfg?.rewardTitle || 'Café Offert' },
             ],
           },
         ],
@@ -875,11 +908,60 @@ const FALLBACK_PASS_ICON_PNG = Buffer.from(
   'base64'
 );
 
-async function loadPassImageAsset(relPath, remoteUrl) {
+function isValidPngBuffer(buf) {
+  return (
+    Buffer.isBuffer(buf) &&
+    buf.length >= 24 &&
+    buf[0] === 0x89 &&
+    buf[1] === 0x50 &&
+    buf[2] === 0x4e &&
+    buf[3] === 0x47 &&
+    buf[4] === 0x0d &&
+    buf[5] === 0x0a &&
+    buf[6] === 0x1a &&
+    buf[7] === 0x0a
+  );
+}
+
+async function loadPassImageAsset(relPath, remoteUrl, customUrl = '') {
+  const custom = String(customUrl || '').trim();
+  if (custom) {
+    try {
+      if (custom.startsWith('data:image/png;base64,')) {
+        const buf = Buffer.from(custom.slice('data:image/png;base64,'.length), 'base64');
+        if (isValidPngBuffer(buf)) return buf;
+      } else if (custom.startsWith('/')) {
+        const normalizedRel = path.normalize(custom.replace(/^\/+/, ''));
+        if (!normalizedRel.startsWith('..')) {
+          const publicRoot = path.resolve(process.cwd(), 'public');
+          const diskPath = path.resolve(publicRoot, normalizedRel);
+          if (diskPath.startsWith(publicRoot) && fs.existsSync(diskPath)) {
+            const diskBuf = fs.readFileSync(diskPath);
+            if (isValidPngBuffer(diskBuf)) return diskBuf;
+          }
+        }
+        const res = await fetch(`${PUBLIC_APP_URL}${custom}`);
+        if (res.ok) {
+          const fetchedBuf = Buffer.from(await res.arrayBuffer());
+          if (isValidPngBuffer(fetchedBuf)) return fetchedBuf;
+        }
+      } else if (custom.startsWith('https://')) {
+        const res = await fetch(custom);
+        if (res.ok) {
+          const fetchedBuf = Buffer.from(await res.arrayBuffer());
+          if (isValidPngBuffer(fetchedBuf)) return fetchedBuf;
+        }
+      }
+    } catch {
+      // fall through to bundled defaults
+    }
+  }
+
   try {
     const diskPath = path.join(process.cwd(), 'public', relPath);
     if (fs.existsSync(diskPath)) {
-      return fs.readFileSync(diskPath);
+      const buf = fs.readFileSync(diskPath);
+      if (isValidPngBuffer(buf)) return buf;
     }
   } catch {
     // fallback to remote fetch
@@ -887,7 +969,8 @@ async function loadPassImageAsset(relPath, remoteUrl) {
   try {
     const res = await fetch(remoteUrl);
     if (res.ok) {
-      return Buffer.from(await res.arrayBuffer());
+      const buf = Buffer.from(await res.arrayBuffer());
+      if (isValidPngBuffer(buf)) return buf;
     }
   } catch {
     // fallback to embedded icon
@@ -972,7 +1055,7 @@ function roundedRectSdf(px, py, x0, y0, x1, y1, radius) {
   return Math.hypot(dx, dy) - radius;
 }
 
-export function renderAppleWalletStripPng(stamps, stampsReq, width, height) {
+export function renderAppleWalletStripPng(stamps, stampsReq, width, height, options = {}) {
   const s = width / 375;
   const rgba = Buffer.allocUnsafe(width * height * 4);
   const req = Math.max(1, Number(stampsReq) || 10);
@@ -983,25 +1066,30 @@ export function renderAppleWalletStripPng(stamps, stampsReq, width, height) {
   if (rawStamps < req && filled >= totalSlots) filled = totalSlots - 1;
   filled = Math.max(0, Math.min(totalSlots, filled));
 
+  const isHero = options?.mode === 'hero';
   const cols = totalSlots <= 6 ? 3 : totalSlots <= 8 ? 4 : 5;
   const rows = Math.ceil(totalSlots / cols);
-  const trayX0 = 166 * s;
-  const trayX1 = 359 * s;
-  const trayY0 = 15 * s;
-  const trayY1 = 108 * s;
+  const trayX0 = (isHero ? 32 : 160) * s;
+  const trayX1 = (isHero ? 343 : 359) * s;
+  const trayY0 = 14 * s;
+  const trayY1 = 109 * s;
   const trayR = 14 * s;
 
-  const padX = 22 * s;
+  const padX = (isHero ? 32 : 23) * s;
   const padY = 23 * s;
   const stepX = cols > 1 ? (trayX1 - trayX0 - padX * 2) / (cols - 1) : 0;
   const stepY = rows > 1 ? (trayY1 - trayY0 - padY * 2) / (rows - 1) : 0;
-  const dotR = (cols <= 4 ? 12.2 : 10.8) * s;
+  const tileHalf = (isHero ? (cols <= 4 ? 15.2 : 13.6) : cols <= 4 ? 12.2 : 10.6) * s;
+  const tileR = tileHalf * 0.42;
+  const beanCos = Math.cos(-0.49);
+  const beanSin = Math.sin(-0.49);
+  const latticePeriod = 26 * s;
 
-  const dots = [];
+  const tiles = [];
   for (let i = 0; i < totalSlots; i += 1) {
     const col = i % cols;
     const row = Math.floor(i / cols);
-    dots.push({
+    tiles.push({
       cx: trayX0 + padX + col * stepX,
       cy: trayY0 + padY + row * stepY,
       filled: i < filled,
@@ -1010,87 +1098,165 @@ export function renderAppleWalletStripPng(stamps, stampsReq, width, height) {
 
   for (let y = 0; y < height; y += 1) {
     const ny = y / height;
-    const isHairline = y < 1.3 * s || y >= height - 1.3 * s;
+    const isHairline = y < 1.25 * s || y >= height - 1.25 * s;
     for (let x = 0; x < width; x += 1) {
       const nx = x / width;
-      const gMix = clamp01(nx * 0.65 + ny * 0.35);
-      let r = 0 + 8 * gMix;
-      let g = 34 + 34 * gMix;
-      let b = 25 + 26 * gMix;
+      const diag = clamp01(nx * 0.62 + ny * 0.38);
 
-      const gdx = (nx - 0.75) * 1.4;
-      const gdy = ny - 0.5;
-      const glow = clamp01(1 - Math.hypot(gdx, gdy) * 1.45);
-      r += glow * glow * 16;
-      g += glow * glow * 12;
-      b += glow * glow * 4;
-
-      if (isHairline) {
-        r = r * 0.62 + 223 * 0.38;
-        g = g * 0.62 + 175 * 0.38;
-        b = b * 0.62 + 113 * 0.38;
+      // Emerald velvet (#003829 -> #093024) transitioning toward roasted espresso (#3C2417 -> #5C3723)
+      let r;
+      let g;
+      let b;
+      if (diag < 0.52) {
+        const t = diag / 0.52;
+        r = 0 + 9 * t;
+        g = 56 - 8 * t;
+        b = 41 - 5 * t;
+      } else if (diag < 0.85) {
+        const t = (diag - 0.52) / 0.33;
+        r = 9 + 51 * t;
+        g = 48 - 12 * t;
+        b = 36 - 13 * t;
+      } else {
+        const t = (diag - 0.85) / 0.15;
+        r = 60 + 32 * t;
+        g = 36 + 19 * t;
+        b = 23 + 12 * t;
       }
 
-      if (x >= trayX0 - 4 * s && x <= trayX1 + 4 * s && y >= trayY0 - 4 * s && y <= trayY1 + 4 * s) {
+      // Warm champagne spotlight centered around the stamp board
+      const glowCenter = isHero ? 0.5 : 0.73;
+      const gdx = (nx - glowCenter) * 1.35;
+      const gdy = ny - 0.45;
+      const glow = clamp01(1 - Math.hypot(gdx, gdy) * 1.35);
+      const glowSq = glow * glow;
+      r += glowSq * 24;
+      g += glowSq * 17;
+      b += glowSq * 7;
+
+      // Kairouan diamond lattice weave & concentric gold corner filigree arcs
+      const u = (x + y) % latticePeriod;
+      const v = ((x - y) % latticePeriod + latticePeriod) % latticePeriod;
+      const latDist = Math.min(u, latticePeriod - u, v, latticePeriod - v);
+      const latAlpha = clamp01(0.8 * s - latDist) * 0.065;
+      const dTL = Math.hypot(x, y) / s;
+      const dBR = Math.hypot(width - x, height - y) / s;
+      let arcCov = 0;
+      const rings = [28, 44, 60];
+      for (let k = 0; k < rings.length; k += 1) {
+        arcCov = Math.max(
+          arcCov,
+          clamp01(0.95 - Math.abs(dTL - rings[k])),
+          clamp01(0.95 - Math.abs(dBR - rings[k]))
+        );
+      }
+      const filigree = Math.min(0.22, latAlpha + arcCov * 0.14);
+      if (filigree > 0) {
+        r = r * (1 - filigree) + 223 * filigree;
+        g = g * (1 - filigree) + 175 * filigree;
+        b = b * (1 - filigree) + 113 * filigree;
+      }
+
+      if (isHairline) {
+        r = r * 0.54 + 223 * 0.46;
+        g = g * 0.54 + 175 * 0.46;
+        b = b * 0.54 + 113 * 0.46;
+      }
+
+      if (
+        x >= trayX0 - 4 * s &&
+        x <= trayX1 + 4 * s &&
+        y >= trayY0 - 4 * s &&
+        y <= trayY1 + 4 * s
+      ) {
         const tsdf = roundedRectSdf(x, y, trayX0, trayY0, trayX1, trayY1, trayR);
         const insideTray = clamp01(0.5 - tsdf);
         if (insideTray > 0) {
-          const borderAlpha = clamp01(1 - Math.abs(tsdf + 0.6 * s) / (1.15 * s));
-          r = r * (1 - 0.48 * insideTray) + 0 * (0.48 * insideTray);
-          g = g * (1 - 0.48 * insideTray) + 21 * (0.48 * insideTray);
-          b = b * (1 - 0.48 * insideTray) + 15 * (0.48 * insideTray);
+          const borderAlpha = clamp01(1 - Math.abs(tsdf + 0.65 * s) / (1.2 * s));
+          r = r * (1 - 0.54 * insideTray) + 10 * (0.54 * insideTray);
+          g = g * (1 - 0.54 * insideTray) + 24 * (0.54 * insideTray);
+          b = b * (1 - 0.54 * insideTray) + 18 * (0.54 * insideTray);
 
-          const ba = borderAlpha * 0.42;
+          const ba = borderAlpha * 0.46;
           r = r * (1 - ba) + 223 * ba;
           g = g * (1 - ba) + 175 * ba;
           b = b * (1 - ba) + 113 * ba;
         }
 
-        for (let d = 0; d < dots.length; d += 1) {
-          const dot = dots[d];
-          const dx = x - dot.cx;
-          const dy = y - dot.cy;
-          if (Math.abs(dx) > dotR + 4 * s || Math.abs(dy) > dotR + 4 * s) continue;
-          const dist = Math.hypot(dx, dy);
+        for (let d = 0; d < tiles.length; d += 1) {
+          const tile = tiles[d];
+          const dx = x - tile.cx;
+          const dy = y - tile.cy;
+          if (Math.abs(dx) > tileHalf + 4 * s || Math.abs(dy) > tileHalf + 4 * s) continue;
 
-          if (dot.filled) {
-            if (dist >= dotR - 0.5 * s && dist < dotR + 3.2 * s) {
-              const halo = clamp01(1 - (dist - dotR) / (3.2 * s)) * 0.25;
+          const tileSdf = roundedRectSdf(
+            x,
+            y,
+            tile.cx - tileHalf,
+            tile.cy - tileHalf,
+            tile.cx + tileHalf,
+            tile.cy + tileHalf,
+            tileR
+          );
+
+          // Rotated espresso bean geometry at tile center
+          const rx = dx * beanCos + dy * beanSin;
+          const ry = -dx * beanSin + dy * beanCos;
+          const bx = rx / (tileHalf * 0.42);
+          const by = ry / (tileHalf * 0.58);
+          const beanDist = Math.hypot(bx, by);
+          const beanCov = clamp01((1.0 - beanDist) * (tileHalf * 0.45));
+          const creaseDist = Math.abs(bx - 0.14 * Math.sin(by * Math.PI));
+          const creaseCov = beanCov > 0 ? clamp01((0.15 - creaseDist) * 5.0) : 0;
+
+          if (tile.filled) {
+            if (tileSdf >= -0.5 * s && tileSdf < 3.2 * s) {
+              const halo = clamp01(1 - tileSdf / (3.2 * s)) * 0.28;
               r = r * (1 - halo) + 223 * halo;
               g = g * (1 - halo) + 175 * halo;
               b = b * (1 - halo) + 113 * halo;
             }
-            const cov = clamp01(dotR + 0.6 - dist);
+            const cov = clamp01(0.6 - tileSdf);
             if (cov > 0) {
-              const shine = clamp01((-dx - dy) / (dotR * 1.8) + 0.45);
-              let fr = 212 + 34 * shine;
-              let fg = 162 + 46 * shine;
-              let fb = 96 + 44 * shine;
-              const ringDist = Math.abs(dist - dotR * 0.58);
-              const ringCov = clamp01(1.1 * s - ringDist);
-              if (ringCov > 0) {
-                fr = fr * (1 - ringCov * 0.8) + 0 * ringCov * 0.8;
-                fg = fg * (1 - ringCov * 0.8) + 48 * ringCov * 0.8;
-                fb = fb * (1 - ringCov * 0.8) + 36 * ringCov * 0.8;
+              const shine = clamp01((-dx - dy) / (tileHalf * 2.1) + 0.48);
+              let fr = 200 + 46 * shine;
+              let fg = 148 + 64 * shine;
+              let fb = 76 + 70 * shine;
+
+              const innerBorder = clamp01(1.0 * s - Math.abs(tileSdf + 2.1 * s));
+              if (innerBorder > 0) {
+                fr = fr * (1 - innerBorder * 0.55) + 0 * innerBorder * 0.55;
+                fg = fg * (1 - innerBorder * 0.55) + 56 * innerBorder * 0.55;
+                fb = fb * (1 - innerBorder * 0.55) + 41 * innerBorder * 0.55;
               }
-              const coreCov = clamp01(dotR * 0.24 + 0.5 - dist);
-              if (coreCov > 0) {
-                fr = fr * (1 - coreCov) + 255 * coreCov;
-                fg = fg * (1 - coreCov) + 250 * coreCov;
-                fb = fb * (1 - coreCov) + 236 * coreCov;
+
+              if (beanCov > 0) {
+                const beanR = 38 * (1 - creaseCov) + 242 * creaseCov;
+                const beanG = 21 * (1 - creaseCov) + 216 * creaseCov;
+                const beanB = 13 * (1 - creaseCov) + 163 * creaseCov;
+                fr = fr * (1 - beanCov) + beanR * beanCov;
+                fg = fg * (1 - beanCov) + beanG * beanCov;
+                fb = fb * (1 - beanCov) + beanB * beanCov;
               }
+
               r = r * (1 - cov) + fr * cov;
               g = g * (1 - cov) + fg * cov;
               b = b * (1 - cov) + fb * cov;
             }
           } else {
-            const innerCov = clamp01(dotR + 0.5 - dist);
+            const innerCov = clamp01(0.5 - tileSdf);
             if (innerCov > 0) {
-              const ringStroke = clamp01(1.35 * s - Math.abs(dist - (dotR - 0.7 * s)));
-              const er = ringStroke * 223 + (1 - ringStroke) * 2;
-              const eg = ringStroke * 175 + (1 - ringStroke) * 28;
-              const eb = ringStroke * 113 + (1 - ringStroke) * 21;
-              const alpha = innerCov * (0.45 + 0.1 * ringStroke);
+              const stroke = clamp01(1.25 * s - Math.abs(tileSdf + 0.65 * s));
+              let er = stroke * 223 + (1 - stroke) * 4;
+              let eg = stroke * 175 + (1 - stroke) * 28;
+              let eb = stroke * 113 + (1 - stroke) * 20;
+              if (beanCov > 0) {
+                const ghost = beanCov * 0.24;
+                er = er * (1 - ghost) + 223 * ghost;
+                eg = eg * (1 - ghost) + 175 * ghost;
+                eb = eb * (1 - ghost) + 113 * ghost;
+              }
+              const alpha = innerCov * (0.48 + 0.16 * stroke);
               r = r * (1 - alpha) + er * alpha;
               g = g * (1 - alpha) + eg * alpha;
               b = b * (1 - alpha) + eb * alpha;
@@ -1099,12 +1265,12 @@ export function renderAppleWalletStripPng(stamps, stampsReq, width, height) {
         }
       }
 
-      // Subtle luxury linen grain & diagonal brushed weave texture
-      const weave = ((x + y) % 6 === 0 ? 1.8 : 0) + (((x * 37 + y * 17) & 7) - 3.5) * 0.75;
+      // Warm linen tactile grain texture
+      const grain = (((x * 37 + y * 17) & 7) - 3.5) * 0.85;
       const idx = (y * width + x) * 4;
-      rgba[idx] = Math.max(0, Math.min(255, Math.round(r + weave * 0.5)));
-      rgba[idx + 1] = Math.max(0, Math.min(255, Math.round(g + weave)));
-      rgba[idx + 2] = Math.max(0, Math.min(255, Math.round(b + weave * 0.7)));
+      rgba[idx] = Math.max(0, Math.min(255, Math.round(r + grain * 0.65)));
+      rgba[idx + 1] = Math.max(0, Math.min(255, Math.round(g + grain)));
+      rgba[idx + 2] = Math.max(0, Math.min(255, Math.round(b + grain * 0.7)));
       rgba[idx + 3] = 255;
     }
   }
@@ -1173,17 +1339,20 @@ export async function buildApplePkpassBuffer(member, cfg, store, env = process.e
   const [iconBuf, logoBuf] = await Promise.all([
     loadPassImageAsset(
       path.join('images', 'brand', 'clickairouan-icon.png'),
-      `${PUBLIC_APP_URL}/images/brand/clickairouan-icon.png`
+      `${PUBLIC_APP_URL}/images/brand/clickairouan-icon.png`,
+      store?.iconUrl
     ),
     loadPassImageAsset(
       path.join('images', 'brand', 'clickairouan-logo-horizontal.png'),
-      `${PUBLIC_APP_URL}/images/brand/clickairouan-logo-horizontal.png`
+      `${PUBLIC_APP_URL}/images/brand/clickairouan-logo-horizontal.png`,
+      store?.logoUrl
     ),
   ]);
 
   const stampsReq = Number(cfg?.stampsRequired || 10);
   const strip1x = renderAppleWalletStripPng(member.stamps || 0, stampsReq, 375, 123);
   const strip2x = renderAppleWalletStripPng(member.stamps || 0, stampsReq, 750, 246);
+  const strip3x = renderAppleWalletStripPng(member.stamps || 0, stampsReq, 1125, 369);
 
   const passJson = {
     formatVersion: 1,
@@ -1193,7 +1362,7 @@ export async function buildApplePkpassBuffer(member, cfg, store, env = process.e
     organizationName: store?.name || "Click'airouan",
     description: cfg?.cardTitle || "Carte Fidélité Click'airouan",
     foregroundColor: 'rgb(255, 255, 255)',
-    backgroundColor: 'rgb(0, 48, 36)',
+    backgroundColor: 'rgb(0, 56, 41)',
     labelColor: 'rgb(223, 175, 113)',
     storeCard: {
       headerFields: [
@@ -1258,7 +1427,7 @@ export async function buildApplePkpassBuffer(member, cfg, store, env = process.e
       {
         latitude: Number(store?.latitude || DEFAULT_STORE_EXTRAS.latitude),
         longitude: Number(store?.longitude || DEFAULT_STORE_EXTRAS.longitude),
-        relevantText: `Vous passez près de Click’airouan ! Carte fidélité (${member.stamps || 0}/${stampsReq} tampons).`,
+        relevantText: `Vous passez près de ${store?.name || 'Click’airouan'} ! Carte fidélité (${member.stamps || 0}/${stampsReq} tampons).`,
       },
     ],
   };
@@ -1272,6 +1441,7 @@ export async function buildApplePkpassBuffer(member, cfg, store, env = process.e
       'logo@2x.png': logoBuf,
       'strip.png': strip1x,
       'strip@2x.png': strip2x,
+      'strip@3x.png': strip3x,
     },
     {
       wwdr,
@@ -2660,6 +2830,27 @@ export function createApiApp({ loadDb, saveDb, handleUpload, storageMode = 'pers
         ? 'PassKit Apple Cartes prêt.'
         : 'Apple Cartes direct est en attente de certification PassKit pour Click’airouan. Fixez dès maintenant votre carte QR sur l’écran d’accueil en 1 geste.',
     });
+  });
+
+  let cachedGoogleHeroPng = null;
+  app.get('/api/wallet/google/hero.png', (_req, res) => {
+    if (!cachedGoogleHeroPng) {
+      cachedGoogleHeroPng = renderAppleWalletStripPng(3, 10, 1032, 336, { mode: 'hero' });
+    }
+    res.setHeader('Content-Type', 'image/png');
+    res.setHeader('Cache-Control', 'public, max-age=300');
+    res.send(cachedGoogleHeroPng);
+  });
+
+  app.get('/api/wallet/google/hero/:memberId.png', async (req, res) => {
+    const db = normalizeDb(await loadDb());
+    const member = db.loyaltyMembers.find((m) => m.id === req.params.memberId);
+    const stampsReq = Number(db.loyaltyConfig?.stampsRequired || 10);
+    const stamps = member ? Number(member.stamps || 0) : 0;
+    const pngBuf = renderAppleWalletStripPng(stamps, stampsReq, 1032, 336, { mode: 'hero' });
+    res.setHeader('Content-Type', 'image/png');
+    res.setHeader('Cache-Control', 'no-store');
+    res.send(pngBuf);
   });
 
   app.get('/api/wallet/google/:memberId', async (req, res) => {
