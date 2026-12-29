@@ -20,6 +20,11 @@ import {
   triggerDeviceHaptic,
   triggerDragHapticTick,
 } from '../utils/haptics';
+import {
+  playPaperScratchConfirm,
+  playPaperScratchTick,
+  unlockSoundEngine,
+} from '../utils/soundFx';
 
 interface CartViewProps {
   store: StoreConfig;
@@ -116,9 +121,11 @@ export const CartView: React.FC<CartViewProps> = ({
 
   const completeSlideAndSubmit = async () => {
     if (submitting || cart.length === 0) return;
+    unlockSoundEngine();
     const width = trackRef.current ? Math.max(140, trackRef.current.offsetWidth - 66) : maxSlide;
     setMaxSlide(width);
     triggerDeviceHaptic([65, 25, 65, 25, 65, 25, 85]);
+    playPaperScratchConfirm();
     await animate(slideX, -width, {
       duration: 0.22,
       ease: [0.22, 1, 0.36, 1],
@@ -454,10 +461,12 @@ export const CartView: React.FC<CartViewProps> = ({
                   onPointerDown={() => {
                     draggingRef.current = false;
                     hapticStepRef.current = 0;
+                    unlockSoundEngine();
                     triggerDeviceHaptic(32);
                   }}
                   onDragStart={() => {
                     hapticStepRef.current = 0;
+                    unlockSoundEngine();
                     if (trackRef.current) {
                       setMaxSlide(Math.max(140, trackRef.current.offsetWidth - 66));
                     }
@@ -471,6 +480,7 @@ export const CartView: React.FC<CartViewProps> = ({
                     if (step !== hapticStepRef.current) {
                       hapticStepRef.current = step;
                       triggerDragHapticTick(34, 26);
+                      playPaperScratchTick(0.86, Math.min(1, absX / Math.max(1, maxSlide)), 32);
                     }
                   }}
                   onDragEnd={handleSlideEnd}

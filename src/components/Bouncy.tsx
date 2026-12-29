@@ -249,21 +249,24 @@ interface RollingNumberProps {
   className?: string;
 }
 
+const isAndroidRuntime = () =>
+  typeof navigator !== 'undefined' && /Android/i.test(navigator.userAgent);
+
 const slotRollVariants = {
   enter: (dir: 1 | -1) => ({
     y: dir > 0 ? '-85%' : '85%',
     opacity: 0,
-    filter: 'blur(4px)',
+    ...(isAndroidRuntime() ? {} : { filter: 'blur(4px)' }),
   }),
   center: {
     y: '0%',
     opacity: 1,
-    filter: 'blur(0px)',
+    ...(isAndroidRuntime() ? {} : { filter: 'blur(0px)' }),
   },
   exit: (dir: 1 | -1) => ({
     y: dir > 0 ? '85%' : '-85%',
     opacity: 0,
-    filter: 'blur(4px)',
+    ...(isAndroidRuntime() ? {} : { filter: 'blur(4px)' }),
   }),
 };
 

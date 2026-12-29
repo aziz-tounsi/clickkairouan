@@ -5,6 +5,7 @@ import type { AppLang, AppView, CartItem, MenuItem } from '../types';
 import { BouncyButton, RollingNumber, SPRING_BOUNCY } from './Bouncy';
 import { ShimmerImage } from './Skeletons';
 import { useT } from '../i18n';
+import { isAndroidDevice } from '../utils/haptics';
 
 interface FloatingDockProps {
   currentView: AppView;
@@ -24,6 +25,7 @@ export const FloatingDock: React.FC<FloatingDockProps> = ({
   onOpenLastAdded,
 }) => {
   const t = useT(lang);
+  const androidPerf = isAndroidDevice();
   const totalCount = cart.reduce((sum, c) => sum + c.quantity, 0);
   const previewThumb =
     totalCount > 0
@@ -42,14 +44,14 @@ export const FloatingDock: React.FC<FloatingDockProps> = ({
           aria-hidden="true"
           className="absolute inset-0 pointer-events-none"
           style={{
-            backgroundColor: 'rgba(255, 255, 255, 0.98)',
+            backgroundColor: androidPerf ? 'rgba(255, 255, 255, 0.99)' : 'rgba(255, 255, 255, 0.98)',
             WebkitClipPath:
               "path('M 31 0 L 68 0 C 87 0, 95 21, 122 21 C 149 21, 157 0, 176 0 L 213 0 A 31 31 0 0 1 213 62 L 31 62 A 31 31 0 0 1 31 0 Z')",
             clipPath:
               "path('M 31 0 L 68 0 C 87 0, 95 21, 122 21 C 149 21, 157 0, 176 0 L 213 0 A 31 31 0 0 1 213 62 L 31 62 A 31 31 0 0 1 31 0 Z')",
-            WebkitBackdropFilter: 'blur(6px) saturate(110%)',
-            backdropFilter: 'blur(6px) saturate(110%)',
-            transform: 'translateZ(0)',
+            WebkitBackdropFilter: androidPerf ? 'none' : 'blur(6px) saturate(110%)',
+            backdropFilter: androidPerf ? 'none' : 'blur(6px) saturate(110%)',
+            transform: androidPerf ? 'none' : 'translateZ(0)',
           }}
         />
         <svg

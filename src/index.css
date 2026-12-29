@@ -228,3 +228,48 @@
     0 -0.5px 0 rgba(0, 0, 0, 0.12);
 }
 
+/* Android GPU Readback Eliminator: keeps bouncy springs and luminous frosted surfaces
+   while avoiding per-card backdrop-filter blurs that bottleneck mid-range Android GPUs.
+   iPhone/iOS & desktop preserve full liquid backdrop-filter blur. */
+html.is-android .glass-card {
+  -webkit-backdrop-filter: none;
+  backdrop-filter: none;
+  background: rgba(255, 255, 255, 0.91);
+  transform: none;
+}
+
+html.is-android .glass-panel {
+  -webkit-backdrop-filter: none;
+  backdrop-filter: none;
+  background: rgba(252, 251, 248, 0.95);
+  transform: none;
+}
+
+html.is-android .glass-dock {
+  -webkit-backdrop-filter: none;
+  backdrop-filter: none;
+  background: rgba(255, 255, 255, 0.95);
+  transform: none;
+}
+
+html.is-android .glass-overlay {
+  -webkit-backdrop-filter: none;
+  backdrop-filter: none;
+  background: rgba(10, 22, 18, 0.64);
+}
+
+html.is-android [class*="backdrop-blur"] {
+  -webkit-backdrop-filter: none !important;
+  backdrop-filter: none !important;
+}
+
+html.is-android .ck-perf-item {
+  content-visibility: auto;
+  contain-intrinsic-size: auto 92px;
+}
+
+html.is-android .ck-perf-grid-card {
+  content-visibility: auto;
+  contain-intrinsic-size: 160px 236px;
+}
+

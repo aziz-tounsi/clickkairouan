@@ -12,6 +12,7 @@ import {
 import type { AppLang, CartItem, Category, MenuItem, StoreConfig } from '../types';
 import { AnimatedHeart, BackButton, BouncyButton, RollingNumber, SPRING_BOUNCY, formatDT } from './Bouncy';
 import { ShimmerImage } from './Skeletons';
+import { isAndroidDevice } from '../utils/haptics';
 import {
   localizeCategoryName,
   localizeCurrency,
@@ -259,21 +260,25 @@ export const BrowseView: React.FC<BrowseViewProps> = ({
               {showFilters ? (
                 <motion.div
                   key="filter-pills-stage"
-                  initial={{ opacity: 0, filter: 'blur(8px)', y: 4 }}
-                  animate={{ opacity: 1, filter: 'blur(0px)', y: 0 }}
-                  exit={{ opacity: 0, filter: 'blur(10px)', y: -4 }}
+                  initial={isAndroidDevice() ? { opacity: 0, y: 4 } : { opacity: 0, filter: 'blur(8px)', y: 4 }}
+                  animate={isAndroidDevice() ? { opacity: 1, y: 0 } : { opacity: 1, filter: 'blur(0px)', y: 0 }}
+                  exit={isAndroidDevice() ? { opacity: 0, y: -4 } : { opacity: 0, filter: 'blur(10px)', y: -4 }}
                   transition={{ duration: 0.22, ease: [0.22, 1, 0.36, 1] }}
                   className="flex gap-2 overflow-x-auto no-scrollbar pb-1 -mx-4 px-4 sm:mx-0 sm:px-0 w-full"
                 >
                   {filterChips.map(([mode, label], idx) => (
                     <motion.div
                       key={mode}
-                      initial={{ opacity: 0, scale: 0.86, y: 8, filter: 'blur(10px)' }}
+                      initial={
+                        isAndroidDevice()
+                          ? { opacity: 0, scale: 0.86, y: 8 }
+                          : { opacity: 0, scale: 0.86, y: 8, filter: 'blur(10px)' }
+                      }
                       animate={{
                         opacity: 1,
                         scale: 1,
                         y: 0,
-                        filter: 'blur(0px)',
+                        ...(isAndroidDevice() ? {} : { filter: 'blur(0px)' }),
                         transition: {
                           delay: idx * 0.045,
                           duration: 0.26,
@@ -283,7 +288,7 @@ export const BrowseView: React.FC<BrowseViewProps> = ({
                       exit={{
                         opacity: 0,
                         scale: 0.88,
-                        filter: 'blur(8px)',
+                        ...(isAndroidDevice() ? {} : { filter: 'blur(8px)' }),
                         transition: { delay: idx * 0.02, duration: 0.14 },
                       }}
                       className="shrink-0"
@@ -304,9 +309,9 @@ export const BrowseView: React.FC<BrowseViewProps> = ({
               ) : (
                 <motion.div
                   key="category-pills-stage"
-                  initial={{ opacity: 0, filter: 'blur(10px)', y: -4 }}
-                  animate={{ opacity: 1, filter: 'blur(0px)', y: 0 }}
-                  exit={{ opacity: 0, filter: 'blur(10px)', y: 4 }}
+                  initial={isAndroidDevice() ? { opacity: 0, y: -4 } : { opacity: 0, filter: 'blur(10px)', y: -4 }}
+                  animate={isAndroidDevice() ? { opacity: 1, y: 0 } : { opacity: 1, filter: 'blur(0px)', y: 0 }}
+                  exit={isAndroidDevice() ? { opacity: 0, y: 4 } : { opacity: 0, filter: 'blur(10px)', y: 4 }}
                   transition={{ duration: 0.24, ease: [0.22, 1, 0.36, 1] }}
                   className="flex gap-2 overflow-x-auto no-scrollbar pb-1 -mx-4 px-4 sm:mx-0 sm:px-0 w-full"
                 >
@@ -401,11 +406,11 @@ export const BrowseView: React.FC<BrowseViewProps> = ({
               return (
                 <motion.div
                   key={item.id}
-                  layout="position"
+                  layout={!isAndroidDevice() && filteredItems.length <= 30 ? 'position' : false}
                   whileTap={{ scale: 0.97 }}
                   transition={SPRING_BOUNCY}
                   onClick={() => onSelectItem(item)}
-                  className="glass-card rounded-[24px] p-2.5 flex flex-col justify-between cursor-pointer group"
+                  className="ck-perf-grid-card glass-card rounded-[24px] p-2.5 flex flex-col justify-between cursor-pointer group"
                 >
                   <div className="relative aspect-square rounded-[18px] overflow-hidden bg-[#EFECE4] mb-2.5">
                     <ShimmerImage

@@ -212,9 +212,9 @@ export const HomeView: React.FC<HomeViewProps> = ({
                 <Sparkles className="w-3.5 h-3.5 text-[#DFAF71]" />
                 {copy.tagline}
               </div>
-              <h1 className="text-[28px] sm:text-4xl font-bold tracking-tight text-[#003F2F] leading-[1.16]">
-                {copy.heroTitle}
-                <span className="block font-normal text-[#3D5A40]/85 text-[18px] sm:text-2xl mt-0.5">
+              <h1 className="text-[28px] sm:text-4xl font-bold tracking-tight text-[#003F2F] leading-[1.02]">
+                <span className="block">{copy.heroTitle}</span>
+                <span className="block font-normal text-[#3D5A40]/85 text-[18px] sm:text-2xl leading-[1.12] -mt-0.5 rtl:mt-0">
                   {copy.heroSubtitle}
                 </span>
               </h1>

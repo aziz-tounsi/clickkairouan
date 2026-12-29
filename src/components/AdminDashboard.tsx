@@ -73,6 +73,7 @@ import {
 } from './Bouncy';
 import { AdminSkeleton, ShimmerImage } from './Skeletons';
 import { LoyaltyQrScannerModal } from './LoyaltyQrScannerModal';
+import { isAndroidDevice } from '../utils/haptics';
 import * as api from '../services/menuApi';
 
 interface AdminDashboardProps {
@@ -551,16 +552,21 @@ const SwipeLeftDeleteSurface: React.FC<{
   children,
 }) => {
   const [swiping, setSwiping] = useState(false);
+  const androidPerf = isAndroidDevice();
 
   return (
     <motion.div
-      layout
-      initial={{ opacity: 0, y: 8, filter: 'blur(5px)' }}
-      animate={{ opacity: 1, y: 0, filter: 'blur(0px)' }}
-      exit={{ opacity: 0, scale: 0.92, filter: 'blur(8px)', transition: { duration: 0.2 } }}
-      transition={{ duration: 0.22 }}
+      layout={!androidPerf}
+      initial={androidPerf ? { opacity: 0, y: 8 } : { opacity: 0, y: 8, filter: 'blur(5px)' }}
+      animate={androidPerf ? { opacity: 1, y: 0 } : { opacity: 1, y: 0, filter: 'blur(0px)' }}
+      exit={
+        androidPerf
+          ? { opacity: 0, scale: 0.94, transition: { duration: 0.16 } }
+          : { opacity: 0, scale: 0.92, filter: 'blur(8px)', transition: { duration: 0.2 } }
+      }
+      transition={{ duration: 0.2 }}
       data-testid={testId}
-      className={`relative ${roundedClass} overflow-hidden select-none`}
+      className={`ck-perf-item relative ${roundedClass} overflow-hidden select-none`}
     >
       <div
         className={`absolute inset-0 bg-[#6A1413] flex items-center justify-end px-6 text-white pointer-events-none transition-opacity duration-150 ${
@@ -885,33 +891,42 @@ const ArticleOptionsPopover: React.FC<{
   </motion.div>
 );
 
-const ArticlePopoverRow: React.FC<SortableSwipeArticleRowProps> = (props) => (
-  <motion.div
-    layout
-    initial={{ opacity: 0, y: 8, filter: 'blur(5px)' }}
-    animate={{ opacity: 1, y: 0, filter: 'blur(0px)' }}
-    exit={{ opacity: 0, scale: 0.92, filter: 'blur(8px)', transition: { duration: 0.2 } }}
-    className="relative"
-    style={{ zIndex: props.isMenuOpen ? 85 : 1 }}
-  >
-    <ArticleSwipeSurface {...props} />
-    <AnimatePresence>
-      {props.isMenuOpen && props.onCloseMenu && (
-        <ArticleOptionsPopover
-          item={props.item}
-          onClose={props.onCloseMenu}
-          onEdit={props.onEdit}
-          onToggleBestseller={props.onToggleBestseller}
-          onDuplicate={props.onDuplicate}
-        />
-      )}
-    </AnimatePresence>
-  </motion.div>
-);
+const ArticlePopoverRow: React.FC<SortableSwipeArticleRowProps> = (props) => {
+  const androidPerf = isAndroidDevice();
+  return (
+    <motion.div
+      layout={!androidPerf}
+      initial={androidPerf ? { opacity: 0, y: 8 } : { opacity: 0, y: 8, filter: 'blur(5px)' }}
+      animate={androidPerf ? { opacity: 1, y: 0 } : { opacity: 1, y: 0, filter: 'blur(0px)' }}
+      exit={
+        androidPerf
+          ? { opacity: 0, scale: 0.94, transition: { duration: 0.16 } }
+          : { opacity: 0, scale: 0.92, filter: 'blur(8px)', transition: { duration: 0.2 } }
+      }
+      className="ck-perf-item relative"
+      style={{ zIndex: props.isMenuOpen ? 85 : 1 }}
+    >
+      <ArticleSwipeSurface {...props} />
+      <AnimatePresence>
+        {props.isMenuOpen && props.onCloseMenu && (
+          <ArticleOptionsPopover
+            item={props.item}
+            onClose={props.onCloseMenu}
+            onEdit={props.onEdit}
+            onToggleBestseller={props.onToggleBestseller}
+            onDuplicate={props.onDuplicate}
+          />
+        )}
+      </AnimatePresence>
+    </motion.div>
+  );
+};
 
 const SortableArticleRow: React.FC<SortableSwipeArticleRowProps> = (props) => {
   const dragControls = useDragControls();
   const [isDragging, setIsDragging] = useState(false);
+  const androidPerf = isAndroidDevice();
+  const dimmedByDrag = !isDragging && Boolean(props.isAnyOtherDragging);
 
   return (
     <Reorder.Item
@@ -928,18 +943,25 @@ const SortableArticleRow: React.FC<SortableSwipeArticleRowProps> = (props) => {
         props.onDragStateChange?.(false);
       }}
       whileDrag={{ scale: 1.03, boxShadow: '0 24px 48px rgba(0,63,47,0.28)' }}
-      exit={{ opacity: 0, scale: 0.92, filter: 'blur(8px)', transition: { duration: 0.2 } }}
+      exit={
+        androidPerf
+          ? { opacity: 0, scale: 0.94, transition: { duration: 0.16 } }
+          : { opacity: 0, scale: 0.92, filter: 'blur(8px)', transition: { duration: 0.2 } }
+      }
       style={{
         position: 'relative',
         zIndex: isDragging ? 95 : props.isMenuOpen ? 85 : 1,
       }}
-      className="list-none"
+      className="ck-perf-item list-none"
     >
       <motion.div
-        animate={{
-          filter: !isDragging && props.isAnyOtherDragging ? 'blur(2.5px)' : 'blur(0px)',
-          opacity: !isDragging && props.isAnyOtherDragging ? 0.56 : 1,
-        }}
+        animate={
+          dimmedByDrag
+            ? androidPerf
+              ? { opacity: 0.56 }
+              : { filter: 'blur(2.5px)', opacity: 0.56 }
+            : { opacity: 1 }
+        }
         transition={{ duration: 0.16 }}
       >
         <ArticleSwipeSurface
@@ -994,6 +1016,8 @@ const SortableCategoryRow: React.FC<{
 }) => {
   const dragControls = useDragControls();
   const [isDragging, setIsDragging] = useState(false);
+  const androidPerf = isAndroidDevice();
+  const dimmedByDrag = !isDragging && Boolean(isAnyOtherDragging);
 
   return (
     <Reorder.Item
@@ -1010,15 +1034,22 @@ const SortableCategoryRow: React.FC<{
         onDragStateChange?.(false);
       }}
       whileDrag={{ scale: 1.03, boxShadow: '0 24px 48px rgba(0,63,47,0.28)' }}
-      exit={{ opacity: 0, scale: 0.92, filter: 'blur(8px)', transition: { duration: 0.2 } }}
+      exit={
+        androidPerf
+          ? { opacity: 0, scale: 0.94, transition: { duration: 0.16 } }
+          : { opacity: 0, scale: 0.92, filter: 'blur(8px)', transition: { duration: 0.2 } }
+      }
       style={{ position: 'relative', zIndex: isDragging ? 95 : isMenuOpen ? 85 : 1 }}
-      className="list-none"
+      className="ck-perf-item list-none"
     >
       <motion.div
-        animate={{
-          filter: !isDragging && isAnyOtherDragging ? 'blur(2.5px)' : 'blur(0px)',
-          opacity: !isDragging && isAnyOtherDragging ? 0.56 : 1,
-        }}
+        animate={
+          dimmedByDrag
+            ? androidPerf
+              ? { opacity: 0.56 }
+              : { filter: 'blur(2.5px)', opacity: 0.56 }
+            : { opacity: 1 }
+        }
         transition={{ duration: 0.16 }}
       >
         <SwipeLeftDeleteSurface
@@ -1818,18 +1849,57 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
         ordersBootedRef.current = true;
 
         setOrders((prev) => {
-          if (inFlightOrderIdsRef.current.size === 0) return list;
-          const prevMap = new Map(prev.map((o) => [o.id, o]));
-          return list.map((o) =>
-            inFlightOrderIdsRef.current.has(o.id) && prevMap.has(o.id) ? prevMap.get(o.id)! : o
-          );
+          const next =
+            inFlightOrderIdsRef.current.size === 0
+              ? list
+              : (() => {
+                  const prevMap = new Map(prev.map((o) => [o.id, o]));
+                  return list.map((o) =>
+                    inFlightOrderIdsRef.current.has(o.id) && prevMap.has(o.id)
+                      ? prevMap.get(o.id)!
+                      : o
+                  );
+                })();
+          if (
+            prev.length === next.length &&
+            prev.every(
+              (o, idx) =>
+                o.id === next[idx].id &&
+                o.status === next[idx].status &&
+                o.createdAt === next[idx].createdAt &&
+                o.total === next[idx].total &&
+                o.items.length === next[idx].items.length
+            )
+          ) {
+            return prev;
+          }
+          return next;
         });
         setWaiterCalls((prev) => {
-          if (inFlightWaiterIdsRef.current.size === 0) return calls;
-          const prevMap = new Map(prev.map((c) => [c.id, c]));
-          return calls.map((c) =>
-            inFlightWaiterIdsRef.current.has(c.id) && prevMap.has(c.id) ? prevMap.get(c.id)! : c
-          );
+          const next =
+            inFlightWaiterIdsRef.current.size === 0
+              ? calls
+              : (() => {
+                  const prevMap = new Map(prev.map((c) => [c.id, c]));
+                  return calls.map((c) =>
+                    inFlightWaiterIdsRef.current.has(c.id) && prevMap.has(c.id)
+                      ? prevMap.get(c.id)!
+                      : c
+                  );
+                })();
+          if (
+            prev.length === next.length &&
+            prev.every(
+              (c, idx) =>
+                c.id === next[idx].id &&
+                c.status === next[idx].status &&
+                c.createdAt === next[idx].createdAt &&
+                c.tableNumber === next[idx].tableNumber
+            )
+          ) {
+            return prev;
+          }
+          return next;
         });
       } catch {
         // silent poll errors do not overwrite UI

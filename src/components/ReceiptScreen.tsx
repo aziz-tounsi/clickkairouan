@@ -13,7 +13,18 @@ import type { AppLang, OrderRecord, StoreConfig } from '../types';
 import { BouncyButton, SPRING_BOUNCY, formatReceiptDT } from './Bouncy';
 import { ShimmerImage } from './Skeletons';
 import { localizeCurrency, localizeStoreCopy, useT } from '../i18n';
-import { stopDeviceHaptic, triggerDeviceHaptic, triggerDragHapticTick } from '../utils/haptics';
+import {
+  isAndroidDevice,
+  stopDeviceHaptic,
+  triggerDeviceHaptic,
+  triggerDragHapticTick,
+} from '../utils/haptics';
+import {
+  playPaperScratchTick,
+  playPaperTearSound,
+  startThermalPrintSound,
+  unlockSoundEngine,
+} from '../utils/soundFx';
 
 interface ReceiptScreenProps {
   order: OrderRecord;
@@ -47,11 +58,13 @@ export const ReceiptScreen: React.FC<ReceiptScreenProps> = ({
   const [printing, setPrinting] = useState(true);
   const [reprintKey, setReprintKey] = useState(0);
   const dragHapticStepRef = React.useRef(0);
+  const androidPerf = isAndroidDevice();
 
   React.useEffect(() => {
     setPrinting(true);
-    // Vibrate continuously during thermal printer paper roll feed
+    // Vibrate continuously on Android & play thermal POS printer machine sound across iPhone/Android
     triggerDeviceHaptic([65, 24, 65, 24, 65, 24, 65, 24, 65, 24, 70]);
+    const stopPrintAudio = startThermalPrintSound(820);
     const printPulseId = window.setInterval(() => {
       triggerDeviceHaptic([55, 24, 55, 24]);
     }, 150);
@@ -63,6 +76,7 @@ export const ReceiptScreen: React.FC<ReceiptScreenProps> = ({
     return () => {
       window.clearTimeout(timer);
       window.clearInterval(printPulseId);
+      stopPrintAudio();
       stopDeviceHaptic();
     };
   }, [reprintKey]);
@@ -85,7 +99,9 @@ export const ReceiptScreen: React.FC<ReceiptScreenProps> = ({
 
   const handleTearOff = () => {
     if (torn) return;
+    unlockSoundEngine();
     triggerDeviceHaptic([80, 24, 115, 24, 60]);
+    playPaperTearSound();
     setTorn(true);
     setTimeout(() => {
       setFallen(true);
@@ -93,6 +109,7 @@ export const ReceiptScreen: React.FC<ReceiptScreenProps> = ({
   };
 
   const handleReprint = () => {
+    unlockSoundEngine();
     triggerDeviceHaptic([60, 24, 60, 24, 60, 24, 70]);
     dragY.set(0);
     dragX.set(0);
@@ -186,7 +203,11 @@ export const ReceiptScreen: React.FC<ReceiptScreenProps> = ({
             {!fallen ? (
               <motion.div
                 key={`receipt-${reprintKey}`}
-                initial={{ y: -330, opacity: 0.92, filter: 'blur(5px)' }}
+                initial={{
+                  y: -330,
+                  opacity: 0.92,
+                  ...(androidPerf ? {} : { filter: 'blur(5px)' }),
+                }}
                 animate={
                   torn
                     ? {
@@ -194,16 +215,16 @@ export const ReceiptScreen: React.FC<ReceiptScreenProps> = ({
                         x: dragX.get() * 1.4 + 26,
                         rotate: 11,
                         opacity: 0,
-                        filter: 'blur(6px)',
+                        ...(androidPerf ? {} : { filter: 'blur(6px)' }),
                         transition: { duration: 0.78, ease: [0.45, 0, 0.85, 0.35] },
                       }
                     : {
                         y: 0,
                         opacity: 1,
-                        filter: 'blur(0px)',
+                        ...(androidPerf ? {} : { filter: 'blur(0px)' }),
                         transition: {
                           y: { duration: 0.82, ease: [0.16, 1, 0.3, 1] },
-                          filter: { duration: 0.75, ease: [0.22, 1, 0.36, 1] },
+                          ...(androidPerf ? {} : { filter: { duration: 0.75, ease: [0.22, 1, 0.36, 1] } }),
                           opacity: { duration: 0.4 },
                         },
                       }
@@ -222,13 +243,16 @@ export const ReceiptScreen: React.FC<ReceiptScreenProps> = ({
                   }
                   onPointerDown={() => {
                     dragHapticStepRef.current = 0;
+                    unlockSoundEngine();
                     if (!torn && !printing) triggerDeviceHaptic(30);
                   }}
                   onDrag={(_e, info) => {
-                    const step = Math.floor(Math.max(0, info.offset.y) / 10);
+                    const pullPx = Math.max(0, info.offset.y);
+                    const step = Math.floor(pullPx / 10);
                     if (step !== dragHapticStepRef.current) {
                       dragHapticStepRef.current = step;
                       triggerDragHapticTick(34, 26);
+                      playPaperScratchTick(0.55, Math.min(1, pullPx / 110), 42);
                     }
                   }}
                   onDragEnd={(_e, info) => {
