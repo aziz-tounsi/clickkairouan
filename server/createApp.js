@@ -1,7 +1,11 @@
 import crypto from 'node:crypto';
+import fs from 'node:fs';
+import path from 'node:path';
 import express from 'express';
 import * as webpush from 'web-push';
 import nodemailer from 'nodemailer';
+import { PKPass } from 'passkit-generator';
+import forge from 'node-forge';
 
 const VAPID_PUBLIC_KEY = process.env.VAPID_PUBLIC_KEY || '';
 const VAPID_PRIVATE_KEY = process.env.VAPID_PRIVATE_KEY || '';
@@ -417,6 +421,283 @@ function buildGoogleWalletSaveUrl(member, cfg, store) {
   } catch {
     return null;
   }
+}
+
+let cachedAppleWwdrPem = null;
+let cachedAppleJwks = null;
+let cachedAppleJwksAt = 0;
+
+function normalizeApplePemOrDer(raw, mode = 'cert') {
+  if (!raw) return null;
+  const trimmed = String(raw).trim().replace(/\\n/g, '\n');
+  if (trimmed.includes('-----BEGIN ')) {
+    return trimmed;
+  }
+  const cleanB64 = trimmed.replace(/\s+/g, '');
+  try {
+    const decodedBuf = Buffer.from(cleanB64, 'base64');
+    const asText = decodedBuf.toString('utf8');
+    if (asText.includes('-----BEGIN ')) {
+      return asText.trim();
+    }
+    const derBytes = forge.util.createBuffer(decodedBuf.toString('binary'));
+    const asn1 = forge.asn1.fromDer(derBytes);
+    if (mode === 'cert') {
+      const cert = forge.pki.certificateFromAsn1(asn1);
+      return forge.pki.certificateToPem(cert);
+    }
+    const key = forge.pki.privateKeyFromAsn1(asn1);
+    return forge.pki.privateKeyToPem(key);
+  } catch {
+    return null;
+  }
+}
+
+function extractCertAndKeyFromP12(p12B64, passphrase = '') {
+  if (!p12B64) return null;
+  try {
+    const clean = String(p12B64).trim().replace(/\s+/g, '');
+    const p12Der = forge.util.createBuffer(Buffer.from(clean, 'base64').toString('binary'));
+    const p12Asn1 = forge.asn1.fromDer(p12Der);
+    const p12 = forge.pkcs12.pkcs12FromAsn1(p12Asn1, false, passphrase || '');
+
+    let certPem = null;
+    let keyPem = null;
+    const certBags = p12.getBags({ bagType: forge.pki.oids.certBag })[forge.pki.oids.certBag] || [];
+    if (certBags[0]?.cert) {
+      certPem = forge.pki.certificateToPem(certBags[0].cert);
+    }
+    const shroudedBags =
+      p12.getBags({ bagType: forge.pki.oids.pkcs8ShroudedKeyBag })[
+        forge.pki.oids.pkcs8ShroudedKeyBag
+      ] || [];
+    const plainBags = p12.getBags({ bagType: forge.pki.oids.keyBag })[forge.pki.oids.keyBag] || [];
+    const keyObj = shroudedBags[0]?.key || plainBags[0]?.key;
+    if (keyObj) {
+      keyPem = forge.pki.privateKeyToPem(keyObj);
+    }
+    return certPem && keyPem ? { signerCert: certPem, signerKey: keyPem } : null;
+  } catch {
+    return null;
+  }
+}
+
+async function resolveAppleWwdrPem(env = process.env) {
+  if (env.APPLE_WWDR_CERT) {
+    const parsed = normalizeApplePemOrDer(env.APPLE_WWDR_CERT, 'cert');
+    if (parsed) return parsed;
+  }
+  if (cachedAppleWwdrPem) return cachedAppleWwdrPem;
+  const res = await fetch('https://www.apple.com/certificateauthority/AppleWWDRCAG4.cer');
+  if (!res.ok) {
+    throw new Error('Impossible de télécharger AppleWWDRCAG4.cer — configurez APPLE_WWDR_CERT.');
+  }
+  const derBuf = Buffer.from(await res.arrayBuffer());
+  const asn1 = forge.asn1.fromDer(forge.util.createBuffer(derBuf.toString('binary')));
+  cachedAppleWwdrPem = forge.pki.certificateToPem(forge.pki.certificateFromAsn1(asn1));
+  return cachedAppleWwdrPem;
+}
+
+const FALLBACK_PASS_ICON_PNG = Buffer.from(
+  'iVBORw0KGgoAAAANSUhEUgAAAAoAAAAKCAYAAACNMs+9AAAAFUlEQVR42mNkSPz/n4EIwDiqkL4KAZw6BxF8c+2xAAAAAElFTkSuQmCC',
+  'base64'
+);
+
+async function loadPassImageAsset(relPath, remoteUrl) {
+  try {
+    const diskPath = path.join(process.cwd(), 'public', relPath);
+    if (fs.existsSync(diskPath)) {
+      return fs.readFileSync(diskPath);
+    }
+  } catch {
+    // fallback to remote fetch
+  }
+  try {
+    const res = await fetch(remoteUrl);
+    if (res.ok) {
+      return Buffer.from(await res.arrayBuffer());
+    }
+  } catch {
+    // fallback to embedded icon
+  }
+  return FALLBACK_PASS_ICON_PNG;
+}
+
+export function isAppleWalletConfigured(env = process.env) {
+  const hasIds = Boolean(env.APPLE_PASS_TYPE_ID && env.APPLE_TEAM_ID);
+  const hasP12 = Boolean(env.APPLE_PASS_P12_B64);
+  const hasPemPair = Boolean(env.APPLE_PASS_CERT && env.APPLE_PASS_KEY);
+  return hasIds && (hasP12 || hasPemPair);
+}
+
+export async function buildApplePkpassBuffer(member, cfg, store, env = process.env) {
+  if (!isAppleWalletConfigured(env)) return null;
+
+  let signerCert = null;
+  let signerKey = null;
+  let passphrase = env.APPLE_PASS_KEY_PASSPHRASE || '';
+
+  if (env.APPLE_PASS_P12_B64) {
+    const p12Creds = extractCertAndKeyFromP12(env.APPLE_PASS_P12_B64, passphrase);
+    if (!p12Creds) throw new Error('APPLE_PASS_P12_B64 invalide ou mot de passe incorrect.');
+    signerCert = p12Creds.signerCert;
+    signerKey = p12Creds.signerKey;
+    passphrase = '';
+  } else {
+    signerCert = normalizeApplePemOrDer(env.APPLE_PASS_CERT, 'cert');
+    signerKey = normalizeApplePemOrDer(env.APPLE_PASS_KEY, 'key');
+  }
+
+  if (!signerCert || !signerKey) {
+    throw new Error('APPLE_PASS_CERT ou APPLE_PASS_KEY invalide (format PEM / Base64 attendu).');
+  }
+
+  const wwdr = await resolveAppleWwdrPem(env);
+  const [iconBuf, logoBuf] = await Promise.all([
+    loadPassImageAsset(
+      path.join('images', 'brand', 'clickairouan-icon.png'),
+      `${PUBLIC_APP_URL}/images/brand/clickairouan-icon.png`
+    ),
+    loadPassImageAsset(
+      path.join('images', 'brand', 'clickairouan-logo-horizontal.png'),
+      `${PUBLIC_APP_URL}/images/brand/clickairouan-logo-horizontal.png`
+    ),
+  ]);
+
+  const stampsReq = Number(cfg?.stampsRequired || 10);
+  const passJson = {
+    formatVersion: 1,
+    passTypeIdentifier: String(env.APPLE_PASS_TYPE_ID).trim(),
+    teamIdentifier: String(env.APPLE_TEAM_ID).trim(),
+    serialNumber: String(member.id),
+    organizationName: store?.name || "Click'airouan",
+    description: cfg?.cardTitle || "Carte Fidélité Click'airouan",
+    logoText: store?.name || "Click'airouan",
+    foregroundColor: 'rgb(255, 255, 255)',
+    backgroundColor: 'rgb(0, 63, 47)',
+    labelColor: 'rgb(223, 175, 113)',
+    storeCard: {
+      headerFields: [
+        {
+          key: 'points',
+          label: 'POINTS',
+          value: Number(member.points || 0),
+        },
+      ],
+      primaryFields: [
+        {
+          key: 'stamps',
+          label: 'TAMPONS',
+          value: `${member.stamps || 0} / ${stampsReq}`,
+        },
+      ],
+      secondaryFields: [
+        {
+          key: 'member',
+          label: 'MEMBRE',
+          value: member.name || 'Membre Club',
+        },
+        {
+          key: 'card',
+          label: 'CARTE',
+          value: member.cardNumber || '4821',
+        },
+      ],
+      auxiliaryFields: [
+        {
+          key: 'reward',
+          label: 'RÉCOMPENSE',
+          value: cfg?.rewardTitle || 'Café Offert',
+        },
+      ],
+      backFields: [
+        {
+          key: 'visits',
+          label: 'Visites cumulées',
+          value: String(member.totalVisits || 1),
+        },
+        {
+          key: 'address',
+          label: 'Salon & Café',
+          value: store?.address || 'Rue De La Kasbah, Kairouan',
+        },
+        {
+          key: 'website',
+          label: 'Menu Digital',
+          value: PUBLIC_APP_URL,
+        },
+      ],
+    },
+    barcodes: [
+      {
+        format: 'PKBarcodeFormatQR',
+        message: `CLICKAIROUAN:${member.id}:${member.cardNumber}`,
+        messageEncoding: 'iso-8859-1',
+        altText: member.cardNumber,
+      },
+    ],
+  };
+
+  const pass = new PKPass(
+    {
+      'pass.json': Buffer.from(JSON.stringify(passJson)),
+      'icon.png': iconBuf,
+      'icon@2x.png': iconBuf,
+      'logo.png': logoBuf,
+      'logo@2x.png': logoBuf,
+    },
+    {
+      wwdr,
+      signerCert,
+      signerKey,
+      ...(passphrase ? { signerKeyPassphrase: passphrase } : {}),
+    }
+  );
+
+  return pass.getAsBuffer();
+}
+
+async function verifyAppleIdentityToken(idToken, expectedAudience) {
+  const parts = String(idToken || '').split('.');
+  if (parts.length !== 3) return null;
+  const header = JSON.parse(Buffer.from(parts[0], 'base64url').toString('utf8'));
+  const payload = JSON.parse(Buffer.from(parts[1], 'base64url').toString('utf8'));
+
+  if (!expectedAudience) {
+    return payload;
+  }
+
+  const now = Math.floor(Date.now() / 1000);
+  if (payload.iss !== 'https://appleid.apple.com' || (payload.exp && payload.exp < now)) {
+    throw new Error('Jeton Apple expiré ou émetteur invalide.');
+  }
+  const audList = Array.isArray(payload.aud) ? payload.aud : [payload.aud];
+  if (!audList.includes(expectedAudience)) {
+    throw new Error('Audience Apple Services ID incompatible.');
+  }
+
+  if (!cachedAppleJwks || Date.now() - cachedAppleJwksAt > 3600000) {
+    const jwksRes = await fetch('https://appleid.apple.com/auth/keys');
+    if (jwksRes.ok) {
+      const data = await jwksRes.json();
+      if (Array.isArray(data.keys)) {
+        cachedAppleJwks = data.keys;
+        cachedAppleJwksAt = Date.now();
+      }
+    }
+  }
+  const matchingKey = (cachedAppleJwks || []).find((k) => k.kid === header.kid);
+  if (!matchingKey) {
+    throw new Error('Clé publique Apple introuvable.');
+  }
+  const pubKey = crypto.createPublicKey({ key: matchingKey, format: 'jwk' });
+  const verifier = crypto.createVerify('RSA-SHA256');
+  verifier.update(`${parts[0]}.${parts[1]}`);
+  const valid = verifier.verify(pubKey, Buffer.from(parts[2], 'base64url'));
+  if (!valid) {
+    throw new Error('Signature Apple ID Token invalide.');
+  }
+  return payload;
 }
 
 export function createApiApp({ loadDb, saveDb, handleUpload, storageMode = 'persistent' }) {
@@ -850,12 +1131,19 @@ export function createApiApp({ loadDb, saveDb, handleUpload, storageMode = 'pers
       }
     }
 
-    // 3. Real Apple Sign-In Identity Token JWT
+    // 3. Real Apple Sign-In Identity Token JWT (cryptographically verified via Apple JWKS when configured)
     if (!isVerifiedOAuth && req.body.appleIdentityToken) {
       try {
-        const parts = String(req.body.appleIdentityToken).split('.');
-        if (parts.length >= 2) {
-          const payload = JSON.parse(Buffer.from(parts[1], 'base64url').toString('utf8'));
+        const expectedAudience = (
+          process.env.APPLE_CLIENT_ID ||
+          process.env.VITE_APPLE_CLIENT_ID ||
+          ''
+        ).trim();
+        const payload = await verifyAppleIdentityToken(
+          req.body.appleIdentityToken,
+          expectedAudience || undefined
+        );
+        if (payload) {
           if (payload.email) {
             email = String(payload.email).toLowerCase();
             provider = 'apple';
@@ -872,8 +1160,10 @@ export function createApiApp({ loadDb, saveDb, handleUpload, storageMode = 'pers
             if (full) name = full;
           }
         }
-      } catch {
-        // ignore invalid Apple JWT
+      } catch (err) {
+        return res.status(401).json({
+          error: err instanceof Error ? err.message : 'Jeton Apple invalide.',
+        });
       }
     }
 
@@ -1399,27 +1689,36 @@ export function createApiApp({ loadDb, saveDb, handleUpload, storageMode = 'pers
     const db = normalizeDb(await loadDb());
     const member = db.loyaltyMembers.find((m) => m.id === req.params.memberId);
     if (!member) return res.status(404).json({ error: 'Member not found' });
-    const configured = Boolean(
-      process.env.APPLE_PASS_TYPE_ID && process.env.APPLE_TEAM_ID && process.env.APPLE_PASS_CERT
-    );
-    if (!configured) {
+    if (!isAppleWalletConfigured()) {
       return res.status(503).json({
         error:
-          'Certificat Apple PassKit (APPLE_PASS_TYPE_ID, APPLE_TEAM_ID, APPLE_PASS_CERT) requis sur le serveur pour signer un fichier .pkpass natif Apple Cartes.',
+          'Certificat Apple PassKit (APPLE_PASS_TYPE_ID, APPLE_TEAM_ID et APPLE_PASS_P12_B64 ou APPLE_PASS_CERT + APPLE_PASS_KEY) requis sur le serveur.',
       });
     }
-    res.status(501).json({
-      error: 'Apple PKCS#7 .pkpass binary signing bridge pending APPLE_WWDR_CERT.',
-    });
+    try {
+      const pkBuffer = await buildApplePkpassBuffer(member, db.loyaltyConfig, db.store);
+      if (!pkBuffer) {
+        return res.status(503).json({ error: 'Apple Wallet non configuré.' });
+      }
+      res.setHeader('Content-Type', 'application/vnd.apple.pkpass');
+      res.setHeader(
+        'Content-Disposition',
+        `attachment; filename="clickairouan-${String(member.cardNumber || member.id).replace(/[^a-z0-9_-]/gi, '')}.pkpass"`
+      );
+      res.setHeader('Cache-Control', 'no-store');
+      res.send(pkBuffer);
+    } catch (err) {
+      res.status(500).json({
+        error: err instanceof Error ? err.message : 'Erreur génération pass Apple Wallet.',
+      });
+    }
   });
 
   app.get('/api/wallet/apple/:memberId', async (req, res) => {
     const db = normalizeDb(await loadDb());
     const member = db.loyaltyMembers.find((m) => m.id === req.params.memberId);
     if (!member) return res.status(404).json({ error: 'Member not found' });
-    const configured = Boolean(
-      process.env.APPLE_PASS_TYPE_ID && process.env.APPLE_TEAM_ID && process.env.APPLE_PASS_CERT
-    );
+    const configured = isAppleWalletConfigured();
     res.json({
       platform: 'apple',
       configured,
@@ -1428,7 +1727,7 @@ export function createApiApp({ loadDb, saveDb, handleUpload, storageMode = 'pers
       cardNumber: member.cardNumber,
       qrData: `CLICKAIROUAN:${member.id}:${member.cardNumber}`,
       hint: configured
-        ? 'Certificat Apple Pass Type ID configuré.'
+        ? 'PassKit Apple Cartes prêt.'
         : 'Apple Cartes direct est en attente de certification PassKit pour Click’airouan. Fixez dès maintenant votre carte QR sur l’écran d’accueil en 1 geste.',
     });
   });
