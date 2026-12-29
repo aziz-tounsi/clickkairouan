@@ -104,7 +104,7 @@ export const CartView: React.FC<CartViewProps> = ({
     if (submitting || cart.length === 0) return;
     const width = trackRef.current ? Math.max(140, trackRef.current.offsetWidth - 66) : maxSlide;
     setMaxSlide(width);
-    triggerDeviceHaptic([24, 38, 18, 55, 16, 55, 24]);
+    triggerDeviceHaptic([55, 45, 55, 220, 42, 60, 42, 60, 42, 60, 42, 60, 55]);
     await animate(slideX, -width, {
       duration: 0.22,
       ease: [0.22, 1, 0.36, 1],
@@ -428,7 +428,7 @@ export const CartView: React.FC<CartViewProps> = ({
                   dragConstraints={{ left: -maxSlide, right: 0 }}
                   dragElastic={0.08}
                   style={{ x: slideX, touchAction: 'pan-y' }}
-                  onPointerDown={() => triggerDeviceHaptic(12)}
+                  onPointerDown={() => triggerDeviceHaptic(32)}
                   onDragStart={() => {
                     hapticStepRef.current = 0;
                     if (trackRef.current) {
@@ -440,10 +440,10 @@ export const CartView: React.FC<CartViewProps> = ({
                     if (absX > 4) {
                       draggingRef.current = true;
                     }
-                    const step = Math.floor(absX / 36);
+                    const step = Math.floor(absX / 24);
                     if (step > hapticStepRef.current) {
                       hapticStepRef.current = step;
-                      triggerDeviceHaptic(10);
+                      triggerDeviceHaptic(28);
                     }
                   }}
                   onDragEnd={handleSlideEnd}

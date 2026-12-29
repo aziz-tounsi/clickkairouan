@@ -49,7 +49,6 @@ export const ReceiptScreen: React.FC<ReceiptScreenProps> = ({
 
   React.useEffect(() => {
     setPrinting(true);
-    triggerDeviceHaptic([16, 65, 14, 65, 16, 65, 22]);
     const timer = setTimeout(() => setPrinting(false), 950);
     return () => {
       clearTimeout(timer);
@@ -75,7 +74,7 @@ export const ReceiptScreen: React.FC<ReceiptScreenProps> = ({
 
   const handleTearOff = () => {
     if (torn) return;
-    triggerDeviceHaptic([28, 30, 18]);
+    triggerDeviceHaptic([42, 35, 32]);
     setTorn(true);
     setTimeout(() => {
       setFallen(true);
@@ -83,7 +82,7 @@ export const ReceiptScreen: React.FC<ReceiptScreenProps> = ({
   };
 
   const handleReprint = () => {
-    triggerDeviceHaptic([18, 60, 14, 60, 18, 60, 26]);
+    triggerDeviceHaptic([42, 60, 42, 60, 42, 60, 42, 60, 55]);
     dragY.set(0);
     dragX.set(0);
     setTorn(false);
@@ -138,16 +137,8 @@ export const ReceiptScreen: React.FC<ReceiptScreenProps> = ({
 
       {/* Thermal Printer Slot + Pull-to-Tear Falling Paper Stage */}
       <div className="relative z-10 w-full max-w-[360px] flex flex-col items-center my-4">
-        {/* Printer Housing Bezel with real printhead vibration & LED status */}
-        <motion.div
-          animate={
-            printing && !torn
-              ? { y: [0, -1.1, 0.9, -0.5, 0], x: [0, 0.6, -0.6, 0.3, 0] }
-              : { y: 0, x: 0 }
-          }
-          transition={printing && !torn ? { repeat: Infinity, duration: 0.13 } : undefined}
-          className="w-full rounded-[16px] bg-gradient-to-b from-[#2E2A25] via-[#221F1B] to-[#151310] border border-white/12 shadow-[0_20px_50px_rgba(0,0,0,0.8)] px-4 py-3 flex items-center justify-between relative z-20"
-        >
+        {/* Stationary Thermal Printer Housing Bezel (physical device vibrates, UI bezel stays steady) */}
+        <div className="w-full rounded-[16px] bg-gradient-to-b from-[#2E2A25] via-[#221F1B] to-[#151310] border border-white/12 shadow-[0_20px_50px_rgba(0,0,0,0.8)] px-4 py-3 flex items-center justify-between relative z-20">
           <div className="flex items-center gap-2.5">
             <span
               className={`w-2.5 h-2.5 rounded-full transition-colors ${
@@ -173,7 +164,7 @@ export const ReceiptScreen: React.FC<ReceiptScreenProps> = ({
                 : 'shadow-[inset_0_2px_4px_rgba(0,0,0,0.95)]'
             }`}
           />
-        </motion.div>
+        </div>
 
         {/* Receipt Paper Exit Mask clipped cleanly to printer slot edge so paper feeds straight out */}
         <div
@@ -215,13 +206,13 @@ export const ReceiptScreen: React.FC<ReceiptScreenProps> = ({
                 style={torn ? undefined : { y: dragY, x: dragX, rotate: tilt }}
                 onPointerDown={() => {
                   dragHapticStepRef.current = 0;
-                  if (!torn && !printing) triggerDeviceHaptic(12);
+                  if (!torn && !printing) triggerDeviceHaptic(30);
                 }}
                 onDrag={(_e, info) => {
-                  const step = Math.floor(Math.max(0, info.offset.y) / 30);
+                  const step = Math.floor(Math.max(0, info.offset.y) / 28);
                   if (step > dragHapticStepRef.current) {
                     dragHapticStepRef.current = step;
-                    triggerDeviceHaptic(10);
+                    triggerDeviceHaptic(26);
                   }
                 }}
                 onDragEnd={(_e, info) => {
