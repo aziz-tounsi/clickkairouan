@@ -67,9 +67,15 @@ export const OrderTrackingView: React.FC<OrderTrackingViewProps> = ({
         onOrderUpdated(updated);
       }
     };
-    const interval = setInterval(poll, 4000);
+    poll();
+    const onFocus = () => poll();
+    window.addEventListener('focus', onFocus);
+    document.addEventListener('visibilitychange', onFocus);
+    const interval = setInterval(poll, 2000);
     return () => {
       active = false;
+      window.removeEventListener('focus', onFocus);
+      document.removeEventListener('visibilitychange', onFocus);
       clearInterval(interval);
     };
   }, [liveOrder.id, liveOrder.status, onOrderUpdated]);

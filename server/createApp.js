@@ -704,15 +704,20 @@ async function verifyAppleIdentityToken(idToken, expectedAudience) {
   return payload;
 }
 
-export function createApiApp({ loadDb, saveDb, handleUpload, storageMode = 'persistent' }) {
+export function createApiApp({ loadDb, saveDb, handleUpload, storageMode = 'persistent', getHealth = null }) {
   const app = express();
+  app.set('etag', false);
   app.use(express.json({ limit: '15mb' }));
+  const resolveStorageMode = () => (typeof storageMode === 'function' ? storageMode() : storageMode);
 
   app.use((req, res, next) => {
     res.header('Access-Control-Allow-Origin', '*');
     res.header('Access-Control-Allow-Methods', 'GET,POST,PUT,PATCH,DELETE,OPTIONS');
     res.header('Access-Control-Allow-Headers', 'Content-Type, Authorization');
-    res.header('X-Storage-Mode', storageMode);
+    res.header('Cache-Control', 'no-store, no-cache, must-revalidate, proxy-revalidate');
+    res.header('Pragma', 'no-cache');
+    res.header('Expires', '0');
+    res.header('X-Storage-Mode', resolveStorageMode());
     if (req.method === 'OPTIONS') return res.sendStatus(204);
     next();
   });
@@ -1753,6 +1758,18 @@ export function createApiApp({ loadDb, saveDb, handleUpload, storageMode = 'pers
         ? 'Lien officiel Google Wallet généré.'
         : 'L’ajout direct Google Wallet est en cours d’activation pour Click’airouan. Fixez dès maintenant votre carte QR sur l’écran d’accueil en 1 geste.',
     });
+  });
+
+  app.get('/api/health', async (_req, res) => {
+    try {
+      await loadDb();
+    } catch {
+      // keep diagnostics available even if backend load throws
+    }
+    const extra = typeof getHealth === 'function' ? await getHealth() : {};
+    const mode = resolveStorageMode();
+    res.setHeader('X-Storage-Mode', mode);
+    res.json({ ok: true, storageMode: mode, ...extra });
   });
 
   app.post('/api/reset', async (_req, res) => {

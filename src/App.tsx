@@ -220,6 +220,32 @@ export function App() {
     }
   }, [latestOrder]);
 
+  useEffect(() => {
+    if (APP_MODE !== 'client' || !latestOrder?.id || latestOrder.status === 'served') return;
+    let active = true;
+    const syncOrder = async () => {
+      try {
+        const updated = await api.fetchOrderById(latestOrder.id);
+        if (active && updated && updated.status !== latestOrder.status) {
+          setLatestOrder(updated);
+        }
+      } catch {
+        // ignore transient network error
+      }
+    };
+    syncOrder();
+    const onFocus = () => syncOrder();
+    window.addEventListener('focus', onFocus);
+    document.addEventListener('visibilitychange', onFocus);
+    const iv = setInterval(syncOrder, 2500);
+    return () => {
+      active = false;
+      window.removeEventListener('focus', onFocus);
+      document.removeEventListener('visibilitychange', onFocus);
+      clearInterval(iv);
+    };
+  }, [latestOrder?.id, latestOrder?.status]);
+
   const showToast = (msg: string) => {
     setToast(msg);
     setTimeout(() => setToast(null), 2400);
@@ -561,10 +587,6 @@ export function App() {
             items={items}
             onRefreshMenu={refreshMenu}
             onUpdateStoreLocal={setStore}
-            onViewOrderReceipt={(ord) => {
-              setLatestOrder(ord);
-              navigateTo('receipt');
-            }}
           />
         )}
       </AnimatePresence>
