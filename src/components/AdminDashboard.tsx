@@ -4,13 +4,17 @@ import {
   ArrowDown,
   ArrowLeft,
   ArrowUp,
+  BellRing,
+  Cake,
   Check,
   ClipboardList,
   Copy,
+  CreditCard,
   Download,
   Eye,
   EyeOff,
   FolderKanban,
+  Gift,
   ImagePlus,
   KeyRound,
   Layers,
@@ -20,15 +24,27 @@ import {
   RefreshCw,
   RotateCcw,
   Search,
+  Send,
   Settings,
   Sparkles,
   Star,
   Trash2,
   Unlock,
   Upload,
+  Wifi,
   X,
 } from 'lucide-react';
-import type { Category, ItemVariant, MenuItem, OrderRecord, StoreConfig } from '../types';
+import type {
+  Category,
+  ItemVariant,
+  LoyaltyConfig,
+  LoyaltyMember,
+  LoyaltyNotification,
+  MenuItem,
+  OrderRecord,
+  StoreConfig,
+  WaiterCall,
+} from '../types';
 import {
   BouncyButton,
   SPRING_BOUNCY,
@@ -48,7 +64,7 @@ interface AdminDashboardProps {
   onViewOrderReceipt: (order: OrderRecord) => void;
 }
 
-type AdminTab = 'items' | 'categories' | 'orders' | 'settings';
+type AdminTab = 'items' | 'categories' | 'orders' | 'loyalty' | 'settings';
 
 export const AdminDashboard: React.FC<AdminDashboardProps> = ({
   store,
@@ -84,9 +100,20 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
   const [editingCat, setEditingCat] = useState<Partial<Category> | null>(null);
   const [isNewCat, setIsNewCat] = useState(false);
 
-  // Orders state
+  // Orders & Waiter calls state
   const [orders, setOrders] = useState<OrderRecord[]>([]);
+  const [waiterCalls, setWaiterCalls] = useState<WaiterCall[]>([]);
   const [loadingOrders, setLoadingOrders] = useState(false);
+
+  // Loyalty / Fidelity Card Admin state
+  const [loyaltyCfg, setLoyaltyCfg] = useState<LoyaltyConfig>(api.DEFAULT_LOYALTY_CONFIG);
+  const [loyaltyMembers, setLoyaltyMembers] = useState<LoyaltyMember[]>([]);
+  const [loyaltyNotifications, setLoyaltyNotifications] = useState<LoyaltyNotification[]>([]);
+  const [memberSearch, setMemberSearch] = useState('');
+  const [notifTarget, setNotifTarget] = useState('all');
+  const [notifType, setNotifType] = useState<LoyaltyNotification['type']>('offer');
+  const [notifTitle, setNotifTitle] = useState('');
+  const [notifMessage, setNotifMessage] = useState('');
 
   // Settings draft
   const [storeDraft, setStoreDraft] = useState<StoreConfig>(store);
@@ -103,16 +130,30 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
   const loadOrders = async () => {
     setLoadingOrders(true);
     try {
-      const list = await api.fetchOrders();
+      const [list, calls] = await Promise.all([api.fetchOrders(), api.fetchWaiterCalls()]);
       setOrders(list);
+      setWaiterCalls(calls);
     } finally {
       setLoadingOrders(false);
     }
   };
 
+  const loadLoyalty = async () => {
+    const data = await api.fetchLoyaltyAdminData();
+    setLoyaltyCfg(data.loyaltyConfig);
+    setLoyaltyMembers(data.members);
+    setLoyaltyNotifications(data.notifications);
+  };
+
   useEffect(() => {
-    if (unlocked && tab === 'orders') {
+    if (!unlocked) return;
+    if (tab === 'orders') {
       loadOrders();
+      const iv = setInterval(loadOrders, 8000);
+      return () => clearInterval(iv);
+    }
+    if (tab === 'loyalty') {
+      loadLoyalty();
     }
   }, [unlocked, tab]);
 
@@ -443,29 +484,37 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
             </div>
           </div>
 
-          {/* 4 Mobile-First Segmented Navigation Tabs */}
-          <div className="grid grid-cols-4 gap-1.5 bg-[#003F2F]/6 p-1 rounded-[20px]">
+          {/* 5 Mobile-First Segmented Navigation Tabs */}
+          <div className="grid grid-cols-5 gap-1 bg-[#003F2F]/6 p-1 rounded-[20px]">
             {(
               [
                 ['items', 'Articles', Layers],
                 ['categories', 'Catégories', FolderKanban],
                 ['orders', 'Commandes', ClipboardList],
+                ['loyalty', 'Fidélité', CreditCard],
                 ['settings', 'Réglages', Settings],
               ] as const
             ).map(([key, label, Icon]) => {
               const active = tab === key;
+              const pendingWaiters =
+                key === 'orders'
+                  ? waiterCalls.filter((c) => c.status === 'pending').length
+                  : 0;
               return (
                 <BouncyButton
                   key={key}
                   onClick={() => setTab(key)}
-                  className={`py-2 px-1 rounded-[16px] text-[11px] sm:text-xs font-bold flex flex-col sm:flex-row items-center justify-center gap-1 sm:gap-1.5 transition-all ${
+                  className={`relative py-2 px-1 rounded-[16px] text-[10px] sm:text-xs font-bold flex flex-col sm:flex-row items-center justify-center gap-0.5 sm:gap-1.5 transition-all ${
                     active
                       ? 'bg-[#003F2F] text-[#DFAF71] shadow-md'
                       : 'text-[#003F2F]/70 hover:text-[#003F2F]'
                   }`}
                 >
-                  <Icon className="w-4 h-4" />
-                  <span>{label}</span>
+                  <Icon className="w-4 h-4 shrink-0" />
+                  <span className="truncate">{label}</span>
+                  {pendingWaiters > 0 && (
+                    <span className="absolute top-1 right-1 w-2 h-2 rounded-full bg-[#6A1413] animate-ping" />
+                  )}
                 </BouncyButton>
               );
             })}
@@ -814,12 +863,12 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
           </div>
         )}
 
-        {/* TAB 3: LIVE DINE-IN ORDERS */}
+        {/* TAB 3: LIVE DINE-IN ORDERS + WAITER CALLS */}
         {tab === 'orders' && (
-          <div className="space-y-4">
+          <div className="space-y-5">
             <div className="flex items-center justify-between">
               <h2 className="text-lg font-bold text-[#003F2F]">
-                Commandes Sur Place ({orders.length})
+                Service en Salle & Commandes ({orders.length})
               </h2>
               <BouncyButton
                 onClick={loadOrders}
@@ -829,6 +878,66 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                 Actualiser
               </BouncyButton>
             </div>
+
+            {waiterCalls.length > 0 && (
+              <div className="glass-card rounded-[26px] p-4 space-y-3 border border-[#6A1413]/20">
+                <div className="flex items-center gap-2 text-sm font-extrabold text-[#6A1413]">
+                  <BellRing className="w-4 h-4 animate-bounce" />
+                  Appels Serveur en direct (
+                  {waiterCalls.filter((c) => c.status !== 'resolved').length})
+                </div>
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                  {waiterCalls.map((call) => (
+                    <div
+                      key={call.id}
+                      className={`rounded-2xl p-3 border flex items-start justify-between gap-2 ${
+                        call.status === 'pending'
+                          ? 'bg-[#6A1413]/10 border-[#6A1413]/25'
+                          : 'bg-white/75 border-[#003F2F]/10 opacity-75'
+                      }`}
+                    >
+                      <div className="space-y-0.5 min-w-0">
+                        <div className="text-xs font-extrabold text-[#003F2F]">
+                          Table {call.tableNumber} · {call.reason}
+                        </div>
+                        {call.note && (
+                          <div className="text-[11px] text-[#6A1413] italic">« {call.note} »</div>
+                        )}
+                        <div className="text-[10px] text-[#66706B]">
+                          {new Date(call.createdAt).toLocaleTimeString('fr-FR', {
+                            hour: '2-digit',
+                            minute: '2-digit',
+                          })}
+                        </div>
+                      </div>
+                      <div className="flex items-center gap-1 shrink-0">
+                        {call.status === 'pending' && (
+                          <BouncyButton
+                            onClick={async () => {
+                              await api.updateWaiterCallStatus(call.id, 'resolved');
+                              await loadOrders();
+                            }}
+                            className="px-2.5 py-1 rounded-full bg-[#61CE70] text-[#003F2F] text-[10px] font-bold"
+                          >
+                            Traité ✓
+                          </BouncyButton>
+                        )}
+                        <BouncyButton
+                          onClick={async () => {
+                            await api.deleteWaiterCall(call.id);
+                            await loadOrders();
+                          }}
+                          className="w-7 h-7 rounded-full bg-[#6A1413]/10 text-[#6A1413] flex items-center justify-center"
+                          aria-label="Supprimer appel"
+                        >
+                          <Trash2 className="w-3 h-3" />
+                        </BouncyButton>
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              </div>
+            )}
 
             {orders.length === 0 ? (
               <div className="glass-card rounded-[26px] p-10 text-center space-y-2">
@@ -924,13 +1033,290 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
           </div>
         )}
 
-        {/* TAB 4: BRAND & STORE SETTINGS */}
+        {/* TAB 4: LOYALTY / FIDELITY WALLET CONTROL */}
+        {tab === 'loyalty' && (
+          <div className="space-y-5 max-w-4xl mx-auto">
+            <div className="flex items-center justify-between">
+              <h2 className="text-lg font-bold text-[#003F2F] flex items-center gap-2">
+                <CreditCard className="w-5 h-5 text-[#BC7E34]" />
+                Gestion Carte Fidélité & Notifications ({loyaltyMembers.length} membres)
+              </h2>
+              <BouncyButton
+                onClick={loadLoyalty}
+                className="px-4 py-2 rounded-full glass-card text-xs font-bold text-[#003F2F] flex items-center gap-1.5"
+              >
+                <RefreshCw className="w-3.5 h-3.5" />
+                Actualiser
+              </BouncyButton>
+            </div>
+
+            <form
+              onSubmit={async (e) => {
+                e.preventDefault();
+                const saved = await api.updateLoyaltyConfig(loyaltyCfg);
+                setLoyaltyCfg(saved);
+                await onRefreshMenu();
+                showToast('Règles fidélité enregistrées');
+              }}
+              className="glass-card rounded-[26px] p-5 space-y-4"
+            >
+              <div className="flex items-center justify-between">
+                <span className="text-sm font-bold text-[#003F2F]">
+                  Règles du Programme Fidélité
+                </span>
+                <label className="flex items-center gap-2 text-xs font-bold text-[#003F2F] cursor-pointer">
+                  <input
+                    type="checkbox"
+                    checked={loyaltyCfg.enabled}
+                    onChange={(e) => setLoyaltyCfg({ ...loyaltyCfg, enabled: e.target.checked })}
+                    className="w-4 h-4 accent-[#003F2F]"
+                  />
+                  Activé
+                </label>
+              </div>
+
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                <label className="space-y-1 text-xs font-semibold text-[#003F2F]">
+                  Nom de la carte
+                  <input
+                    type="text"
+                    value={loyaltyCfg.cardTitle}
+                    onChange={(e) => setLoyaltyCfg({ ...loyaltyCfg, cardTitle: e.target.value })}
+                    className="w-full px-3.5 py-2.5 rounded-2xl glass-panel border border-[#003F2F]/12 text-sm"
+                  />
+                </label>
+                <label className="space-y-1 text-xs font-semibold text-[#003F2F]">
+                  Récompense (10 tampons)
+                  <input
+                    type="text"
+                    value={loyaltyCfg.rewardTitle}
+                    onChange={(e) => setLoyaltyCfg({ ...loyaltyCfg, rewardTitle: e.target.value })}
+                    className="w-full px-3.5 py-2.5 rounded-2xl glass-panel border border-[#003F2F]/12 text-sm"
+                  />
+                </label>
+                <label className="space-y-1 text-xs font-semibold text-[#003F2F]">
+                  Points par 1 DT
+                  <input
+                    type="number"
+                    min={1}
+                    value={loyaltyCfg.pointsPerDt}
+                    onChange={(e) =>
+                      setLoyaltyCfg({ ...loyaltyCfg, pointsPerDt: Number(e.target.value) || 10 })
+                    }
+                    className="w-full px-3.5 py-2.5 rounded-2xl glass-panel border border-[#003F2F]/12 text-sm"
+                  />
+                </label>
+                <label className="space-y-1 text-xs font-semibold text-[#003F2F]">
+                  Tampons requis (max 10)
+                  <input
+                    type="number"
+                    min={4}
+                    max={10}
+                    value={loyaltyCfg.stampsRequired}
+                    onChange={(e) =>
+                      setLoyaltyCfg({
+                        ...loyaltyCfg,
+                        stampsRequired: Math.min(10, Math.max(4, Number(e.target.value) || 10)),
+                      })
+                    }
+                    className="w-full px-3.5 py-2.5 rounded-2xl glass-panel border border-[#003F2F]/12 text-sm"
+                  />
+                </label>
+                <label className="space-y-1 text-xs font-semibold text-[#003F2F] sm:col-span-2">
+                  Cadeau Anniversaire Automatique 🎂
+                  <input
+                    type="text"
+                    value={loyaltyCfg.birthdayGiftTitle}
+                    onChange={(e) =>
+                      setLoyaltyCfg({ ...loyaltyCfg, birthdayGiftTitle: e.target.value })
+                    }
+                    className="w-full px-3.5 py-2.5 rounded-2xl glass-panel border border-[#003F2F]/12 text-sm"
+                  />
+                </label>
+              </div>
+
+              <BouncyButton
+                type="submit"
+                className="w-full py-3 rounded-full bg-[#003F2F] text-[#DFAF71] font-bold text-xs shadow-md"
+              >
+                Enregistrer les règles Fidélité
+              </BouncyButton>
+            </form>
+
+            <form
+              onSubmit={async (e) => {
+                e.preventDefault();
+                if (!notifTitle.trim() || !notifMessage.trim()) return;
+                await api.sendLoyaltyNotification({
+                  memberId: notifTarget,
+                  type: notifType,
+                  title: notifTitle,
+                  message: notifMessage,
+                });
+                setNotifTitle('');
+                setNotifMessage('');
+                await loadLoyalty();
+                showToast('Notification envoyée aux clients !');
+              }}
+              className="glass-card rounded-[26px] p-5 space-y-3"
+            >
+              <div className="flex items-center gap-2 text-sm font-bold text-[#003F2F]">
+                <Send className="w-4 h-4 text-[#BC7E34]" />
+                Envoyer une alerte / promotion intelligente
+              </div>
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                <select
+                  value={notifTarget}
+                  onChange={(e) => setNotifTarget(e.target.value)}
+                  className="px-3.5 py-2.5 rounded-2xl glass-panel border border-[#003F2F]/12 text-xs font-semibold text-[#003F2F]"
+                >
+                  <option value="all">Tous les membres ({loyaltyMembers.length})</option>
+                  {loyaltyMembers.map((m) => (
+                    <option key={m.id} value={m.id}>
+                      {m.name} ({m.email})
+                    </option>
+                  ))}
+                </select>
+                <select
+                  value={notifType}
+                  onChange={(e) => setNotifType(e.target.value as LoyaltyNotification['type'])}
+                  className="px-3.5 py-2.5 rounded-2xl glass-panel border border-[#003F2F]/12 text-xs font-semibold text-[#003F2F]"
+                >
+                  <option value="offer">Offre Spéciale</option>
+                  <option value="birthday">Alerte Anniversaire 🎂</option>
+                  <option value="streak">Récompense Visite Fréquente 🔥</option>
+                </select>
+              </div>
+              <input
+                type="text"
+                required
+                value={notifTitle}
+                onChange={(e) => setNotifTitle(e.target.value)}
+                placeholder="Titre (ex: Happy Hour Glaces -20% !)"
+                className="w-full px-3.5 py-2.5 rounded-2xl glass-panel border border-[#003F2F]/12 text-sm"
+              />
+              <textarea
+                rows={2}
+                required
+                value={notifMessage}
+                onChange={(e) => setNotifMessage(e.target.value)}
+                placeholder="Message affiché dans le Wallet du client..."
+                className="w-full px-3.5 py-2.5 rounded-2xl glass-panel border border-[#003F2F]/12 text-sm"
+              />
+              <BouncyButton
+                type="submit"
+                className="w-full py-3 rounded-full bg-[#6A1413] text-white font-bold text-xs shadow-md flex items-center justify-center gap-2"
+              >
+                <Send className="w-3.5 h-3.5 text-[#DFAF71]" />
+                Diffuser la notification ({loyaltyNotifications.length} envoyées)
+              </BouncyButton>
+            </form>
+
+            <div className="space-y-3">
+              <div className="relative flex items-center">
+                <Search className="w-4 h-4 text-[#66706B] absolute left-4 pointer-events-none" />
+                <input
+                  type="text"
+                  value={memberSearch}
+                  onChange={(e) => setMemberSearch(e.target.value)}
+                  placeholder="Rechercher membre par nom, e-mail ou N° carte..."
+                  className="w-full h-11 pl-10 pr-4 rounded-full glass-card text-sm text-[#003F2F]"
+                />
+              </div>
+
+              {loyaltyMembers.length === 0 ? (
+                <div className="glass-card rounded-[24px] p-8 text-center text-xs text-[#66706B]">
+                  Aucun client inscrit pour le moment. Dès qu’un client se connecte avec son Gmail
+                  dans Wallet, sa fiche apparaît ici pour tamponner ses visites.
+                </div>
+              ) : (
+                <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+                  {loyaltyMembers
+                    .filter((m) => {
+                      const q = memberSearch.trim().toLowerCase();
+                      if (!q) return true;
+                      return (
+                        m.name.toLowerCase().includes(q) ||
+                        m.email.toLowerCase().includes(q) ||
+                        m.cardNumber.toLowerCase().includes(q)
+                      );
+                    })
+                    .map((m) => (
+                      <div key={m.id} className="glass-card rounded-[24px] p-4 space-y-3">
+                        <div className="flex items-start justify-between gap-2">
+                          <div className="min-w-0">
+                            <h3 className="text-sm font-bold text-[#003F2F] truncate">{m.name}</h3>
+                            <p className="text-[11px] text-[#66706B] truncate">{m.email}</p>
+                            <div className="flex flex-wrap items-center gap-1.5 mt-1 text-[10px] font-bold">
+                              <span className="px-2 py-0.5 rounded-full bg-[#003F2F]/8 text-[#003F2F] font-mono-receipt">
+                                {m.cardNumber}
+                              </span>
+                              {m.birthday && (
+                                <span className="px-2 py-0.5 rounded-full bg-[#6A1413]/10 text-[#6A1413] inline-flex items-center gap-1">
+                                  <Cake className="w-3 h-3" />
+                                  {m.birthday}
+                                </span>
+                              )}
+                            </div>
+                          </div>
+                          <div className="text-right shrink-0">
+                            <div className="text-lg font-extrabold text-[#003F2F]">
+                              {m.points} pts
+                            </div>
+                            <div className="text-[11px] font-bold text-[#BC7E34]">
+                              {m.stamps}/{loyaltyCfg.stampsRequired} tampons
+                            </div>
+                          </div>
+                        </div>
+
+                        <div className="flex flex-wrap gap-1.5 pt-1">
+                          <BouncyButton
+                            onClick={async () => {
+                              await api.awardLoyaltyStamp({
+                                memberId: m.id,
+                                addStamps: 1,
+                                addPoints: 25,
+                              });
+                              await loadLoyalty();
+                              showToast(`+1 tampon ajouté pour ${m.name}`);
+                            }}
+                            className="flex-1 py-2 px-3 rounded-full bg-[#003F2F] text-[#DFAF71] text-[11px] font-bold"
+                          >
+                            +1 Tampon (+25 pts)
+                          </BouncyButton>
+
+                          {(m.freeRewardsAvailable || 0) > 0 && (
+                            <BouncyButton
+                              onClick={async () => {
+                                await api.awardLoyaltyStamp({
+                                  memberId: m.id,
+                                  redeemFreeReward: true,
+                                });
+                                await loadLoyalty();
+                                showToast(`Récompense validée pour ${m.name}`);
+                              }}
+                              className="py-2 px-3 rounded-full bg-[#61CE70] text-[#003F2F] text-[11px] font-bold inline-flex items-center gap-1"
+                            >
+                              <Gift className="w-3.5 h-3.5" />
+                              Utiliser cadeau ({m.freeRewardsAvailable})
+                            </BouncyButton>
+                          )}
+                        </div>
+                      </div>
+                    ))}
+                </div>
+              )}
+            </div>
+          </div>
+        )}
+
+        {/* TAB 5: BRAND, WIFI, SOCIAL & STORE SETTINGS */}
         {tab === 'settings' && (
           <form onSubmit={handleSaveSettings} className="space-y-4 max-w-2xl mx-auto">
             <div className="glass-card rounded-[26px] p-5 space-y-4">
               <div className="flex items-center gap-2 text-[#003F2F]">
                 <Sparkles className="w-5 h-5 text-[#BC7E34]" />
-                <h2 className="text-lg font-bold">Identité & Paramètres Café</h2>
+                <h2 className="text-lg font-bold">Identité, Wi-Fi & Paramètres Café</h2>
               </div>
 
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
@@ -1042,6 +1428,56 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                     value={storeDraft.adminPin || ''}
                     onChange={(e) => setStoreDraft({ ...storeDraft, adminPin: e.target.value })}
                     placeholder="Laisser vide = inchangé"
+                    className="w-full px-3.5 py-2.5 rounded-2xl glass-panel border border-[#003F2F]/12 text-sm"
+                  />
+                </label>
+
+                <label className="space-y-1 text-xs font-semibold text-[#003F2F] flex flex-col">
+                  <span className="flex items-center gap-1">
+                    <Wifi className="w-3.5 h-3.5 text-[#BC7E34]" /> Nom du Wi-Fi (SSID)
+                  </span>
+                  <input
+                    type="text"
+                    value={storeDraft.wifiSsid || ''}
+                    onChange={(e) => setStoreDraft({ ...storeDraft, wifiSsid: e.target.value })}
+                    placeholder="Click'airouan_Guest"
+                    className="w-full px-3.5 py-2.5 rounded-2xl glass-panel border border-[#003F2F]/12 text-sm"
+                  />
+                </label>
+
+                <label className="space-y-1 text-xs font-semibold text-[#003F2F] flex flex-col">
+                  <span className="flex items-center gap-1">
+                    <Wifi className="w-3.5 h-3.5 text-[#61CE70]" /> Mot de passe Wi-Fi
+                  </span>
+                  <input
+                    type="text"
+                    value={storeDraft.wifiPassword || ''}
+                    onChange={(e) =>
+                      setStoreDraft({ ...storeDraft, wifiPassword: e.target.value })
+                    }
+                    placeholder="Kairouan2025"
+                    className="w-full px-3.5 py-2.5 rounded-2xl glass-panel border border-[#003F2F]/12 text-sm"
+                  />
+                </label>
+
+                <label className="space-y-1 text-xs font-semibold text-[#003F2F]">
+                  Lien Instagram
+                  <input
+                    type="url"
+                    value={storeDraft.instagramUrl || ''}
+                    onChange={(e) =>
+                      setStoreDraft({ ...storeDraft, instagramUrl: e.target.value })
+                    }
+                    className="w-full px-3.5 py-2.5 rounded-2xl glass-panel border border-[#003F2F]/12 text-sm"
+                  />
+                </label>
+
+                <label className="space-y-1 text-xs font-semibold text-[#003F2F]">
+                  Lien Facebook
+                  <input
+                    type="url"
+                    value={storeDraft.facebookUrl || ''}
+                    onChange={(e) => setStoreDraft({ ...storeDraft, facebookUrl: e.target.value })}
                     className="w-full px-3.5 py-2.5 rounded-2xl glass-panel border border-[#003F2F]/12 text-sm"
                   />
                 </label>

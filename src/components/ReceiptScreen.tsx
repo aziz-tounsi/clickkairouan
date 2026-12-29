@@ -1,12 +1,22 @@
 import React, { useState } from 'react';
 import { AnimatePresence, motion, useMotionValue, useTransform } from 'framer-motion';
-import { ChevronDown, CheckCircle2, Printer, RotateCcw, Utensils } from 'lucide-react';
+import {
+  Activity,
+  ChevronDown,
+  CheckCircle2,
+  Printer,
+  RotateCcw,
+  Sparkles,
+  Utensils,
+} from 'lucide-react';
 import type { OrderRecord, StoreConfig } from '../types';
 import { BouncyButton, SPRING_BOUNCY, formatReceiptDT } from './Bouncy';
 
 interface ReceiptScreenProps {
   order: OrderRecord;
   store: StoreConfig;
+  pointsEarned?: number;
+  onTrackOrder: () => void;
   onNewOrder: () => void;
   onBackToMenu: () => void;
 }
@@ -19,6 +29,8 @@ const BARCODE_WIDTHS = [
 export const ReceiptScreen: React.FC<ReceiptScreenProps> = ({
   order,
   store,
+  pointsEarned,
+  onTrackOrder,
   onNewOrder,
   onBackToMenu,
 }) => {
@@ -338,23 +350,41 @@ export const ReceiptScreen: React.FC<ReceiptScreenProps> = ({
                     </span>
                     .
                   </p>
+                  {pointsEarned && pointsEarned > 0 && (
+                    <div className="pt-1.5 flex justify-center">
+                      <span className="inline-flex items-center gap-1.5 rounded-full bg-[#DFAF71]/20 border border-[#DFAF71]/40 px-3 py-1 text-[11px] font-bold text-[#DFAF71]">
+                        <Sparkles className="w-3.5 h-3.5" />
+                        +{pointsEarned} pts & +1 Tampon ajoutés à votre carte !
+                      </span>
+                    </div>
+                  )}
                 </div>
 
-                <div className="flex flex-col sm:flex-row gap-2.5 pt-2">
+                <div className="space-y-2.5 pt-2">
                   <BouncyButton
-                    onClick={handleReprint}
-                    className="flex-1 py-3 px-4 rounded-full bg-white/10 hover:bg-white/15 text-[#FAF8F3] text-xs font-bold flex items-center justify-center gap-2 border border-white/15"
+                    onClick={onTrackOrder}
+                    className="w-full py-3.5 px-4 rounded-full bg-[#61CE70] text-[#003F2F] text-xs font-extrabold flex items-center justify-center gap-2 shadow-lg"
                   >
-                    <Printer className="w-4 h-4 text-[#DFAF71]" />
-                    Revoir le reçu
+                    <Activity className="w-4 h-4" />
+                    Suivre la préparation en direct
                   </BouncyButton>
-                  <BouncyButton
-                    onClick={onNewOrder}
-                    className="flex-1 py-3 px-4 rounded-full bg-[#DFAF71] text-[#003F2F] text-xs font-extrabold flex items-center justify-center gap-2 shadow-lg"
-                  >
-                    <Utensils className="w-4 h-4" />
-                    Nouvelle commande
-                  </BouncyButton>
+
+                  <div className="flex flex-col sm:flex-row gap-2.5">
+                    <BouncyButton
+                      onClick={handleReprint}
+                      className="flex-1 py-3 px-4 rounded-full bg-white/10 hover:bg-white/15 text-[#FAF8F3] text-xs font-bold flex items-center justify-center gap-2 border border-white/15"
+                    >
+                      <Printer className="w-4 h-4 text-[#DFAF71]" />
+                      Revoir le reçu
+                    </BouncyButton>
+                    <BouncyButton
+                      onClick={onNewOrder}
+                      className="flex-1 py-3 px-4 rounded-full bg-[#DFAF71] text-[#003F2F] text-xs font-extrabold flex items-center justify-center gap-2 shadow-lg"
+                    >
+                      <Utensils className="w-4 h-4" />
+                      Nouvelle commande
+                    </BouncyButton>
+                  </div>
                 </div>
               </motion.div>
             )}
@@ -362,7 +392,7 @@ export const ReceiptScreen: React.FC<ReceiptScreenProps> = ({
         </div>
       </div>
 
-      {/* Bottom Interactive Pull Hint (Exact Screenshot 1!) */}
+      {/* Bottom Interactive Pull Hint */}
       <div className="relative z-10 w-full max-w-[360px] flex flex-col items-center gap-3 pb-2">
         {!torn ? (
           <>
@@ -378,12 +408,21 @@ export const ReceiptScreen: React.FC<ReceiptScreenProps> = ({
                 Glissez le ticket vers le bas pour le détacher
               </span>
             </motion.button>
-            <BouncyButton
-              onClick={onBackToMenu}
-              className="text-[11px] font-semibold text-white/55 hover:text-white underline underline-offset-4"
-            >
-              Retour au menu
-            </BouncyButton>
+            <div className="flex items-center gap-4">
+              <BouncyButton
+                onClick={onTrackOrder}
+                className="px-4 py-1.5 rounded-full bg-[#61CE70]/20 text-[#61CE70] border border-[#61CE70]/35 text-[11px] font-bold flex items-center gap-1.5"
+              >
+                <Activity className="w-3.5 h-3.5" />
+                Suivre la préparation
+              </BouncyButton>
+              <BouncyButton
+                onClick={onBackToMenu}
+                className="text-[11px] font-semibold text-white/55 hover:text-white underline underline-offset-4"
+              >
+                Retour au menu
+              </BouncyButton>
+            </div>
           </>
         ) : (
           <BouncyButton
@@ -398,3 +437,4 @@ export const ReceiptScreen: React.FC<ReceiptScreenProps> = ({
     </motion.div>
   );
 };
+

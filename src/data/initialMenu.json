@@ -5,15 +5,23 @@
     "heroTitle": "Saveurs d’ici",
     "heroSubtitle": "Commandez depuis votre table",
     "hours": "08H00 - 23H00",
-    "phone": "77251433",
-    "address": "Kairouan, Tunisie",
+    "phone": "+216 77 251 433",
+    "address": "Rue De La Kasbah, Kairouan",
     "currency": "DT",
     "tableCount": 20,
     "receiptGreeting": "merci & sahha!",
     "receiptFooterNote": "Paiement au comptoir ou au serveur • Sur place",
     "logoUrl": "/images/brand/clickairouan-logo-horizontal.png",
     "iconUrl": "/images/brand/clickairouan-icon.png",
-    "adminPin": "1234"
+    "adminPin": "1234",
+    "facebookUrl": "https://www.facebook.com/profile.php?id=61553492957028",
+    "instagramUrl": "https://www.instagram.com/clickairouanstore/",
+    "websiteUrl": "https://clickairouan.com",
+    "email": "welcome@clickairouan.com",
+    "wifiSsid": "Click'airouan_Guest",
+    "wifiPassword": "Kairouan2025",
+    "developerName": "Aziz Tounsi",
+    "developerUrl": "https://aziz-tounsi.github.io/"
   },
   "categories": [
     {

@@ -1,15 +1,63 @@
 import initialMenuData from '../data/initialMenu.json';
-import type { Category, MenuItem, OrderRecord, StoreConfig } from '../types';
+import type {
+  Category,
+  LoyaltyConfig,
+  LoyaltyMember,
+  LoyaltyNotification,
+  MenuItem,
+  OrderRecord,
+  StoreConfig,
+  WaiterCall,
+} from '../types';
 
 const LS_MENU_KEY = 'clickairouan_menu_db_v1';
 const LS_ORDERS_KEY = 'clickairouan_orders_v1';
 const LS_DIRTY_KEY = 'clickairouan_menu_dirty_v1';
+const LS_LOYALTY_MEMBER_KEY = 'clickairouan_loyalty_member_v1';
+const LS_WAITER_CALLS_KEY = 'clickairouan_waiter_calls_v1';
 
 export interface MenuPayload {
   store: StoreConfig;
   categories: Category[];
   items: MenuItem[];
+  loyaltyConfig?: LoyaltyConfig;
 }
+
+export const DEFAULT_LOYALTY_CONFIG: LoyaltyConfig = {
+  enabled: true,
+  cardTitle: 'Click’airouan Club',
+  cardSubtitle: 'CAFÉ & ARTISANAT · KAIROUAN',
+  pointsPerDt: 10,
+  stampsRequired: 10,
+  rewardTitle: '1 Boisson Barista Offerte',
+  birthdayGiftTitle: 'Crêpe ou Latte Offert pour votre Anniversaire',
+  birthdayWindowDays: 7,
+  frequentVisitsThreshold: 3,
+  welcomeBonusPoints: 50,
+  offers: [
+    {
+      id: 'off_welcome',
+      title: 'Bienvenue au Club',
+      subtitle: '+50 pts offerts dès l’inscription + 1er tampon',
+      badge: 'NOUVEAU',
+      pointsCost: 0,
+    },
+    {
+      id: 'off_coffee',
+      title: '1 Café ou Jus Frais Offert',
+      subtitle: 'Dès 10 tampons collectés au comptoir ou sur table',
+      badge: '10 TAMPONS',
+      pointsCost: 300,
+    },
+    {
+      id: 'off_birthday',
+      title: 'Cadeau Anniversaire VIP',
+      subtitle: 'Offert la semaine de votre anniversaire sur présentation du QR',
+      badge: 'ANNIVERSAIRE',
+      pointsCost: 0,
+    },
+  ],
+};
 
 function getLocalMenu(): MenuPayload | null {
   try {
@@ -26,6 +74,7 @@ function getSeedMenu(): MenuPayload {
     store: initialMenuData.store as StoreConfig,
     categories: initialMenuData.categories as Category[],
     items: initialMenuData.items as MenuItem[],
+    loyaltyConfig: DEFAULT_LOYALTY_CONFIG,
   };
 }
 
@@ -284,7 +333,12 @@ export async function submitOrder(payload: {
   note: string;
   subtotal: number;
   total: number;
-}): Promise<OrderRecord> {
+  memberId?: string;
+}): Promise<
+  OrderRecord & {
+    loyaltyAwarded?: { pointsEarned: number; unlockedReward: boolean; member: LoyaltyMember } | null;
+  }
+> {
   let localOrders: OrderRecord[] = [];
   try {
     localOrders = JSON.parse(localStorage.getItem(LS_ORDERS_KEY) || '[]');
@@ -301,6 +355,7 @@ export async function submitOrder(payload: {
     subtotal: payload.subtotal,
     total: payload.total,
     status: 'pending',
+    memberId: payload.memberId,
     createdAt: new Date().toISOString(),
   };
 
@@ -311,7 +366,7 @@ export async function submitOrder(payload: {
       body: JSON.stringify(payload),
     });
     if (isJsonResponse(res)) {
-      const saved = (await res.json()) as OrderRecord;
+      const saved = await res.json();
       localStorage.setItem(LS_ORDERS_KEY, JSON.stringify([saved, ...localOrders].slice(0, 50)));
       return saved;
     }
@@ -350,6 +405,23 @@ export async function fetchOrders(): Promise<OrderRecord[]> {
   return localOrders;
 }
 
+export async function fetchOrderById(id: string): Promise<OrderRecord | null> {
+  try {
+    const res = await fetch(`/api/orders/${encodeURIComponent(id)}`, { cache: 'no-store' });
+    if (isJsonResponse(res)) {
+      return (await res.json()) as OrderRecord;
+    }
+  } catch {
+    // fallback
+  }
+  try {
+    const localOrders: OrderRecord[] = JSON.parse(localStorage.getItem(LS_ORDERS_KEY) || '[]');
+    return localOrders.find((o) => o.id === id) || null;
+  } catch {
+    return null;
+  }
+}
+
 export async function updateOrderStatus(id: string, status: OrderRecord['status']): Promise<void> {
   try {
     const localOrders: OrderRecord[] = JSON.parse(localStorage.getItem(LS_ORDERS_KEY) || '[]');
@@ -371,6 +443,266 @@ export async function updateOrderStatus(id: string, status: OrderRecord['status'
   }
 }
 
+// --- Waiter Calls ---
+export async function createWaiterCall(payload: {
+  tableNumber: string;
+  reason: string;
+  note?: string;
+}): Promise<WaiterCall> {
+  const fallback: WaiterCall = {
+    id: `wc_${Date.now()}`,
+    tableNumber: payload.tableNumber,
+    reason: payload.reason,
+    note: payload.note || '',
+    status: 'pending',
+    createdAt: new Date().toISOString(),
+  };
+  try {
+    const res = await fetch('/api/waiter-calls', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(payload),
+    });
+    if (isJsonResponse(res)) return (await res.json()) as WaiterCall;
+  } catch {
+    // fallback
+  }
+  try {
+    const prev: WaiterCall[] = JSON.parse(localStorage.getItem(LS_WAITER_CALLS_KEY) || '[]');
+    localStorage.setItem(LS_WAITER_CALLS_KEY, JSON.stringify([fallback, ...prev].slice(0, 50)));
+  } catch {
+    // ignore
+  }
+  return fallback;
+}
+
+export async function fetchWaiterCalls(): Promise<WaiterCall[]> {
+  try {
+    const res = await fetch('/api/waiter-calls', { cache: 'no-store' });
+    if (isJsonResponse(res)) return (await res.json()) as WaiterCall[];
+  } catch {
+    // fallback
+  }
+  try {
+    return JSON.parse(localStorage.getItem(LS_WAITER_CALLS_KEY) || '[]');
+  } catch {
+    return [];
+  }
+}
+
+export async function updateWaiterCallStatus(
+  id: string,
+  status: WaiterCall['status']
+): Promise<void> {
+  try {
+    await fetch(`/api/waiter-calls/${encodeURIComponent(id)}`, {
+      method: 'PATCH',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ status }),
+    });
+  } catch {
+    // ignore
+  }
+}
+
+export async function deleteWaiterCall(id: string): Promise<void> {
+  try {
+    await fetch(`/api/waiter-calls/${encodeURIComponent(id)}`, { method: 'DELETE' });
+  } catch {
+    // ignore
+  }
+}
+
+// --- Loyalty & Smart Wallet ---
+export interface LoyaltyBirthdayStatus {
+  hasBirthday: boolean;
+  daysUntil: number | null;
+  isBirthdayToday: boolean;
+  isBirthdayNear: boolean;
+}
+
+export interface LoyaltySessionPayload {
+  member: LoyaltyMember;
+  loyaltyConfig: LoyaltyConfig;
+  notifications: LoyaltyNotification[];
+  birthdayStatus: LoyaltyBirthdayStatus;
+  isNew?: boolean;
+}
+
+export function loadSavedLoyaltyMember(): LoyaltyMember | null {
+  try {
+    const raw = localStorage.getItem(LS_LOYALTY_MEMBER_KEY);
+    if (raw) return JSON.parse(raw) as LoyaltyMember;
+  } catch {
+    // ignore
+  }
+  return null;
+}
+
+export function saveLocalLoyaltyMember(member: LoyaltyMember | null) {
+  try {
+    if (!member) {
+      localStorage.removeItem(LS_LOYALTY_MEMBER_KEY);
+    } else {
+      localStorage.setItem(LS_LOYALTY_MEMBER_KEY, JSON.stringify(member));
+    }
+  } catch {
+    // ignore
+  }
+}
+
+export async function authenticateLoyaltyMember(payload: {
+  email?: string;
+  name?: string;
+  birthday?: string;
+  phone?: string;
+  provider?: 'email' | 'google';
+  avatarUrl?: string;
+  googleCredential?: string;
+}): Promise<LoyaltySessionPayload> {
+  const res = await fetch('/api/loyalty/auth', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(payload),
+  });
+  if (!isJsonResponse(res)) {
+    throw new Error('Impossible de connecter votre carte fidélité pour le moment.');
+  }
+  const data = (await res.json()) as LoyaltySessionPayload;
+  saveLocalLoyaltyMember(data.member);
+  return data;
+}
+
+export async function fetchLoyaltyMember(id: string): Promise<LoyaltySessionPayload | null> {
+  try {
+    const res = await fetch(`/api/loyalty/member/${encodeURIComponent(id)}`, { cache: 'no-store' });
+    if (isJsonResponse(res)) {
+      const data = (await res.json()) as LoyaltySessionPayload;
+      saveLocalLoyaltyMember(data.member);
+      return data;
+    }
+  } catch {
+    // ignore
+  }
+  return null;
+}
+
+export async function updateLoyaltyMember(
+  id: string,
+  patch: Partial<Pick<LoyaltyMember, 'name' | 'birthday' | 'phone' | 'notificationsEnabled'>> & {
+    markNotificationsRead?: boolean;
+  }
+): Promise<LoyaltySessionPayload | null> {
+  try {
+    const res = await fetch(`/api/loyalty/member/${encodeURIComponent(id)}`, {
+      method: 'PATCH',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(patch),
+    });
+    if (isJsonResponse(res)) {
+      const data = (await res.json()) as LoyaltySessionPayload;
+      saveLocalLoyaltyMember(data.member);
+      return data;
+    }
+  } catch {
+    // ignore
+  }
+  return null;
+}
+
+export async function fetchLoyaltyAdminData(): Promise<{
+  loyaltyConfig: LoyaltyConfig;
+  members: LoyaltyMember[];
+  notifications: LoyaltyNotification[];
+}> {
+  const res = await fetch('/api/loyalty/admin', { cache: 'no-store' });
+  if (isJsonResponse(res)) {
+    return (await res.json()) as {
+      loyaltyConfig: LoyaltyConfig;
+      members: LoyaltyMember[];
+      notifications: LoyaltyNotification[];
+    };
+  }
+  return { loyaltyConfig: DEFAULT_LOYALTY_CONFIG, members: [], notifications: [] };
+}
+
+export async function updateLoyaltyConfig(patch: Partial<LoyaltyConfig>): Promise<LoyaltyConfig> {
+  const res = await fetch('/api/loyalty/config', {
+    method: 'PUT',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(patch),
+  });
+  if (isJsonResponse(res)) return (await res.json()) as LoyaltyConfig;
+  return { ...DEFAULT_LOYALTY_CONFIG, ...patch };
+}
+
+export async function awardLoyaltyStamp(payload: {
+  memberId: string;
+  addStamps?: number;
+  addPoints?: number;
+  redeemFreeReward?: boolean;
+  reason?: string;
+}): Promise<{ member: LoyaltyMember; unlockedReward: boolean }> {
+  const res = await fetch('/api/loyalty/stamp', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(payload),
+  });
+  if (!isJsonResponse(res)) {
+    throw new Error('Stamp update failed');
+  }
+  return (await res.json()) as { member: LoyaltyMember; unlockedReward: boolean };
+}
+
+export async function sendLoyaltyNotification(payload: {
+  memberId: string;
+  type: LoyaltyNotification['type'];
+  title: string;
+  message: string;
+}): Promise<LoyaltyNotification> {
+  const res = await fetch('/api/loyalty/notify', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(payload),
+  });
+  if (!isJsonResponse(res)) {
+    throw new Error('Notification dispatch failed');
+  }
+  return (await res.json()) as LoyaltyNotification;
+}
+
+export async function requestNativeWalletPass(
+  platform: 'apple' | 'google',
+  memberId: string
+): Promise<{
+  platform: 'apple' | 'google';
+  configured: boolean;
+  memberId: string;
+  cardNumber: string;
+  qrData: string;
+  hint: string;
+}> {
+  const res = await fetch(`/api/wallet/${platform}/${encodeURIComponent(memberId)}`);
+  if (isJsonResponse(res)) {
+    return (await res.json()) as {
+      platform: 'apple' | 'google';
+      configured: boolean;
+      memberId: string;
+      cardNumber: string;
+      qrData: string;
+      hint: string;
+    };
+  }
+  return {
+    platform,
+    configured: false,
+    memberId,
+    cardNumber: '',
+    qrData: `CLICKAIROUAN:${memberId}`,
+    hint: 'Pass hors-ligne prêt au téléchargement.',
+  };
+}
+
 export async function resetMenuToDefault(): Promise<MenuPayload> {
   const seed = getSeedMenu();
   setLocalMenu(seed, false);
@@ -387,6 +719,7 @@ export async function resetMenuToDefault(): Promise<MenuPayload> {
         store: data.store,
         categories: data.categories,
         items: data.items,
+        loyaltyConfig: data.loyaltyConfig,
       };
     }
   } catch {
@@ -394,3 +727,4 @@ export async function resetMenuToDefault(): Promise<MenuPayload> {
   }
   return seed;
 }
+

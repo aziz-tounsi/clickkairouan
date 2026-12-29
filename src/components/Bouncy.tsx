@@ -22,6 +22,9 @@ export const SPRING_SHEET = {
   mass: 0.9,
 };
 
+export const SPRING_SMOOTH = SPRING_SHEET;
+
+
 interface BouncyButtonProps extends HTMLMotionProps<'button'> {
   holdScale?: number;
   hoverScale?: number;

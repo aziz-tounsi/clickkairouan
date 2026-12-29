@@ -7,6 +7,9 @@ import type {
   CartExtra,
   CartItem,
   Category,
+  LoyaltyConfig,
+  LoyaltyMember,
+  LoyaltyNotification,
   MenuItem,
   OrderRecord,
   StoreConfig,
@@ -21,10 +24,15 @@ import { CartView } from './components/CartView';
 import { ReceiptScreen } from './components/ReceiptScreen';
 import { AdminDashboard } from './components/AdminDashboard';
 import { SideDrawer, TablePickerModal } from './components/SideDrawer';
+import { BrowseSkeleton, HomeSkeleton, WalletSkeleton } from './components/Skeletons';
+import { WaiterCallModal, WifiModal } from './components/CafeUtilitiesModals';
+import { WalletView } from './components/WalletView';
+import { OrderTrackingView } from './components/OrderTrackingView';
 
 const LS_CART_KEY = 'clickairouan_cart_v1';
 const LS_FAVS_KEY = 'clickairouan_favs_v1';
 const LS_TABLE_KEY = 'clickairouan_table_v1';
+const LS_ACTIVE_ORDER_KEY = 'clickairouan_active_order_v1';
 
 const APP_MODE: 'client' | 'admin' =
   import.meta.env.VITE_APP_MODE === 'admin' ? 'admin' : 'client';
@@ -52,7 +60,9 @@ export function App() {
     initialMenuData.categories as Category[]
   );
   const [items, setItems] = useState<MenuItem[]>(initialMenuData.items as MenuItem[]);
+  const [loyaltyConfig, setLoyaltyConfig] = useState<LoyaltyConfig>(api.DEFAULT_LOYALTY_CONFIG);
 
+  const [initialLoading, setInitialLoading] = useState<boolean>(APP_MODE === 'client');
   const [view, setView] = useState<AppView>(readInitialView);
   const [activeCategoryId, setActiveCategoryId] = useState<string>('ALL');
   const [focusSearchTrigger, setFocusSearchTrigger] = useState(0);
@@ -79,21 +89,67 @@ export function App() {
 
   const [selectedItem, setSelectedItem] = useState<MenuItem | null>(null);
   const [lastAddedItem, setLastAddedItem] = useState<MenuItem | null>(null);
-  const [latestOrder, setLatestOrder] = useState<OrderRecord | null>(null);
+  const [latestOrder, setLatestOrder] = useState<OrderRecord | null>(() => {
+    try {
+      const raw = localStorage.getItem(LS_ACTIVE_ORDER_KEY);
+      return raw ? JSON.parse(raw) : null;
+    } catch {
+      return null;
+    }
+  });
+  const [lastEarnedPoints, setLastEarnedPoints] = useState<number>(0);
+
+  // Loyalty / Wallet Session state
+  const [loyaltyMember, setLoyaltyMember] = useState<LoyaltyMember | null>(() =>
+    api.loadSavedLoyaltyMember()
+  );
+  const [loyaltyNotifications, setLoyaltyNotifications] = useState<LoyaltyNotification[]>([]);
+  const [birthdayStatus, setBirthdayStatus] = useState<api.LoyaltyBirthdayStatus | null>(null);
+  const [justAwardedStamp, setJustAwardedStamp] = useState(false);
+
+  // Utility Modals
   const [drawerOpen, setDrawerOpen] = useState(false);
   const [tablePickerOpen, setTablePickerOpen] = useState(false);
+  const [wifiModalOpen, setWifiModalOpen] = useState(false);
+  const [waiterModalOpen, setWaiterModalOpen] = useState(false);
   const [toast, setToast] = useState<string | null>(null);
 
   const refreshMenu = useCallback(async () => {
-    const data = await api.fetchMenu();
-    setStore(data.store);
-    setCategories(data.categories);
-    setItems(data.items);
+    try {
+      const data = await api.fetchMenu();
+      setStore(data.store);
+      setCategories(data.categories);
+      setItems(data.items);
+      if (data.loyaltyConfig) setLoyaltyConfig(data.loyaltyConfig);
+    } finally {
+      setInitialLoading(false);
+    }
   }, []);
 
   useEffect(() => {
     refreshMenu();
   }, [refreshMenu]);
+
+  // Refresh loyalty session & check smart birthday/streak alerts when returning to cafe
+  useEffect(() => {
+    if (!loyaltyMember?.id) return;
+    api.fetchLoyaltyMember(loyaltyMember.id).then((res) => {
+      if (!res) return;
+      setLoyaltyMember(res.member);
+      setLoyaltyConfig(res.loyaltyConfig);
+      setLoyaltyNotifications(res.notifications);
+      setBirthdayStatus(res.birthdayStatus);
+      if (res.birthdayStatus.isBirthdayNear) {
+        setToast(
+          res.birthdayStatus.isBirthdayToday
+            ? `🎂 Joyeux Anniversaire ${res.member.name} ! Cadeau prêt dans Wallet.`
+            : `🎂 Anniversaire proche : ${res.loyaltyConfig.birthdayGiftTitle}`
+        );
+        setTimeout(() => setToast(null), 4500);
+      }
+    });
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [loyaltyMember?.id]);
 
   useEffect(() => {
     try {
@@ -119,9 +175,21 @@ export function App() {
     }
   }, [tableNumber]);
 
+  useEffect(() => {
+    try {
+      if (latestOrder) {
+        localStorage.setItem(LS_ACTIVE_ORDER_KEY, JSON.stringify(latestOrder));
+      } else {
+        localStorage.removeItem(LS_ACTIVE_ORDER_KEY);
+      }
+    } catch {
+      // ignore
+    }
+  }, [latestOrder]);
+
   const showToast = (msg: string) => {
     setToast(msg);
-    setTimeout(() => setToast(null), 2000);
+    setTimeout(() => setToast(null), 2400);
   };
 
   const extraItems = useMemo(() => {
@@ -237,7 +305,18 @@ export function App() {
       note: orderNote,
       subtotal,
       total: subtotal,
+      memberId: loyaltyMember?.id,
     });
+
+    if (created.loyaltyAwarded) {
+      setLoyaltyMember(created.loyaltyAwarded.member);
+      api.saveLocalLoyaltyMember(created.loyaltyAwarded.member);
+      setLastEarnedPoints(created.loyaltyAwarded.pointsEarned);
+      setJustAwardedStamp(true);
+      setTimeout(() => setJustAwardedStamp(false), 6000);
+    } else {
+      setLastEarnedPoints(0);
+    }
 
     setLatestOrder(created);
     setCart([]);
@@ -252,66 +331,87 @@ export function App() {
     window.scrollTo({ top: 0, behavior: 'smooth' });
   };
 
+  const unreadNotifications = loyaltyNotifications.filter((n) => !n.read).length;
+
   return (
     <div className="min-h-[100dvh] relative">
       {/* Global Frosted Feedback Toast */}
       <AnimatePresence>
-        {toast && view !== 'admin' && view !== 'receipt' && (
+        {toast && view !== 'admin' && view !== 'receipt' && view !== 'wallet' && (
           <motion.div
             initial={{ opacity: 0, y: -18, scale: 0.9 }}
             animate={{ opacity: 1, y: 0, scale: 1 }}
             exit={{ opacity: 0, y: -14, scale: 0.9 }}
             transition={SPRING_BOUNCY}
-            className="fixed top-4 left-1/2 -translate-x-1/2 z-[60] px-4 py-2 rounded-full bg-[#003F2F]/92 backdrop-blur-xl text-[#DFAF71] text-xs font-bold shadow-xl flex items-center gap-2 pointer-events-none"
+            className="fixed top-4 left-1/2 -translate-x-1/2 z-[60] px-4 py-2 rounded-full bg-[#003F2F]/92 backdrop-blur-xl text-[#DFAF71] text-xs font-bold shadow-xl flex items-center gap-2 pointer-events-none max-w-[92vw] text-center"
           >
-            <Check className="w-3.5 h-3.5 text-[#61CE70]" />
-            <span>{toast}</span>
+            <Check className="w-3.5 h-3.5 text-[#61CE70] shrink-0" />
+            <span className="truncate">{toast}</span>
           </motion.div>
         )}
       </AnimatePresence>
 
-      {/* Main View Router */}
+      {/* Main View Router with Skeleton Loaders */}
       <AnimatePresence mode="wait">
-        {view === 'home' && (
-          <HomeView
-            store={store}
-            categories={categories}
-            items={items}
-            tableNumber={tableNumber}
-            serviceMode={serviceMode}
-            cart={cart}
-            favorites={favorites}
-            onToggleFavorite={toggleFavorite}
-            onSelectItem={setSelectedItem}
-            onQuickAdd={quickAdd}
-            onGoToBrowse={(catId, focusSearch) => {
-              if (catId) setActiveCategoryId(catId);
-              if (focusSearch) setFocusSearchTrigger((n) => n + 1);
-              navigateTo('browse');
-            }}
-            onOpenTablePicker={() => setTablePickerOpen(true)}
-            onOpenDrawer={() => setDrawerOpen(true)}
-          />
-        )}
+        {view === 'home' &&
+          (initialLoading ? (
+            <HomeSkeleton />
+          ) : (
+            <HomeView
+              store={store}
+              categories={categories}
+              items={items}
+              tableNumber={tableNumber}
+              serviceMode={serviceMode}
+              cart={cart}
+              favorites={favorites}
+              loyaltyMember={loyaltyMember}
+              unreadNotifications={unreadNotifications}
+              justAwardedStamp={justAwardedStamp}
+              activeOrder={latestOrder}
+              onToggleFavorite={toggleFavorite}
+              onSelectItem={setSelectedItem}
+              onQuickAdd={quickAdd}
+              onGoToBrowse={(catId, focusSearch) => {
+                if (catId) setActiveCategoryId(catId);
+                if (focusSearch) setFocusSearchTrigger((n) => n + 1);
+                navigateTo('browse');
+              }}
+              onOpenTablePicker={() => setTablePickerOpen(true)}
+              onOpenDrawer={() => setDrawerOpen(true)}
+              onOpenWifi={() => setWifiModalOpen(true)}
+              onOpenWaiterCall={() => setWaiterModalOpen(true)}
+              onOpenWallet={() => navigateTo('wallet')}
+              onOpenTracking={() => navigateTo('tracking')}
+            />
+          ))}
 
-        {view === 'browse' && (
-          <BrowseView
-            store={store}
-            categories={categories}
-            items={items}
-            activeCategoryId={activeCategoryId}
-            onChangeCategory={setActiveCategoryId}
-            focusSearchTrigger={focusSearchTrigger}
-            cart={cart}
-            favorites={favorites}
-            onToggleFavorite={toggleFavorite}
-            onSelectItem={setSelectedItem}
-            onQuickAdd={quickAdd}
-            onQuickDecrement={quickDecrement}
-            onBackHome={() => navigateTo('home')}
-            onOpenCart={() => navigateTo('cart')}
-          />
-        )}
+        {view === 'browse' &&
+          (initialLoading ? (
+            <BrowseSkeleton />
+          ) : (
+            <BrowseView
+              store={store}
+              categories={categories}
+              items={items}
+              activeCategoryId={activeCategoryId}
+              onChangeCategory={setActiveCategoryId}
+              focusSearchTrigger={focusSearchTrigger}
+              cart={cart}
+              favorites={favorites}
+              loyaltyMember={loyaltyMember}
+              justAwardedStamp={justAwardedStamp}
+              onToggleFavorite={toggleFavorite}
+              onSelectItem={setSelectedItem}
+              onQuickAdd={quickAdd}
+              onQuickDecrement={quickDecrement}
+              onBackHome={() => navigateTo('home')}
+              onOpenCart={() => navigateTo('cart')}
+              onOpenWifi={() => setWifiModalOpen(true)}
+              onOpenWaiterCall={() => setWaiterModalOpen(true)}
+              onOpenWallet={() => navigateTo('wallet')}
+            />
+          ))}
 
         {view === 'cart' && (
           <CartView
@@ -336,6 +436,8 @@ export function App() {
           <ReceiptScreen
             order={latestOrder}
             store={store}
+            pointsEarned={lastEarnedPoints}
+            onTrackOrder={() => navigateTo('tracking')}
             onNewOrder={() => {
               setLatestOrder(null);
               navigateTo(APP_MODE === 'admin' ? 'admin' : 'browse');
@@ -343,6 +445,46 @@ export function App() {
             onBackToMenu={() => navigateTo(APP_MODE === 'admin' ? 'admin' : 'home')}
           />
         )}
+
+        {view === 'tracking' && latestOrder && (
+          <OrderTrackingView
+            order={latestOrder}
+            store={store}
+            member={loyaltyMember}
+            pointsEarned={lastEarnedPoints}
+            onOrderUpdated={setLatestOrder}
+            onOpenWallet={() => navigateTo('wallet')}
+            onOpenWaiterCall={() => setWaiterModalOpen(true)}
+            onNewOrder={() => {
+              setLatestOrder(null);
+              navigateTo('browse');
+            }}
+            onBackToMenu={() => navigateTo('home')}
+          />
+        )}
+
+        {view === 'wallet' &&
+          (initialLoading ? (
+            <WalletSkeleton />
+          ) : (
+            <WalletView
+              store={store}
+              loyaltyConfig={loyaltyConfig}
+              member={loyaltyMember}
+              notifications={loyaltyNotifications}
+              birthdayStatus={birthdayStatus}
+              justAwardedStamp={justAwardedStamp}
+              onSessionUpdate={(payload) => {
+                setLoyaltyMember(payload.member);
+                if (payload.loyaltyConfig) setLoyaltyConfig(payload.loyaltyConfig);
+                if (payload.notifications) setLoyaltyNotifications(payload.notifications);
+                if (payload.birthdayStatus !== undefined) {
+                  setBirthdayStatus(payload.birthdayStatus);
+                }
+              }}
+              onBack={() => navigateTo('home')}
+            />
+          ))}
 
         {APP_MODE === 'admin' && view === 'admin' && (
           <AdminDashboard
@@ -374,7 +516,7 @@ export function App() {
         />
       )}
 
-      {/* Product Detail Modal (Screenshot 4) */}
+      {/* Product Detail Modal */}
       <ItemDetailSheet
         item={selectedItem}
         store={store}
@@ -386,14 +528,19 @@ export function App() {
         onAddToCart={addToCart}
       />
 
-      {/* Side Drawer & Table Picker */}
+      {/* Side Drawer & Table Picker & Café Utilities */}
       <SideDrawer
         open={drawerOpen}
         store={store}
         tableNumber={tableNumber}
         serviceMode={serviceMode}
+        loyaltyMember={loyaltyMember}
         onClose={() => setDrawerOpen(false)}
         onOpenTablePicker={() => setTablePickerOpen(true)}
+        onOpenWallet={() => navigateTo('wallet')}
+        onOpenWifi={() => setWifiModalOpen(true)}
+        onOpenWaiterCall={() => setWaiterModalOpen(true)}
+        onGoHome={() => navigateTo('home')}
         onGoBrowse={() => navigateTo('browse')}
       />
 
@@ -405,6 +552,17 @@ export function App() {
         onSelectTable={setTableNumber}
         onSelectMode={setServiceMode}
         onClose={() => setTablePickerOpen(false)}
+      />
+
+      <WifiModal open={wifiModalOpen} store={store} onClose={() => setWifiModalOpen(false)} />
+
+      <WaiterCallModal
+        open={waiterModalOpen}
+        store={store}
+        tableNumber={tableNumber}
+        onChangeTable={setTableNumber}
+        onClose={() => setWaiterModalOpen(false)}
+        onCalledSuccess={(reason) => showToast(`Serveur appelé (${reason})`)}
       />
     </div>
   );

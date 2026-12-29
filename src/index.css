@@ -106,3 +106,77 @@
 .safe-pb {
   padding-bottom: max(1rem, env(safe-area-inset-bottom));
 }
+
+@keyframes ckShimmer {
+  0% {
+    transform: translateX(-100%);
+  }
+  100% {
+    transform: translateX(100%);
+  }
+}
+
+.skeleton-shimmer {
+  position: relative;
+  overflow: hidden;
+  background: linear-gradient(135deg, rgba(0, 63, 47, 0.055) 0%, rgba(223, 175, 113, 0.1) 100%);
+}
+
+.skeleton-shimmer::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(
+    90deg,
+    transparent 0%,
+    rgba(255, 255, 255, 0.72) 48%,
+    rgba(255, 255, 255, 0.85) 50%,
+    transparent 100%
+  );
+  animation: ckShimmer 1.45s cubic-bezier(0.4, 0, 0.2, 1) infinite;
+}
+
+@keyframes ckGlint {
+  0% {
+    transform: translateX(-140%) rotate(18deg);
+  }
+  100% {
+    transform: translateX(220%) rotate(18deg);
+  }
+}
+
+.wallet-glint {
+  position: relative;
+  overflow: hidden;
+}
+
+.wallet-glint::before {
+  content: '';
+  position: absolute;
+  top: -40%;
+  left: -20%;
+  width: 48%;
+  height: 180%;
+  background: linear-gradient(
+    90deg,
+    transparent,
+    rgba(255, 255, 255, 0.18),
+    rgba(255, 255, 255, 0.04),
+    transparent
+  );
+  pointer-events: none;
+  animation: ckGlint 4.8s ease-in-out infinite;
+}
+
+.wallet-embossed-dark {
+  text-shadow:
+    0 1px 0 rgba(0, 0, 0, 0.36),
+    0 -0.5px 0 rgba(255, 255, 255, 0.14);
+}
+
+.wallet-embossed-light {
+  text-shadow:
+    0 1px 0 rgba(255, 255, 255, 0.45),
+    0 -0.5px 0 rgba(0, 0, 0, 0.12);
+}
+

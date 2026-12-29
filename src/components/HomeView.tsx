@@ -1,8 +1,11 @@
 import React from 'react';
 import { motion } from 'framer-motion';
 import {
+  BellRing,
   ChevronRight,
   Clock,
+  CreditCard,
+  Globe,
   Heart,
   Menu,
   Plus,
@@ -10,9 +13,32 @@ import {
   Sparkles,
   Star,
   UtensilsCrossed,
+  Wifi,
 } from 'lucide-react';
-import type { CartItem, Category, MenuItem, StoreConfig } from '../types';
+import type {
+  CartItem,
+  Category,
+  LoyaltyMember,
+  MenuItem,
+  OrderRecord,
+  StoreConfig,
+} from '../types';
 import { BouncyButton, SPRING_BOUNCY, formatDT, prettifyCategoryName } from './Bouncy';
+import { ShimmerImage } from './Skeletons';
+
+const InstagramIcon = () => (
+  <svg viewBox="0 0 24 24" className="w-4 h-4 fill-none stroke-current" strokeWidth="2">
+    <rect x="2" y="2" width="20" height="20" rx="5" ry="5" />
+    <path d="M16 11.37A4 4 0 1 1 12.63 8 4 4 0 0 1 16 11.37z" />
+    <line x1="17.5" y1="6.5" x2="17.51" y2="6.5" />
+  </svg>
+);
+
+const FacebookIcon = () => (
+  <svg viewBox="0 0 24 24" className="w-4 h-4 fill-current">
+    <path d="M13.5 22v-8h2.7l.4-3h-3.1V9.1c0-.9.3-1.5 1.5-1.5h1.7V4.9c-.3 0-1.3-.1-2.4-.1-2.4 0-4 1.4-4 4.1V11H7.5v3h2.8v8h3.2z" />
+  </svg>
+);
 
 interface HomeViewProps {
   store: StoreConfig;
@@ -22,12 +48,20 @@ interface HomeViewProps {
   serviceMode: 'table' | 'counter';
   cart: CartItem[];
   favorites: Set<string>;
+  loyaltyMember?: LoyaltyMember | null;
+  unreadNotifications?: number;
+  justAwardedStamp?: boolean;
+  activeOrder?: OrderRecord | null;
   onToggleFavorite: (id: string) => void;
   onSelectItem: (item: MenuItem) => void;
   onQuickAdd: (item: MenuItem) => void;
   onGoToBrowse: (categoryId?: string, focusSearch?: boolean) => void;
   onOpenTablePicker: () => void;
   onOpenDrawer: () => void;
+  onOpenWifi: () => void;
+  onOpenWaiterCall: () => void;
+  onOpenWallet: () => void;
+  onOpenTracking?: () => void;
 }
 
 export const HomeView: React.FC<HomeViewProps> = ({
@@ -38,12 +72,20 @@ export const HomeView: React.FC<HomeViewProps> = ({
   serviceMode,
   cart,
   favorites,
+  loyaltyMember,
+  unreadNotifications = 0,
+  justAwardedStamp = false,
+  activeOrder,
   onToggleFavorite,
   onSelectItem,
   onQuickAdd,
   onGoToBrowse,
   onOpenTablePicker,
   onOpenDrawer,
+  onOpenWifi,
+  onOpenWaiterCall,
+  onOpenWallet,
+  onOpenTracking,
 }) => {
   const visibleCategories = categories.filter((c) => c.visible);
   const availableItems = items.filter((i) => i.available);
@@ -58,6 +100,10 @@ export const HomeView: React.FC<HomeViewProps> = ({
   const getCartQty = (itemId: string) =>
     cart.filter((c) => c.itemId === itemId).reduce((sum, c) => sum + c.quantity, 0);
 
+  const fbUrl = store.facebookUrl || 'https://www.facebook.com/profile.php?id=61553492957028';
+  const igUrl = store.instagramUrl || 'https://www.instagram.com/clickairouanstore/';
+  const webUrl = store.websiteUrl || 'https://clickairouan.com';
+
   return (
     <motion.div
       key="home-view"
@@ -67,47 +113,180 @@ export const HomeView: React.FC<HomeViewProps> = ({
       transition={{ duration: 0.28, ease: [0.22, 1, 0.36, 1] }}
       className="pb-32"
     >
-      {/* Top Frosted Header (Screenshot 2 + Clickairouan Logo) */}
+      {/* Top Frosted Header (Social links + Brand Logo + Quick Search & Drawer) */}
       <header className="sticky top-0 z-30 glass-panel border-b border-[#003F2F]/6 px-4 sm:px-6 lg:px-10 py-3">
-        <div className="max-w-7xl mx-auto flex items-center justify-between gap-3">
-          <div className="flex items-center gap-3 min-w-0">
+        <div className="max-w-7xl mx-auto flex items-center justify-between gap-2">
+          <div className="flex items-center gap-2.5 min-w-0">
             <BouncyButton
               onClick={() => onGoToBrowse('ALL')}
-              className="flex items-center gap-2.5 text-left"
+              className="flex items-center gap-2 text-left shrink-0"
               aria-label="Accueil Clickairouan"
             >
               <img
                 src={store.logoUrl || '/images/brand/clickairouan-logo-horizontal.png'}
                 alt={store.name}
-                className="h-9 sm:h-10 w-auto object-contain drop-shadow-xs"
+                className="h-8 sm:h-10 w-auto object-contain drop-shadow-xs"
               />
             </BouncyButton>
-            <span className="hidden sm:inline-flex items-center gap-1.5 rounded-full bg-[#003F2F]/8 px-3 py-1 text-xs font-medium text-[#003F2F]">
+            <span className="hidden md:inline-flex items-center gap-1.5 rounded-full bg-[#003F2F]/8 px-3 py-1 text-xs font-medium text-[#003F2F]">
               <Clock className="w-3.5 h-3.5 text-[#BC7E34]" />
               {store.hours} • Sur place
             </span>
           </div>
 
-          <div className="flex items-center gap-2">
+          <div className="flex items-center gap-1.5 sm:gap-2 shrink-0">
+            {/* Click'airouan Official Social Links in Top Navbar */}
+            <a
+              href={igUrl}
+              target="_blank"
+              rel="noopener noreferrer"
+              className="w-9 h-9 rounded-full glass-card flex items-center justify-center text-[#003F2F] hover:text-[#6A1413] hover:scale-105 active:scale-90 transition-all"
+              aria-label="Instagram Click’airouan"
+              title="Instagram @clickairouanstore"
+            >
+              <InstagramIcon />
+            </a>
+            <a
+              href={fbUrl}
+              target="_blank"
+              rel="noopener noreferrer"
+              className="w-9 h-9 rounded-full glass-card flex items-center justify-center text-[#003F2F] hover:text-[#1877F2] hover:scale-105 active:scale-90 transition-all"
+              aria-label="Facebook Click’airouan"
+              title="Page Facebook Click’airouan"
+            >
+              <FacebookIcon />
+            </a>
+            <a
+              href={webUrl}
+              target="_blank"
+              rel="noopener noreferrer"
+              className="hidden sm:flex w-9 h-9 rounded-full glass-card items-center justify-center text-[#003F2F] hover:text-[#BC7E34] hover:scale-105 active:scale-90 transition-all"
+              aria-label="Site web clickairouan.com"
+              title="Boutique clickairouan.com"
+            >
+              <Globe className="w-4 h-4" />
+            </a>
+
             <BouncyButton
               onClick={() => onGoToBrowse('ALL', true)}
-              className="w-10 h-10 rounded-full glass-card flex items-center justify-center text-[#003F2F] hover:bg-white transition-colors"
+              className="w-9 h-9 sm:w-10 sm:h-10 rounded-full glass-card flex items-center justify-center text-[#003F2F] hover:bg-white transition-colors"
               aria-label="Rechercher"
             >
-              <Search className="w-4.5 h-4.5" />
+              <Search className="w-4 h-4 sm:w-4.5 sm:h-4.5" />
             </BouncyButton>
             <BouncyButton
               onClick={onOpenDrawer}
-              className="w-10 h-10 rounded-full glass-card flex items-center justify-center text-[#003F2F] hover:bg-white transition-colors"
-              aria-label="Menu & Administration"
+              className="w-9 h-9 sm:w-10 sm:h-10 rounded-full glass-card flex items-center justify-center text-[#003F2F] hover:bg-white transition-colors"
+              aria-label="Menu & Services"
             >
-              <Menu className="w-4.5 h-4.5" />
+              <Menu className="w-4 h-4 sm:w-4.5 sm:h-4.5" />
             </BouncyButton>
           </div>
         </div>
       </header>
 
-      <main className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-10 pt-5 space-y-7">
+      <main className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-10 pt-4 sm:pt-5 space-y-6 sm:space-y-7">
+        {/* Live Active Order Tracker Banner if customer placed an order */}
+        {activeOrder && onOpenTracking && (
+          <motion.div
+            initial={{ opacity: 0, y: -10 }}
+            animate={{ opacity: 1, y: 0 }}
+            transition={SPRING_BOUNCY}
+          >
+            <BouncyButton
+              onClick={onOpenTracking}
+              className="w-full rounded-[24px] bg-gradient-to-r from-[#003F2F] via-[#0B533F] to-[#1D352B] text-white p-3.5 px-4 flex items-center justify-between gap-3 shadow-lg shadow-[#003F2F]/20"
+            >
+              <div className="flex items-center gap-3 min-w-0">
+                <span className="w-2.5 h-2.5 rounded-full bg-[#61CE70] animate-ping shrink-0" />
+                <div className="text-left min-w-0">
+                  <div className="text-xs font-extrabold text-[#DFAF71] truncate">
+                    Commande #{activeOrder.orderNumber} ·{' '}
+                    {activeOrder.status === 'served'
+                      ? 'Prête / Servie ✓'
+                      : activeOrder.status === 'preparing'
+                      ? 'Préparation en cours…'
+                      : 'Reçue au comptoir'}
+                  </div>
+                  <div className="text-[11px] text-white/80">
+                    Appuyez pour suivre la préparation en direct
+                  </div>
+                </div>
+              </div>
+              <ChevronRight className="w-4.5 h-4.5 text-[#DFAF71] shrink-0" />
+            </BouncyButton>
+          </motion.div>
+        )}
+
+        {/* Quick In-Cafe Smart Strip: Animated Fidelity Wallet + Wi-Fi Reveal + Call Waiter */}
+        <section className="grid grid-cols-3 gap-2.5">
+          <BouncyButton
+            onClick={onOpenWallet}
+            className="relative glass-card rounded-[22px] p-2.5 sm:p-3 flex items-center gap-2.5 text-left border border-[#DFAF71]/40 overflow-hidden"
+          >
+            <motion.div
+              animate={
+                justAwardedStamp
+                  ? { scale: [1, 1.35, 0.92, 1.15, 1], rotate: [0, -14, 14, -6, 0] }
+                  : { rotate: [0, -3, 3, 0] }
+              }
+              transition={
+                justAwardedStamp
+                  ? { duration: 0.85 }
+                  : { repeat: Infinity, repeatDelay: 4.5, duration: 1.4 }
+              }
+              className="w-9 h-9 sm:w-10 sm:h-10 rounded-xl bg-gradient-to-br from-[#003F2F] via-[#2B3D2F] to-[#BC7E34] text-[#DFAF71] flex items-center justify-center shadow-md shrink-0 relative"
+            >
+              <CreditCard className="w-4.5 h-4.5" />
+              {(unreadNotifications > 0 || justAwardedStamp) && (
+                <span className="absolute -top-1 -right-1 w-2.5 h-2.5 rounded-full bg-[#61CE70] border border-white animate-pulse" />
+              )}
+            </motion.div>
+            <div className="min-w-0">
+              <div className="text-[11px] sm:text-xs font-extrabold text-[#003F2F] truncate">
+                Fidélité
+              </div>
+              <div className="text-[9.5px] sm:text-[10px] font-semibold text-[#BC7E34] truncate">
+                {loyaltyMember ? `${loyaltyMember.stamps}/10 ★ · ${loyaltyMember.points}p` : 'Club Pass'}
+              </div>
+            </div>
+          </BouncyButton>
+
+          <BouncyButton
+            onClick={onOpenWifi}
+            className="glass-card rounded-[22px] p-2.5 sm:p-3 flex items-center gap-2 text-left border border-[#003F2F]/8"
+          >
+            <div className="w-8.5 h-8.5 sm:w-10 sm:h-10 rounded-xl bg-[#003F2F]/10 text-[#003F2F] flex items-center justify-center shrink-0">
+              <Wifi className="w-4.5 h-4.5" />
+            </div>
+            <div className="min-w-0">
+              <div className="text-[11px] sm:text-xs font-extrabold text-[#003F2F] truncate">
+                Wi-Fi
+              </div>
+              <div className="text-[9.5px] sm:text-[10px] font-medium text-[#66706B] truncate">
+                Afficher QR
+              </div>
+            </div>
+          </BouncyButton>
+
+          <BouncyButton
+            onClick={onOpenWaiterCall}
+            className="glass-card rounded-[22px] p-2.5 sm:p-3 flex items-center gap-2.5 text-left border border-[#6A1413]/15"
+          >
+            <div className="w-9 h-9 sm:w-10 sm:h-10 rounded-xl bg-[#6A1413]/12 text-[#6A1413] flex items-center justify-center shrink-0">
+              <BellRing className="w-4.5 h-4.5" />
+            </div>
+            <div className="min-w-0">
+              <div className="text-[11px] sm:text-xs font-extrabold text-[#6A1413] truncate">
+                Serveur
+              </div>
+              <div className="text-[10px] font-medium text-[#66706B] truncate">
+                Table {tableNumber}
+              </div>
+            </div>
+          </BouncyButton>
+        </section>
+
         {/* Hero Greeting + Stat Row (Clone of Screenshot 2 top hero) */}
         <section className="space-y-5">
           <div className="flex flex-col sm:flex-row sm:items-end sm:justify-between gap-4">
@@ -167,7 +346,7 @@ export const HomeView: React.FC<HomeViewProps> = ({
               </div>
             </BouncyButton>
 
-            {/* Right: Overlapping Circular Category Avatars (Clone of "Your Swiped group" [FB][kio][23+]) */}
+            {/* Right: Overlapping Circular Category Avatars */}
             <BouncyButton
               onClick={() => onGoToBrowse('ALL')}
               className="flex flex-col items-end gap-1.5"
@@ -183,11 +362,11 @@ export const HomeView: React.FC<HomeViewProps> = ({
                     style={{ zIndex: 10 - idx }}
                   >
                     {cat.image ? (
-                      <img
+                      <ShimmerImage
                         src={cat.image}
                         alt={cat.name}
+                        wrapperClassName="w-full h-full"
                         className="w-full h-full object-cover"
-                        loading="lazy"
                       />
                     ) : (
                       <div className="w-full h-full flex items-center justify-center text-xs font-bold text-[#003F2F]">
@@ -266,11 +445,11 @@ export const HomeView: React.FC<HomeViewProps> = ({
                   <div className="relative w-[112px] sm:w-[122px] shrink-0 flex items-center justify-center">
                     <div className="w-full h-[132px] rounded-[20px] overflow-hidden bg-[#EFECE4] shadow-inner">
                       {item.image && (
-                        <img
+                        <ShimmerImage
                           src={item.image}
                           alt={item.name}
+                          wrapperClassName="w-full h-full"
                           className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-500"
-                          loading="lazy"
                         />
                       )}
                     </div>
@@ -315,11 +494,11 @@ export const HomeView: React.FC<HomeViewProps> = ({
                 >
                   <div className="w-11 h-11 rounded-[15px] overflow-hidden bg-[#ECE8DD] shrink-0">
                     {cat.image ? (
-                      <img
+                      <ShimmerImage
                         src={cat.image}
                         alt={cat.name}
+                        wrapperClassName="w-full h-full"
                         className="w-full h-full object-cover"
-                        loading="lazy"
                       />
                     ) : (
                       <div className="w-full h-full flex items-center justify-center text-xs font-bold text-[#003F2F]">
@@ -366,11 +545,11 @@ export const HomeView: React.FC<HomeViewProps> = ({
                 >
                   <div className="relative aspect-square rounded-[18px] overflow-hidden bg-[#F1EFE9] mb-2.5">
                     {item.image && (
-                      <img
+                      <ShimmerImage
                         src={item.image}
                         alt={item.name}
+                        wrapperClassName="w-full h-full"
                         className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-500"
-                        loading="lazy"
                       />
                     )}
                     <BouncyButton
@@ -436,7 +615,51 @@ export const HomeView: React.FC<HomeViewProps> = ({
             </BouncyButton>
           </div>
         </section>
+
+        {/* Social & Developer Footer Credit */}
+        <footer className="pt-4 pb-2 flex flex-col items-center gap-2 text-center">
+          <div className="flex items-center gap-3 text-xs text-[#66706B]">
+            <a
+              href={igUrl}
+              target="_blank"
+              rel="noopener noreferrer"
+              className="font-semibold text-[#003F2F] hover:text-[#BC7E34] transition-colors"
+            >
+              Instagram
+            </a>
+            <span>·</span>
+            <a
+              href={fbUrl}
+              target="_blank"
+              rel="noopener noreferrer"
+              className="font-semibold text-[#003F2F] hover:text-[#BC7E34] transition-colors"
+            >
+              Facebook
+            </a>
+            <span>·</span>
+            <a
+              href={webUrl}
+              target="_blank"
+              rel="noopener noreferrer"
+              className="font-semibold text-[#003F2F] hover:text-[#BC7E34] transition-colors"
+            >
+              clickairouan.com
+            </a>
+          </div>
+          <p className="text-[11px] text-[#66706B]/85">
+            Conçu & développé par{' '}
+            <a
+              href={store.developerUrl || 'https://aziz-tounsi.github.io/'}
+              target="_blank"
+              rel="noopener noreferrer"
+              className="font-bold text-[#003F2F] underline decoration-[#DFAF71] underline-offset-4 hover:text-[#BC7E34]"
+            >
+              {store.developerName || 'Aziz Tounsi'}
+            </a>
+          </p>
+        </footer>
       </main>
     </motion.div>
   );
 };
+
