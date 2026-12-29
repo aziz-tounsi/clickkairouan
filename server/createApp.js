@@ -1,9 +1,6 @@
 import crypto from 'node:crypto';
-import { createRequire } from 'node:module';
 import express from 'express';
-
-const require = createRequire(import.meta.url);
-const webpush = require('web-push');
+import * as webpush from 'web-push';
 
 const VAPID_PUBLIC_KEY = process.env.VAPID_PUBLIC_KEY || '';
 const VAPID_PRIVATE_KEY = process.env.VAPID_PRIVATE_KEY || '';
