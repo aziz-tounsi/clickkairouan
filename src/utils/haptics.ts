@@ -10,18 +10,6 @@ export function isIosDevice(): boolean {
   );
 }
 
-function hasNativeSwitchSupport(): boolean {
-  if (typeof document === 'undefined') return false;
-  try {
-    const probe = document.createElement('input') as HTMLInputElement & { switch?: boolean };
-    probe.type = 'checkbox';
-    probe.setAttribute('switch', '');
-    return 'switch' in probe && probe.switch === true;
-  } catch {
-    return false;
-  }
-}
-
 function clearPulseTimers(): void {
   if (activePulseTimers.length === 0) return;
   for (const id of activePulseTimers) {
@@ -59,7 +47,17 @@ function ensurePulseSwitchLabel(): HTMLLabelElement | null {
   input.setAttribute('switch', '');
   input.tabIndex = -1;
   input.setAttribute('aria-hidden', 'true');
-  input.setAttribute('style', 'display: none !important');
+  // Keep rendered with minimal opacity (never display:none or visibility:hidden) so iOS Safari can pulse the switch.
+  Object.assign(input.style, {
+    position: 'fixed',
+    top: '0',
+    left: '0',
+    width: '2px',
+    height: '2px',
+    margin: '0',
+    opacity: '0.001',
+    pointerEvents: 'none',
+  });
 
   label.appendChild(input);
   document.body.appendChild(label);
@@ -68,11 +66,13 @@ function ensurePulseSwitchLabel(): HTMLLabelElement | null {
   return pulseLabelEl;
 }
 
+let lastDragBuzzAt = 0;
+
 /**
  * Triggers real physical device vibration synchronously inside user gestures.
  * Uses Android/Chromium `navigator.vibrate(pattern)` natively and pulses an
  * iOS Safari `<label><input type="checkbox" switch /></label>` within Safari's
- * gesture activation window on older iOS versions where imperative label clicks work.
+ * gesture activation window on iOS builds where label clicks trigger Taptic feedback.
  */
 export function triggerDeviceHaptic(pattern: number | number[] = 32): boolean {
   try {
@@ -87,15 +87,22 @@ export function triggerDeviceHaptic(pattern: number | number[] = 32): boolean {
     const label = ensurePulseSwitchLabel();
     if (!label) return false;
 
-    clearPulseTimers();
-
     const segments = Array.isArray(pattern) ? pattern : [pattern];
     if (segments.length === 0) return false;
 
-    // Schedule pulses within Safari's ~820ms transient user-activation click grant.
+    // Single quick pulse avoids canceling any active burst timer unnecessarily.
+    if (segments.length === 1 && segments[0] <= 60) {
+      if (segments[0] <= 0) return false;
+      label.click();
+      return true;
+    }
+
+    clearPulseTimers();
+
+    // Schedule pulses within Safari's transient user-activation window.
     const pulseOffsets: number[] = [];
     let cursorMs = 0;
-    const PULSE_STEP_MS = 28;
+    const PULSE_STEP_MS = 32;
     const MAX_WINDOW_MS = 820;
 
     for (let i = 0; i < segments.length; i++) {
@@ -132,6 +139,19 @@ export function triggerDeviceHaptic(pattern: number | number[] = 32): boolean {
   } catch {
     return false;
   }
+}
+
+/**
+ * Throttled continuous tick used while dragging sliders or pulling the thermal receipt
+ * so steady motion emits rapid tactile pulses without overlapping/canceling active pulses.
+ */
+export function triggerDragHapticTick(minIntervalMs = 36, durationMs = 26): boolean {
+  const now = typeof performance !== 'undefined' ? performance.now() : Date.now();
+  if (now - lastDragBuzzAt < minIntervalMs) {
+    return false;
+  }
+  lastDragBuzzAt = now;
+  return triggerDeviceHaptic(durationMs);
 }
 
 export function stopDeviceHaptic(): void {
@@ -249,193 +269,30 @@ export interface DragHapticOptions {
   onTap?: () => void;
 }
 
-const dragInstances = new WeakMap<HTMLElement, DragHapticHandle>();
-
 /**
- * Attaches an invisible 400%-wide `<input type="checkbox" switch>` beneath the user's
- * touching finger on draggable controls (Cart confirm slider & Receipt tear ticket).
- * Flipping `left` between `-14%` and `-286%` forces UIKit's native switch under the
- * active finger to emit physical Taptic Engine bumps across drag thresholds on iOS.
+ * Provides non-blocking haptic pulses during drag interactions without placing an
+ * interactive native `<input switch>` overlay on top of draggable controls (which
+ * intercepts UIKit touch gestures and freezes drag movement on iOS Safari).
  */
 export function attachIosDragHaptic(
   element: HTMLElement | null | undefined,
   options: DragHapticOptions = {}
 ): DragHapticHandle {
   const noop = () => {};
-  if (!element || typeof window === 'undefined' || !isIosDevice() || !hasNativeSwitchSupport()) {
+  if (!element || typeof window === 'undefined') {
     return { trigger: noop, setDisabled: noop, destroy: noop };
   }
 
-  const existing = dragInstances.get(element);
-  if (existing) {
-    existing.setDisabled(Boolean(options.disabled));
-    return existing;
-  }
-
-  const prevInlinePosition = element.style.position;
-  const madeRelative = getComputedStyle(element).position === 'static';
-  if (madeRelative) {
-    element.style.position = 'relative';
-  }
-
-  const track = document.createElement('div');
-  track.setAttribute('data-haptic-drag', '');
-  track.setAttribute('aria-hidden', 'true');
-  Object.assign(track.style, {
-    position: 'absolute',
-    inset: '0',
-    borderRadius: 'inherit',
-    overflow: 'clip',
-    pointerEvents: 'none',
-    opacity: '0.01',
-    zIndex: '25',
-  });
-
-  const input = document.createElement('input');
-  input.type = 'checkbox';
-  input.setAttribute('switch', '');
-  input.tabIndex = -1;
-  input.setAttribute('aria-hidden', 'true');
-  Object.assign(input.style, {
-    position: 'absolute',
-    margin: '0',
-    top: '0',
-    left: '-14%',
-    width: '400%',
-    height: '100%',
-    direction: 'ltr',
-    pointerEvents: options.disabled ? 'none' : 'auto',
-    touchAction: 'none',
-  });
-  input.style.setProperty('-webkit-tap-highlight-color', 'transparent');
-
-  track.appendChild(input);
-  element.appendChild(track);
-
-  const controller = new AbortController();
-  const { signal } = controller;
-  let gesture: AbortController | undefined;
-  let started = 0;
-  let startX = 0;
-  let startY = 0;
-  let moved = false;
-  let side = false;
-  let flipped = false;
   let disabled = Boolean(options.disabled);
-  let timer: number | undefined;
-  let frame = 0;
-
-  function setSide(right: boolean) {
-    side = right;
-    input.style.left = right ? '-286%' : '-14%';
-  }
-
-  function cancel() {
-    gesture?.abort();
-    gesture = undefined;
-    window.clearTimeout(timer);
-    timer = undefined;
-  }
-
-  function flip() {
-    timer = undefined;
-    if (!gesture || disabled) return;
-    setSide(!side);
-    void input.getBoundingClientRect();
-    flipped = true;
-  }
-
-  function start(event: TouchEvent) {
-    if (disabled || !event.isTrusted || event.touches.length !== 1) return;
-    cancel();
-    cancelAnimationFrame(frame);
-    input.removeAttribute('switch');
-    input.setAttribute('switch', '');
-    setSide(input.checked);
-    started = performance.now();
-    startX = event.touches[0].clientX;
-    startY = event.touches[0].clientY;
-    moved = false;
-    flipped = false;
-
-    gesture = new AbortController();
-    const cancelOpts = { signal: gesture.signal, capture: true, passive: true };
-    document.addEventListener('touchstart', cancel, cancelOpts);
-    document.addEventListener('visibilitychange', cancel, cancelOpts);
-    window.addEventListener('blur', cancel, cancelOpts);
-  }
-
-  function move(event: TouchEvent) {
-    if (!gesture || moved || event.touches.length !== 1) return;
-    const dx = Math.abs(event.touches[0].clientX - startX);
-    const dy = Math.abs(event.touches[0].clientY - startY);
-    if (dx > 6 || dy > 6) {
-      moved = true;
-    }
-  }
-
-  function trigger() {
-    if (disabled || !gesture || timer !== undefined) return;
-    const wait = 180 - (performance.now() - started);
-    if (wait > 0) {
-      timer = window.setTimeout(flip, wait);
-    } else {
-      flip();
-    }
-  }
-
-  function end(event: TouchEvent) {
-    const isQuickTap = Boolean(gesture && event.type === 'touchend' && !moved && !flipped);
-    const didMove = Boolean(gesture && event.type === 'touchend' && (flipped || moved));
-
-    if (!didMove && !isQuickTap) {
-      if (event.cancelable) event.preventDefault();
-      input.removeAttribute('switch');
-    }
-
-    cancel();
-    cancelAnimationFrame(frame);
-
-    if (isQuickTap) {
-      options.onTap?.();
-    }
-
-    frame = requestAnimationFrame(() => {
-      input.setAttribute('switch', '');
-      setSide(input.checked);
-    });
-  }
-
-  const stopInputBubble = (event: MouseEvent) => {
-    event.stopPropagation();
-  };
-
-  input.addEventListener('click', stopInputBubble, { signal });
-  input.addEventListener('touchstart', start, { passive: true, signal });
-  input.addEventListener('touchmove', move, { passive: true, signal });
-  input.addEventListener('touchend', end, { passive: false, signal });
-  input.addEventListener('touchcancel', end, { passive: false, signal });
-
-  const handle: DragHapticHandle = {
-    trigger,
+  return {
+    trigger() {
+      if (!disabled) {
+        triggerDragHapticTick(34, 24);
+      }
+    },
     setDisabled(nextDisabled: boolean) {
       disabled = nextDisabled;
-      input.style.pointerEvents = nextDisabled ? 'none' : 'auto';
-      if (nextDisabled) cancel();
     },
-    destroy() {
-      if (signal.aborted) return;
-      controller.abort();
-      cancel();
-      cancelAnimationFrame(frame);
-      track.remove();
-      if (madeRelative && element.style.position === 'relative') {
-        element.style.position = prevInlinePosition;
-      }
-      dragInstances.delete(element);
-    },
+    destroy: noop,
   };
-
-  dragInstances.set(element, handle);
-  return handle;
 }

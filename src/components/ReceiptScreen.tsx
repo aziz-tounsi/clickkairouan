@@ -12,7 +12,7 @@ import {
 import type { AppLang, OrderRecord, StoreConfig } from '../types';
 import { BouncyButton, SPRING_BOUNCY, formatReceiptDT } from './Bouncy';
 import { localizeCurrency, localizeStoreCopy, useT } from '../i18n';
-import { attachIosDragHaptic, type DragHapticHandle, stopDeviceHaptic, triggerDeviceHaptic } from '../utils/haptics';
+import { stopDeviceHaptic, triggerDeviceHaptic, triggerDragHapticTick } from '../utils/haptics';
 
 interface ReceiptScreenProps {
   order: OrderRecord;
@@ -46,31 +46,25 @@ export const ReceiptScreen: React.FC<ReceiptScreenProps> = ({
   const [printing, setPrinting] = useState(true);
   const [reprintKey, setReprintKey] = useState(0);
   const dragHapticStepRef = React.useRef(0);
-  const paperSheetRef = React.useRef<HTMLDivElement | null>(null);
-  const dragHapticRef = React.useRef<DragHapticHandle | null>(null);
 
   React.useEffect(() => {
     setPrinting(true);
-    const timer = setTimeout(() => setPrinting(false), 950);
+    // Vibrate continuously during thermal printer paper roll feed
+    triggerDeviceHaptic([65, 24, 65, 24, 65, 24, 65, 24, 65, 24, 70]);
+    const printPulseId = window.setInterval(() => {
+      triggerDeviceHaptic([55, 24, 55, 24]);
+    }, 150);
+    const timer = window.setTimeout(() => {
+      window.clearInterval(printPulseId);
+      stopDeviceHaptic();
+      setPrinting(false);
+    }, 820);
     return () => {
-      clearTimeout(timer);
+      window.clearTimeout(timer);
+      window.clearInterval(printPulseId);
       stopDeviceHaptic();
     };
   }, [reprintKey]);
-
-  React.useEffect(() => {
-    if (fallen) return;
-    const handle = attachIosDragHaptic(paperSheetRef.current, { disabled: torn || printing });
-    dragHapticRef.current = handle;
-    return () => {
-      handle.destroy();
-      if (dragHapticRef.current === handle) dragHapticRef.current = null;
-    };
-  }, [fallen, reprintKey]);
-
-  React.useEffect(() => {
-    dragHapticRef.current?.setDisabled(torn || printing);
-  }, [torn, printing]);
 
   const dragY = useMotionValue(0);
   const dragX = useMotionValue(0);
@@ -90,8 +84,7 @@ export const ReceiptScreen: React.FC<ReceiptScreenProps> = ({
 
   const handleTearOff = () => {
     if (torn) return;
-    dragHapticRef.current?.trigger();
-    triggerDeviceHaptic([42, 35, 32]);
+    triggerDeviceHaptic([80, 24, 115, 24, 60]);
     setTorn(true);
     setTimeout(() => {
       setFallen(true);
@@ -99,7 +92,7 @@ export const ReceiptScreen: React.FC<ReceiptScreenProps> = ({
   };
 
   const handleReprint = () => {
-    triggerDeviceHaptic([42, 60, 42, 60, 42, 60, 42, 60, 55]);
+    triggerDeviceHaptic([60, 24, 60, 24, 60, 24, 70]);
     dragY.set(0);
     dragX.set(0);
     setTorn(false);
@@ -191,7 +184,6 @@ export const ReceiptScreen: React.FC<ReceiptScreenProps> = ({
           <AnimatePresence mode="wait">
             {!fallen ? (
               <motion.div
-                ref={paperSheetRef}
                 key={`receipt-${reprintKey}`}
                 initial={{ y: -330, opacity: 0.92, filter: 'blur(5px)' }}
                 animate={
@@ -206,42 +198,46 @@ export const ReceiptScreen: React.FC<ReceiptScreenProps> = ({
                       }
                     : {
                         y: 0,
-                        x: 0,
-                        rotate: 0,
                         opacity: 1,
                         filter: 'blur(0px)',
                         transition: {
-                          y: { duration: 0.95, ease: [0.16, 1, 0.3, 1] },
-                          filter: { duration: 0.85, ease: [0.22, 1, 0.36, 1] },
-                          opacity: { duration: 0.45 },
+                          y: { duration: 0.82, ease: [0.16, 1, 0.3, 1] },
+                          filter: { duration: 0.75, ease: [0.22, 1, 0.36, 1] },
+                          opacity: { duration: 0.4 },
                         },
                       }
                 }
-                drag={!torn && !printing}
-                dragConstraints={{ top: 0, bottom: 210, left: -24, right: 24 }}
-                dragElastic={{ top: 0.03, bottom: 0.25, left: 0.15, right: 0.15 }}
-                dragSnapToOrigin={!torn}
-                style={torn ? undefined : { y: dragY, x: dragX, rotate: tilt }}
-                onPointerDown={() => {
-                  dragHapticStepRef.current = 0;
-                  if (!torn && !printing) triggerDeviceHaptic(30);
-                }}
-                onDrag={(_e, info) => {
-                  const step = Math.floor(Math.max(0, info.offset.y) / 26);
-                  if (step > dragHapticStepRef.current) {
-                    dragHapticStepRef.current = step;
-                    dragHapticRef.current?.trigger();
-                    triggerDeviceHaptic(26);
-                  }
-                }}
-                onDragEnd={(_e, info) => {
-                  if (info.offset.y > 92 || info.velocity.y > 420) {
-                    handleTearOff();
-                  }
-                }}
-                whileDrag={{ cursor: 'grabbing' }}
-                className="w-[84%] max-w-[296px] cursor-grab active:cursor-grabbing touch-none select-none relative z-10"
+                className="w-[84%] max-w-[296px] relative z-10"
               >
+                <motion.div
+                  drag={!torn && !printing}
+                  dragConstraints={{ top: 0, bottom: 220, left: -24, right: 24 }}
+                  dragElastic={{ top: 0.03, bottom: 0.28, left: 0.15, right: 0.15 }}
+                  dragSnapToOrigin={!torn}
+                  style={
+                    torn
+                      ? { touchAction: 'none' }
+                      : { y: dragY, x: dragX, rotate: tilt, touchAction: 'none' }
+                  }
+                  onPointerDown={() => {
+                    dragHapticStepRef.current = 0;
+                    if (!torn && !printing) triggerDeviceHaptic(30);
+                  }}
+                  onDrag={(_e, info) => {
+                    const step = Math.floor(Math.max(0, info.offset.y) / 10);
+                    if (step !== dragHapticStepRef.current) {
+                      dragHapticStepRef.current = step;
+                      triggerDragHapticTick(34, 26);
+                    }
+                  }}
+                  onDragEnd={(_e, info) => {
+                    if (info.offset.y > 78 || info.velocity.y > 320) {
+                      handleTearOff();
+                    }
+                  }}
+                  whileDrag={{ cursor: 'grabbing' }}
+                  className="w-full cursor-grab active:cursor-grabbing touch-none select-none"
+                >
                 {/* Dynamic tear perforation indicator at printer mouth */}
                 <motion.div
                   style={{ height: tearGap, opacity: pullProgress }}
@@ -412,6 +408,7 @@ export const ReceiptScreen: React.FC<ReceiptScreenProps> = ({
                     fill="#F4F1EA"
                   />
                 </svg>
+                </motion.div>
               </motion.div>
             ) : (
               /* Post-Tear Confirmation Card after receipt falls away */
