@@ -149,7 +149,7 @@ export const ClientAuthView: React.FC<ClientAuthViewProps> = ({
                 setLoading(false);
                 setError(
                   lang === 'ar'
-                    ? 'تم إلغاء تسجيل الدخول عبر غوغل.'
+                    ? 'تم إلغاء تسجيل الدخول عبر Google.'
                     : lang === 'en'
                     ? 'Google authorization canceled.'
                     : 'Autorisation Google annulée.'
@@ -181,7 +181,7 @@ export const ClientAuthView: React.FC<ClientAuthViewProps> = ({
         setLoading(false);
         setOauthNotice(
           lang === 'ar'
-            ? 'تعذر فتح نافذة غوغل الآن. تأكد من السماح بالنوافذ المنبثقة أو استخدم البريد الإلكتروني أدناه.'
+            ? 'تعذر فتح نافذة Google الآن. تأكد من السماح بالنوافذ المنبثقة أو استخدم البريد الإلكتروني أدناه.'
             : lang === 'en'
             ? 'Google sign-in popup could not open right now. Allow popups or sign in via email below.'
             : 'La fenêtre Google n’a pas pu s’ouvrir. Autorisez les pop-ups ou utilisez votre e-mail ci-dessous.'
@@ -246,7 +246,7 @@ export const ClientAuthView: React.FC<ClientAuthViewProps> = ({
         } catch {
           setError(
             lang === 'ar'
-              ? 'تعذر الاتصال بحساب آبل.'
+              ? 'تعذر الاتصال بحساب Apple.'
               : lang === 'en'
               ? 'Apple Sign In canceled.'
               : 'Connexion Apple interrompue.'
@@ -261,7 +261,7 @@ export const ClientAuthView: React.FC<ClientAuthViewProps> = ({
 
     setOauthNotice(
       lang === 'ar'
-        ? 'يتطلب تسجيل الدخول الرسمي عبر آبل تفعيل خدمة Apple Developer. يمكنك الدخول عبر Google أو البريد الإلكتروني أدناه.'
+        ? 'يتطلب تسجيل الدخول الرسمي عبر Apple تفعيل خدمة Apple Developer. يمكنك الدخول عبر Google أو البريد الإلكتروني أدناه.'
         : lang === 'en'
         ? 'Native Sign in with Apple requires an Apple Developer Services ID. Use Google or your email below.'
         : 'La connexion Apple native nécessite un compte Apple Developer. Utilisez Google ou votre e-mail ci-dessous.'
@@ -423,12 +423,12 @@ export const ClientAuthView: React.FC<ClientAuthViewProps> = ({
               <p className="text-xs text-[#66706B] leading-relaxed pt-1">{t.authSubtitle}</p>
             </div>
             {member && switchingAccount && (
-              <BouncyButton
+              <BackButton
                 onClick={() => setSwitchingAccount(false)}
-                className="px-3 py-1.5 rounded-full bg-[#003F2F]/8 text-[#003F2F] text-[11px] font-bold shrink-0"
-              >
-                {t.backLabel}
-              </BouncyButton>
+                iconClassName="w-4 h-4"
+                aria-label={t.backLabel}
+                className="w-9 h-9 rounded-full bg-[#003F2F]/8 text-[#003F2F] flex items-center justify-center shrink-0"
+              />
             )}
           </div>
 

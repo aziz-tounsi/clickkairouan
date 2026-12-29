@@ -181,7 +181,11 @@ async function sendMarketingEmail({ to, subject, html, text }) {
   if (!info.configured || !to) return { sent: false, reason: 'not_configured' };
   const from =
     process.env.EMAIL_FROM ||
-    (process.env.SMTP_USER ? `Click'airouan <${process.env.SMTP_USER}>` : "Click'airouan <club@clickairouan.com>");
+    (info.provider === 'resend'
+      ? "Click'airouan <onboarding@resend.dev>"
+      : process.env.SMTP_USER
+      ? `Click'airouan <${process.env.SMTP_USER}>`
+      : "Click'airouan <club@clickairouan.com>");
 
   try {
     if (info.provider === 'resend') {

@@ -125,11 +125,10 @@ export const OrderTrackingView: React.FC<OrderTrackingViewProps> = ({
       <div className="flex items-center justify-between gap-3">
         <BackButton
           onClick={onBackToMenu}
-          iconClassName="w-4 h-4"
-          className="px-3.5 py-2 rounded-full glass-card flex items-center gap-1.5 text-xs font-bold text-[#003F2F]"
-        >
-          {t.navMenu}
-        </BackButton>
+          iconClassName="w-4.5 h-4.5"
+          aria-label={t.navMenu}
+          className="w-10 h-10 rounded-full glass-card flex items-center justify-center text-[#003F2F]"
+        />
 
         <span className="px-3.5 py-1.5 rounded-full bg-[#003F2F] text-[#DFAF71] text-xs font-extrabold tracking-wide shadow-sm">
           #{liveOrder.orderNumber} ·{' '}

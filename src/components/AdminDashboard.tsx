@@ -280,14 +280,31 @@ interface SortableSwipeArticleRowProps {
   currency: string;
   canDragReorder: boolean;
   sortMode: ItemSortMode;
+  isMenuOpen?: boolean;
+  isAnyOtherDragging?: boolean;
+  onDragStateChange?: (dragging: boolean) => void;
   onToggleAvailable: (item: MenuItem) => void;
   onOpenOptions: (item: MenuItem) => void;
+  onCloseMenu?: () => void;
+  onToggleBestseller: (item: MenuItem) => void;
+  onDuplicate: (item: MenuItem) => void;
   onEdit: (item: MenuItem) => void;
   onRequestDelete: (item: MenuItem) => void;
 }
 
 const ArticleSwipeSurface: React.FC<
-  SortableSwipeArticleRowProps & {
+  Pick<
+    SortableSwipeArticleRowProps,
+    | 'item'
+    | 'catName'
+    | 'currency'
+    | 'canDragReorder'
+    | 'sortMode'
+    | 'onToggleAvailable'
+    | 'onOpenOptions'
+    | 'onEdit'
+    | 'onRequestDelete'
+  > & {
     onStartVerticalDrag?: (e: React.PointerEvent) => void;
   }
 > = ({
@@ -455,6 +472,103 @@ const ArticleSwipeSurface: React.FC<
   );
 };
 
+const ArticleOptionsPopover: React.FC<{
+  item: MenuItem;
+  onClose: () => void;
+  onEdit: (item: MenuItem) => void;
+  onToggleBestseller: (item: MenuItem) => void;
+  onDuplicate: (item: MenuItem) => void;
+}> = ({ item, onClose, onEdit, onToggleBestseller, onDuplicate }) => (
+  <motion.div
+    initial={{ opacity: 0, scale: 0.9, y: -6, filter: 'blur(4px)' }}
+    animate={{ opacity: 1, scale: 1, y: 0, filter: 'blur(0px)' }}
+    exit={{ opacity: 0, scale: 0.9, y: -6, filter: 'blur(4px)' }}
+    transition={SPRING_BOUNCY}
+    style={{ transformOrigin: 'top right' }}
+    onClick={(e) => e.stopPropagation()}
+    data-testid="article-options-sheet"
+    className="absolute right-2 top-[calc(100%-6px)] z-[95] w-56 rounded-[24px] bg-[#FAF9F5] border border-[#003F2F]/16 shadow-[0_18px_40px_rgba(0,63,47,0.24)] p-2 space-y-1"
+  >
+    <div className="flex items-center justify-between gap-2 px-2 py-1 border-b border-[#003F2F]/8">
+      <span className="text-[10px] font-extrabold uppercase tracking-wider text-[#BC7E34] truncate">
+        {item.name}
+      </span>
+      <BouncyButton
+        type="button"
+        onClick={onClose}
+        aria-label="Fermer options"
+        className="w-6 h-6 rounded-full bg-[#003F2F]/8 text-[#003F2F] flex items-center justify-center shrink-0"
+      >
+        <X className="w-3.5 h-3.5" />
+      </BouncyButton>
+    </div>
+
+    <BouncyButton
+      type="button"
+      onClick={() => {
+        onClose();
+        onEdit(item);
+      }}
+      className="w-full px-3 py-2 rounded-full bg-[#003F2F] text-[#DFAF71] text-xs font-bold flex items-center gap-2.5"
+    >
+      <Pencil className="w-3.5 h-3.5 shrink-0" />
+      <span>Modifier</span>
+    </BouncyButton>
+
+    <BouncyButton
+      type="button"
+      onClick={() => {
+        onClose();
+        onToggleBestseller(item);
+      }}
+      className={`w-full px-3 py-2 rounded-full text-xs font-bold flex items-center gap-2.5 ${
+        item.isBestseller
+          ? 'bg-[#BC7E34] text-white'
+          : 'text-[#003F2F] hover:bg-[#003F2F]/8'
+      }`}
+    >
+      <Star
+        className={`w-3.5 h-3.5 shrink-0 ${
+          item.isBestseller ? 'fill-white' : 'text-[#BC7E34]'
+        }`}
+      />
+      <span>{item.isBestseller ? 'Retirer Best-seller' : 'Best-seller'}</span>
+    </BouncyButton>
+
+    <BouncyButton
+      type="button"
+      onClick={() => {
+        onClose();
+        onDuplicate(item);
+      }}
+      className="w-full px-3 py-2 rounded-full text-[#003F2F] hover:bg-[#003F2F]/8 text-xs font-bold flex items-center gap-2.5"
+    >
+      <Copy className="w-3.5 h-3.5 text-[#003F2F]/70 shrink-0" />
+      <span>Dupliquer</span>
+    </BouncyButton>
+  </motion.div>
+);
+
+const ArticlePopoverRow: React.FC<SortableSwipeArticleRowProps> = (props) => (
+  <div
+    className="relative"
+    style={{ zIndex: props.isMenuOpen ? 85 : 1 }}
+  >
+    <ArticleSwipeSurface {...props} />
+    <AnimatePresence>
+      {props.isMenuOpen && props.onCloseMenu && (
+        <ArticleOptionsPopover
+          item={props.item}
+          onClose={props.onCloseMenu}
+          onEdit={props.onEdit}
+          onToggleBestseller={props.onToggleBestseller}
+          onDuplicate={props.onDuplicate}
+        />
+      )}
+    </AnimatePresence>
+  </div>
+);
+
 const SortableArticleRow: React.FC<SortableSwipeArticleRowProps> = (props) => {
   const dragControls = useDragControls();
   const [isDragging, setIsDragging] = useState(false);
@@ -465,16 +579,45 @@ const SortableArticleRow: React.FC<SortableSwipeArticleRowProps> = (props) => {
       id={props.item.id}
       dragListener={false}
       dragControls={dragControls}
-      onDragStart={() => setIsDragging(true)}
-      onDragEnd={() => setIsDragging(false)}
-      whileDrag={{ scale: 1.025, boxShadow: '0 24px 48px rgba(0,63,47,0.24)' }}
-      style={{ position: 'relative', zIndex: isDragging ? 90 : 1 }}
+      onDragStart={() => {
+        setIsDragging(true);
+        props.onDragStateChange?.(true);
+      }}
+      onDragEnd={() => {
+        setIsDragging(false);
+        props.onDragStateChange?.(false);
+      }}
+      whileDrag={{ scale: 1.03, boxShadow: '0 24px 48px rgba(0,63,47,0.28)' }}
+      style={{
+        position: 'relative',
+        zIndex: isDragging ? 95 : props.isMenuOpen ? 85 : 1,
+      }}
       className="list-none"
     >
-      <ArticleSwipeSurface
-        {...props}
-        onStartVerticalDrag={(e) => dragControls.start(e)}
-      />
+      <motion.div
+        animate={{
+          filter: !isDragging && props.isAnyOtherDragging ? 'blur(2.5px)' : 'blur(0px)',
+          opacity: !isDragging && props.isAnyOtherDragging ? 0.56 : 1,
+        }}
+        transition={{ duration: 0.16 }}
+      >
+        <ArticleSwipeSurface
+          {...props}
+          onStartVerticalDrag={(e) => dragControls.start(e)}
+        />
+      </motion.div>
+
+      <AnimatePresence>
+        {props.isMenuOpen && props.onCloseMenu && (
+          <ArticleOptionsPopover
+            item={props.item}
+            onClose={props.onCloseMenu}
+            onEdit={props.onEdit}
+            onToggleBestseller={props.onToggleBestseller}
+            onDuplicate={props.onDuplicate}
+          />
+        )}
+      </AnimatePresence>
     </Reorder.Item>
   );
 };
@@ -482,10 +625,28 @@ const SortableArticleRow: React.FC<SortableSwipeArticleRowProps> = (props) => {
 const SortableCategoryRow: React.FC<{
   cat: Category;
   count: number;
+  isMenuOpen?: boolean;
+  isAnyOtherDragging?: boolean;
+  onDragStateChange?: (dragging: boolean) => void;
   onToggleVisible: (c: Category) => void;
   onOpenOptions: (c: Category) => void;
+  onCloseMenu?: () => void;
+  onMoveCategory: (c: Category, dir: -1 | 1) => void;
+  onDeleteCategory: (c: Category) => void;
   onEdit: (c: Category) => void;
-}> = ({ cat, count, onToggleVisible, onOpenOptions, onEdit }) => {
+}> = ({
+  cat,
+  count,
+  isMenuOpen,
+  isAnyOtherDragging,
+  onDragStateChange,
+  onToggleVisible,
+  onOpenOptions,
+  onCloseMenu,
+  onMoveCategory,
+  onDeleteCategory,
+  onEdit,
+}) => {
   const dragControls = useDragControls();
   const [isDragging, setIsDragging] = useState(false);
 
@@ -495,13 +656,24 @@ const SortableCategoryRow: React.FC<{
       id={cat.id}
       dragListener={false}
       dragControls={dragControls}
-      onDragStart={() => setIsDragging(true)}
-      onDragEnd={() => setIsDragging(false)}
-      whileDrag={{ scale: 1.025, boxShadow: '0 22px 44px rgba(0,63,47,0.22)' }}
-      style={{ position: 'relative', zIndex: isDragging ? 90 : 1 }}
+      onDragStart={() => {
+        setIsDragging(true);
+        onDragStateChange?.(true);
+      }}
+      onDragEnd={() => {
+        setIsDragging(false);
+        onDragStateChange?.(false);
+      }}
+      whileDrag={{ scale: 1.03, boxShadow: '0 24px 48px rgba(0,63,47,0.28)' }}
+      style={{ position: 'relative', zIndex: isDragging ? 95 : isMenuOpen ? 85 : 1 }}
       className="list-none"
     >
-      <div
+      <motion.div
+        animate={{
+          filter: !isDragging && isAnyOtherDragging ? 'blur(2.5px)' : 'blur(0px)',
+          opacity: !isDragging && isAnyOtherDragging ? 0.56 : 1,
+        }}
+        transition={{ duration: 0.16 }}
         className={`glass-card rounded-[24px] p-3 flex items-center gap-2.5 bg-[#FAF9F5] ${
           !cat.visible ? 'opacity-65' : ''
         }`}
@@ -575,7 +747,85 @@ const SortableCategoryRow: React.FC<{
             </motion.span>
           </BouncyButton>
         </div>
-      </div>
+      </motion.div>
+
+      <AnimatePresence>
+        {isMenuOpen && onCloseMenu && (
+          <motion.div
+            initial={{ opacity: 0, scale: 0.9, y: -6, filter: 'blur(4px)' }}
+            animate={{ opacity: 1, scale: 1, y: 0, filter: 'blur(0px)' }}
+            exit={{ opacity: 0, scale: 0.9, y: -6, filter: 'blur(4px)' }}
+            transition={SPRING_BOUNCY}
+            style={{ transformOrigin: 'top right' }}
+            onClick={(e) => e.stopPropagation()}
+            data-testid="category-options-sheet"
+            className="absolute right-2 top-[calc(100%-6px)] z-[95] w-56 rounded-[24px] bg-[#FAF9F5] border border-[#003F2F]/16 shadow-[0_18px_40px_rgba(0,63,47,0.24)] p-2 space-y-1"
+          >
+            <div className="flex items-center justify-between gap-2 px-2 py-1 border-b border-[#003F2F]/8">
+              <span className="text-[10px] font-extrabold uppercase tracking-wider text-[#BC7E34] truncate">
+                {cat.name}
+              </span>
+              <BouncyButton
+                type="button"
+                onClick={onCloseMenu}
+                aria-label="Fermer options catégorie"
+                className="w-6 h-6 rounded-full bg-[#003F2F]/8 text-[#003F2F] flex items-center justify-center shrink-0"
+              >
+                <X className="w-3.5 h-3.5" />
+              </BouncyButton>
+            </div>
+
+            <BouncyButton
+              type="button"
+              onClick={() => {
+                onCloseMenu();
+                onEdit(cat);
+              }}
+              className="w-full px-3 py-2 rounded-full bg-[#003F2F] text-[#DFAF71] text-xs font-bold flex items-center gap-2.5"
+            >
+              <Pencil className="w-3.5 h-3.5 shrink-0" />
+              <span>Modifier</span>
+            </BouncyButton>
+
+            <div className="grid grid-cols-2 gap-1">
+              <BouncyButton
+                type="button"
+                onClick={() => {
+                  onCloseMenu();
+                  onMoveCategory(cat, -1);
+                }}
+                className="px-2.5 py-2 rounded-full text-[#003F2F] hover:bg-[#003F2F]/8 text-[11px] font-bold flex items-center justify-center gap-1"
+              >
+                <ArrowUp className="w-3 h-3" />
+                Monter
+              </BouncyButton>
+              <BouncyButton
+                type="button"
+                onClick={() => {
+                  onCloseMenu();
+                  onMoveCategory(cat, 1);
+                }}
+                className="px-2.5 py-2 rounded-full text-[#003F2F] hover:bg-[#003F2F]/8 text-[11px] font-bold flex items-center justify-center gap-1"
+              >
+                <ArrowDown className="w-3 h-3" />
+                Descendre
+              </BouncyButton>
+            </div>
+
+            <BouncyButton
+              type="button"
+              onClick={() => {
+                onCloseMenu();
+                onDeleteCategory(cat);
+              }}
+              className="w-full px-3 py-2 rounded-full bg-[#6A1413]/10 text-[#6A1413] text-xs font-bold flex items-center gap-2.5"
+            >
+              <Trash2 className="w-3.5 h-3.5 shrink-0" />
+              <span>Supprimer</span>
+            </BouncyButton>
+          </motion.div>
+        )}
+      </AnimatePresence>
     </Reorder.Item>
   );
 };
@@ -645,6 +895,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
   const [isNewItem, setIsNewItem] = useState(false);
   const [confirmDeleteItem, setConfirmDeleteItem] = useState<MenuItem | null>(null);
   const [articleMenuItem, setArticleMenuItem] = useState<MenuItem | null>(null);
+  const [draggingArticleId, setDraggingArticleId] = useState<string | null>(null);
 
   useEffect(() => {
     if (editingItem) {
@@ -663,6 +914,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
   const [editingCat, setEditingCat] = useState<Partial<Category> | null>(null);
   const [isNewCat, setIsNewCat] = useState(false);
   const [catMenuCat, setCatMenuCat] = useState<Category | null>(null);
+  const [draggingCategoryId, setDraggingCategoryId] = useState<string | null>(null);
   const catReorderTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
   // Orders & Waiter calls state
@@ -699,7 +951,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
 
   // Clean Collapsible Settings Accordion + Password Change State
   const [storeDraft, setStoreDraft] = useState<StoreConfig>(store);
-  const [openSettingSection, setOpenSettingSection] = useState<SettingSectionId>('identity');
+  const [openSettingSection, setOpenSettingSection] = useState<SettingSectionId | null>('identity');
   const [pwdCurrent, setPwdCurrent] = useState('');
   const [pwdNew, setPwdNew] = useState('');
   const [pwdConfirm, setPwdConfirm] = useState('');
@@ -1542,22 +1794,21 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
       </AnimatePresence>
 
       {/* Sticky Top Admin Header (No Admin-to-Client Link!) */}
-      <header className="sticky top-0 z-30 glass-panel border-b border-[#003F2F]/8 px-4 sm:px-6 lg:px-10 py-3">
-        <div className="max-w-5xl mx-auto space-y-3">
-          <div className="flex items-center justify-between gap-2">
+      <header className="sticky top-0 z-30 px-3 sm:px-6 lg:px-10 pt-2.5 pb-1">
+        <div className="max-w-5xl mx-auto glass-panel rounded-[32px] border border-[#003F2F]/12 p-3 shadow-sm space-y-2.5">
+          <div className="flex items-center justify-between gap-2 px-1">
             <div className="flex items-center gap-2.5 min-w-0">
               {tab !== 'items' ? (
                 <BackButton
                   onClick={() => setTab('items')}
-                  iconClassName="w-3.5 h-3.5"
-                  className="px-3 py-1.5 rounded-full glass-card border border-[#003F2F]/20 text-xs font-bold text-[#003F2F] flex items-center gap-1 shrink-0"
-                >
-                  Articles
-                </BackButton>
+                  iconClassName="w-4 h-4"
+                  aria-label="Retour aux articles"
+                  className="w-10 h-10 rounded-full glass-card border border-[#003F2F]/20 text-[#003F2F] flex items-center justify-center shrink-0"
+                />
               ) : (
                 <div className="px-3 py-1.5 rounded-full bg-[#003F2F] text-[#DFAF71] text-xs font-bold flex items-center gap-1.5 shrink-0">
                   <Sparkles className="w-3.5 h-3.5" />
-                  Admin Studio
+                  Admin
                 </div>
               )}
               <div className="min-w-0">
@@ -1573,7 +1824,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                   )}
                 </div>
                 <p className="text-[11px] text-[#66706B] truncate">
-                  {optItems.length} articles · {optCategories.length} catégories
+                  {optItems.length} art. · {optCategories.length} cat.
                 </p>
               </div>
             </div>
@@ -1638,8 +1889,8 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
             </div>
           </div>
 
-          {/* 5 Mobile-First Segmented Navigation Tabs */}
-          <div className="grid grid-cols-5 gap-1 bg-[#003F2F]/6 p-1 rounded-[22px]">
+          {/* 5 Mobile-First Segmented Navigation Tabs (Full Pill Track & Active Pills) */}
+          <div className="grid grid-cols-5 gap-1 bg-[#003F2F]/7 p-1.5 rounded-full">
             {(
               [
                 ['items', 'Articles', Layers],
@@ -1655,7 +1906,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                 <BouncyButton
                   key={key}
                   onClick={() => setTab(key)}
-                  className={`relative py-2 px-1 rounded-[18px] text-[10px] sm:text-xs font-bold flex flex-col sm:flex-row items-center justify-center gap-0.5 sm:gap-1.5 transition-all ${
+                  className={`relative py-2 px-1 rounded-full text-[10px] sm:text-xs font-bold flex flex-col sm:flex-row items-center justify-center gap-0.5 sm:gap-1.5 transition-all ${
                     active
                       ? 'bg-[#003F2F] text-[#DFAF71] shadow-md'
                       : 'text-[#003F2F]/70 hover:text-[#003F2F]'
@@ -1671,7 +1922,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                   </motion.span>
                   <span className="truncate">{label}</span>
                   {pendingWaiters > 0 && (
-                    <span className="absolute top-1 right-1 w-2 h-2 rounded-full bg-[#6A1413] animate-ping" />
+                    <span className="absolute top-1 right-1.5 w-2 h-2 rounded-full bg-[#6A1413] animate-ping" />
                   )}
                 </BouncyButton>
               );
@@ -1843,8 +2094,20 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                       currency={store.currency}
                       canDragReorder
                       sortMode={itemSort}
+                      isMenuOpen={articleMenuItem?.id === item.id}
+                      isAnyOtherDragging={Boolean(
+                        draggingArticleId && draggingArticleId !== item.id
+                      )}
+                      onDragStateChange={(drag) =>
+                        setDraggingArticleId(drag ? item.id : null)
+                      }
                       onToggleAvailable={handleToggleAvailable}
-                      onOpenOptions={setArticleMenuItem}
+                      onOpenOptions={(it) =>
+                        setArticleMenuItem((prev) => (prev?.id === it.id ? null : it))
+                      }
+                      onCloseMenu={() => setArticleMenuItem(null)}
+                      onToggleBestseller={handleToggleBestseller}
+                      onDuplicate={handleDuplicateItem}
                       onEdit={(it) => {
                         setIsNewItem(false);
                         setEditingItem({ ...it });
@@ -1856,15 +2119,21 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
               ) : (
                 <div className="space-y-2.5">
                   {filteredItems.map((item) => (
-                    <ArticleSwipeSurface
+                    <ArticlePopoverRow
                       key={item.id}
                       item={item}
                       catName={catNameMap.get(item.categoryId) || 'Sans cat.'}
                       currency={store.currency}
                       canDragReorder={false}
                       sortMode={itemSort}
+                      isMenuOpen={articleMenuItem?.id === item.id}
                       onToggleAvailable={handleToggleAvailable}
-                      onOpenOptions={setArticleMenuItem}
+                      onOpenOptions={(it) =>
+                        setArticleMenuItem((prev) => (prev?.id === it.id ? null : it))
+                      }
+                      onCloseMenu={() => setArticleMenuItem(null)}
+                      onToggleBestseller={handleToggleBestseller}
+                      onDuplicate={handleDuplicateItem}
                       onEdit={(it) => {
                         setIsNewItem(false);
                         setEditingItem({ ...it });
@@ -1911,8 +2180,20 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                     key={cat.id}
                     cat={cat}
                     count={optItems.filter((i) => i.categoryId === cat.id).length}
+                    isMenuOpen={catMenuCat?.id === cat.id}
+                    isAnyOtherDragging={Boolean(
+                      draggingCategoryId && draggingCategoryId !== cat.id
+                    )}
+                    onDragStateChange={(drag) =>
+                      setDraggingCategoryId(drag ? cat.id : null)
+                    }
                     onToggleVisible={handleToggleCatVisible}
-                    onOpenOptions={setCatMenuCat}
+                    onOpenOptions={(c) =>
+                      setCatMenuCat((prev) => (prev?.id === c.id ? null : c))
+                    }
+                    onCloseMenu={() => setCatMenuCat(null)}
+                    onMoveCategory={handleMoveCategory}
+                    onDeleteCategory={handleDeleteCategory}
                     onEdit={(c) => {
                       setIsNewCat(false);
                       setEditingCat({ ...c });
@@ -2650,7 +2931,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                   <BouncyButton
                     type="button"
                     onClick={() =>
-                      setOpenSettingSection(openSettingSection === 'identity' ? 'hours' : 'identity')
+                      setOpenSettingSection(openSettingSection === 'identity' ? null : 'identity')
                     }
                     className="w-full px-4 py-3.5 flex items-center justify-between text-start"
                   >
@@ -2733,7 +3014,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                   <BouncyButton
                     type="button"
                     onClick={() =>
-                      setOpenSettingSection(openSettingSection === 'hours' ? 'wifi' : 'hours')
+                      setOpenSettingSection(openSettingSection === 'hours' ? null : 'hours')
                     }
                     className="w-full px-4 py-3.5 flex items-center justify-between text-start"
                   >
@@ -2792,18 +3073,18 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                             </label>
                           </div>
 
-                          <div className="rounded-[22px] bg-[#003F2F]/[0.03] border border-[#003F2F]/12 p-3 space-y-2 overflow-hidden">
-                            <div className="text-[11px] font-bold text-[#003F2F]">
+                          <div className="rounded-[24px] bg-[#003F2F]/[0.03] border border-[#003F2F]/12 p-2.5 sm:p-3 space-y-2.5 overflow-hidden">
+                            <div className="text-[11px] font-bold text-[#003F2F] px-1">
                               Planning Lun – Dim (touchez l’heure pour sélectionner)
                             </div>
-                            <div className="space-y-1.5">
+                            <div className="space-y-2.5">
                               {(storeDraft.weeklyHours || DEFAULT_WEEKLY_HOURS).map((day, dIdx) => (
                                 <div
                                   key={day.key}
                                   data-testid="timetable-row"
-                                  className="grid grid-cols-[34px_minmax(0,1fr)_minmax(0,1fr)_auto] items-center gap-1.5 text-xs w-full min-w-0"
+                                  className="grid grid-cols-[26px_minmax(0,1fr)_minmax(0,1fr)_auto] items-center gap-1.5 sm:gap-2 text-xs w-full min-w-0 px-2 py-2 rounded-[22px] bg-white/90 border border-[#003F2F]/10 shadow-2xs"
                                 >
-                                  <span className="font-bold text-[#003F2F] truncate">
+                                  <span className="font-extrabold text-[11px] text-[#003F2F] truncate">
                                     {DAY_LABELS_FR[day.key]}
                                   </span>
                                   <input
@@ -2819,7 +3100,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                                       };
                                       setStoreDraft({ ...storeDraft, weeklyHours: next });
                                     }}
-                                    className="min-w-0 w-full px-1 sm:px-2 py-1.5 rounded-2xl bg-white border border-[#003F2F]/22 text-[11px] font-bold text-center text-[#003F2F] cursor-pointer disabled:opacity-45"
+                                    className="min-w-0 w-full px-1.5 sm:px-2.5 py-1.5 rounded-full bg-[#FAF9F5] border border-[#003F2F]/20 text-[10px] sm:text-xs font-bold text-center text-[#003F2F] cursor-pointer disabled:opacity-45 [&::-webkit-calendar-picker-indicator]:p-0 [&::-webkit-calendar-picker-indicator]:m-0 [&::-webkit-calendar-picker-indicator]:w-3 [&::-webkit-calendar-picker-indicator]:h-3"
                                   />
                                   <input
                                     type="time"
@@ -2834,7 +3115,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                                       };
                                       setStoreDraft({ ...storeDraft, weeklyHours: next });
                                     }}
-                                    className="min-w-0 w-full px-1 sm:px-2 py-1.5 rounded-2xl bg-white border border-[#003F2F]/22 text-[11px] font-bold text-center text-[#003F2F] cursor-pointer disabled:opacity-45"
+                                    className="min-w-0 w-full px-1.5 sm:px-2.5 py-1.5 rounded-full bg-[#FAF9F5] border border-[#003F2F]/20 text-[10px] sm:text-xs font-bold text-center text-[#003F2F] cursor-pointer disabled:opacity-45 [&::-webkit-calendar-picker-indicator]:p-0 [&::-webkit-calendar-picker-indicator]:m-0 [&::-webkit-calendar-picker-indicator]:w-3 [&::-webkit-calendar-picker-indicator]:h-3"
                                   />
                                   <BouncyButton
                                     type="button"
@@ -2866,7 +3147,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                   <BouncyButton
                     type="button"
                     onClick={() =>
-                      setOpenSettingSection(openSettingSection === 'wifi' ? 'receipt' : 'wifi')
+                      setOpenSettingSection(openSettingSection === 'wifi' ? null : 'wifi')
                     }
                     className="w-full px-4 py-3.5 flex items-center justify-between text-start"
                   >
@@ -2964,7 +3245,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                   <BouncyButton
                     type="button"
                     onClick={() =>
-                      setOpenSettingSection(openSettingSection === 'receipt' ? 'security' : 'receipt')
+                      setOpenSettingSection(openSettingSection === 'receipt' ? null : 'receipt')
                     }
                     className="w-full px-4 py-3.5 flex items-center justify-between text-start"
                   >
@@ -3076,7 +3357,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                 <BouncyButton
                   type="button"
                   onClick={() =>
-                    setOpenSettingSection(openSettingSection === 'security' ? 'identity' : 'security')
+                    setOpenSettingSection(openSettingSection === 'security' ? null : 'security')
                   }
                   className="w-full px-4 py-3.5 flex items-center justify-between text-start"
                 >
@@ -3695,231 +3976,16 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
         )}
       </AnimatePresence>
 
-      {/* THREE-DOTS ARTICLE OPTIONS POPUP SHEET */}
-      <AnimatePresence>
-        {articleMenuItem && (
-          <motion.div
-            initial={{ opacity: 0 }}
-            animate={{ opacity: 1 }}
-            exit={{ opacity: 0 }}
-            onClick={() => setArticleMenuItem(null)}
-            className="fixed inset-0 z-[75] glass-overlay flex items-end sm:items-center justify-center sm:p-4"
-          >
-            <motion.div
-              initial={{ y: 40, scale: 0.94, opacity: 0 }}
-              animate={{ y: 0, scale: 1, opacity: 1 }}
-              exit={{ y: 40, scale: 0.94, opacity: 0 }}
-              transition={SPRING_BOUNCY}
-              onClick={(e) => e.stopPropagation()}
-              data-testid="article-options-sheet"
-              className="w-full sm:max-w-sm bg-[#FAF9F5] rounded-t-[32px] sm:rounded-[32px] border border-[#003F2F]/15 p-5 shadow-2xl space-y-3.5 safe-pb"
-            >
-              <div className="flex items-center justify-between gap-3">
-                <div className="flex items-center gap-3 min-w-0">
-                  <div className="w-12 h-12 rounded-2xl overflow-hidden bg-[#EFECE4] shrink-0">
-                    {articleMenuItem.image ? (
-                      <img
-                        src={articleMenuItem.image}
-                        alt={articleMenuItem.name}
-                        className="w-full h-full object-cover"
-                      />
-                    ) : (
-                      <div className="w-full h-full flex items-center justify-center text-[#003F2F]/40">
-                        <ImagePlus className="w-5 h-5" />
-                      </div>
-                    )}
-                  </div>
-                  <div className="min-w-0">
-                    <div className="text-[10px] font-extrabold uppercase tracking-wider text-[#BC7E34]">
-                      Options Article
-                    </div>
-                    <h3 className="text-sm font-extrabold text-[#003F2F] truncate">
-                      {articleMenuItem.name}
-                    </h3>
-                    <p className="text-xs font-bold text-[#66706B]">
-                      {formatDT(articleMenuItem.price, store.currency)}
-                    </p>
-                  </div>
-                </div>
-                <BouncyButton
-                  type="button"
-                  onClick={() => setArticleMenuItem(null)}
-                  className="w-8 h-8 rounded-full bg-[#003F2F]/10 text-[#003F2F] flex items-center justify-center shrink-0"
-                >
-                  <X className="w-4 h-4" />
-                </BouncyButton>
-              </div>
-
-              <div className="space-y-2 pt-1">
-                <BouncyButton
-                  type="button"
-                  onClick={() => {
-                    const target = articleMenuItem;
-                    setArticleMenuItem(null);
-                    setIsNewItem(false);
-                    setEditingItem({ ...target });
-                  }}
-                  className="w-full px-4 py-3 rounded-[22px] bg-[#003F2F] text-[#DFAF71] text-xs font-bold flex items-center gap-3 shadow-sm"
-                >
-                  <Pencil className="w-4 h-4 shrink-0" />
-                  <span>Modifier l’article</span>
-                </BouncyButton>
-
-                <BouncyButton
-                  type="button"
-                  onClick={() => {
-                    const target = articleMenuItem;
-                    setArticleMenuItem(null);
-                    handleToggleBestseller(target);
-                  }}
-                  className={`w-full px-4 py-3 rounded-[22px] text-xs font-bold flex items-center justify-between gap-3 ${
-                    articleMenuItem.isBestseller
-                      ? 'bg-[#BC7E34] text-white'
-                      : 'glass-card border border-[#003F2F]/12 text-[#003F2F]'
-                  }`}
-                >
-                  <span className="flex items-center gap-3">
-                    <Star
-                      className={`w-4 h-4 shrink-0 ${
-                        articleMenuItem.isBestseller ? 'fill-white' : 'text-[#BC7E34]'
-                      }`}
-                    />
-                    {articleMenuItem.isBestseller
-                      ? 'Retirer des Best-sellers'
-                      : 'Mettre en Best-seller'}
-                  </span>
-                </BouncyButton>
-
-                <BouncyButton
-                  type="button"
-                  onClick={() => {
-                    const target = articleMenuItem;
-                    setArticleMenuItem(null);
-                    handleDuplicateItem(target);
-                  }}
-                  className="w-full px-4 py-3 rounded-[22px] glass-card border border-[#003F2F]/12 text-[#003F2F] text-xs font-bold flex items-center gap-3"
-                >
-                  <Copy className="w-4 h-4 text-[#003F2F]/70 shrink-0" />
-                  <span>Dupliquer l’article</span>
-                </BouncyButton>
-              </div>
-            </motion.div>
-          </motion.div>
-        )}
-      </AnimatePresence>
-
-      {/* THREE-DOTS CATEGORY OPTIONS POPUP SHEET */}
-      <AnimatePresence>
-        {catMenuCat && (
-          <motion.div
-            initial={{ opacity: 0 }}
-            animate={{ opacity: 1 }}
-            exit={{ opacity: 0 }}
-            onClick={() => setCatMenuCat(null)}
-            className="fixed inset-0 z-[75] glass-overlay flex items-end sm:items-center justify-center sm:p-4"
-          >
-            <motion.div
-              initial={{ y: 40, scale: 0.94, opacity: 0 }}
-              animate={{ y: 0, scale: 1, opacity: 1 }}
-              exit={{ y: 40, scale: 0.94, opacity: 0 }}
-              transition={SPRING_BOUNCY}
-              onClick={(e) => e.stopPropagation()}
-              data-testid="category-options-sheet"
-              className="w-full sm:max-w-sm bg-[#FAF9F5] rounded-t-[32px] sm:rounded-[32px] border border-[#003F2F]/15 p-5 shadow-2xl space-y-3.5 safe-pb"
-            >
-              <div className="flex items-center justify-between gap-3">
-                <div className="flex items-center gap-3 min-w-0">
-                  <div className="w-12 h-12 rounded-2xl overflow-hidden bg-[#EFECE4] shrink-0">
-                    {catMenuCat.image ? (
-                      <img
-                        src={catMenuCat.image}
-                        alt={catMenuCat.name}
-                        className="w-full h-full object-cover"
-                      />
-                    ) : (
-                      <div className="w-full h-full flex items-center justify-center text-xs font-bold text-[#003F2F]">
-                        {catMenuCat.name.slice(0, 2)}
-                      </div>
-                    )}
-                  </div>
-                  <div className="min-w-0">
-                    <div className="text-[10px] font-extrabold uppercase tracking-wider text-[#BC7E34]">
-                      Options Catégorie
-                    </div>
-                    <h3 className="text-sm font-extrabold text-[#003F2F] truncate">
-                      {catMenuCat.name}
-                    </h3>
-                    <p className="text-xs font-bold text-[#66706B]">Ordre #{catMenuCat.order}</p>
-                  </div>
-                </div>
-                <BouncyButton
-                  type="button"
-                  onClick={() => setCatMenuCat(null)}
-                  className="w-8 h-8 rounded-full bg-[#003F2F]/10 text-[#003F2F] flex items-center justify-center shrink-0"
-                >
-                  <X className="w-4 h-4" />
-                </BouncyButton>
-              </div>
-
-              <div className="space-y-2 pt-1">
-                <BouncyButton
-                  type="button"
-                  onClick={() => {
-                    const target = catMenuCat;
-                    setCatMenuCat(null);
-                    setIsNewCat(false);
-                    setEditingCat({ ...target });
-                  }}
-                  className="w-full px-4 py-3 rounded-[22px] bg-[#003F2F] text-[#DFAF71] text-xs font-bold flex items-center gap-3 shadow-sm"
-                >
-                  <Pencil className="w-4 h-4 shrink-0" />
-                  <span>Modifier la catégorie</span>
-                </BouncyButton>
-
-                <div className="grid grid-cols-2 gap-2">
-                  <BouncyButton
-                    type="button"
-                    onClick={() => {
-                      const target = catMenuCat;
-                      setCatMenuCat(null);
-                      handleMoveCategory(target, -1);
-                    }}
-                    className="px-3 py-2.5 rounded-[20px] glass-card border border-[#003F2F]/12 text-[#003F2F] text-xs font-bold flex items-center justify-center gap-1.5"
-                  >
-                    <ArrowUp className="w-3.5 h-3.5" />
-                    Monter
-                  </BouncyButton>
-                  <BouncyButton
-                    type="button"
-                    onClick={() => {
-                      const target = catMenuCat;
-                      setCatMenuCat(null);
-                      handleMoveCategory(target, 1);
-                    }}
-                    className="px-3 py-2.5 rounded-[20px] glass-card border border-[#003F2F]/12 text-[#003F2F] text-xs font-bold flex items-center justify-center gap-1.5"
-                  >
-                    <ArrowDown className="w-3.5 h-3.5" />
-                    Descendre
-                  </BouncyButton>
-                </div>
-
-                <BouncyButton
-                  type="button"
-                  onClick={() => {
-                    const target = catMenuCat;
-                    setCatMenuCat(null);
-                    handleDeleteCategory(target);
-                  }}
-                  className="w-full px-4 py-3 rounded-[22px] bg-[#6A1413]/10 text-[#6A1413] text-xs font-bold flex items-center gap-3"
-                >
-                  <Trash2 className="w-4 h-4 shrink-0" />
-                  <span>Supprimer la catégorie</span>
-                </BouncyButton>
-              </div>
-            </motion.div>
-          </motion.div>
-        )}
-      </AnimatePresence>
+      {/* Transparent outside-click dismisser for compact card Three-Dots popovers */}
+      {(articleMenuItem || catMenuCat) && (
+        <div
+          className="fixed inset-0 z-[70]"
+          onClick={() => {
+            setArticleMenuItem(null);
+            setCatMenuCat(null);
+          }}
+        />
+      )}
     </motion.div>
   );
 };
