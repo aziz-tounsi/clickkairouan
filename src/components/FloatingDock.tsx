@@ -29,27 +29,29 @@ export const FloatingDock: React.FC<FloatingDockProps> = ({
 
   return (
     <div className="fixed bottom-4 left-0 right-0 z-40 flex flex-col items-center pointer-events-none px-4 safe-pb">
-      {/* Normalized hourglass / liquid-droplet pinch clipPath with true circular semicircle left/right pill ends */}
+      {/* Normalized top-dipped teardrop clipPath with straight pill bottom & circular left/right caps */}
       <svg width="0" height="0" className="absolute pointer-events-none" aria-hidden="true">
         <defs>
           <clipPath id="ck-hourglass-dock-clip" clipPathUnits="objectBoundingBox">
-            <path d="M 0.127 0 L 0.279 0 C 0.357 0, 0.389 0.339, 0.5 0.339 C 0.611 0.339, 0.643 0, 0.721 0 L 0.873 0 A 0.127 0.5 0 0 1 0.873 1 L 0.721 1 C 0.643 1, 0.611 0.661, 0.5 0.661 C 0.389 0.661, 0.357 1, 0.279 1 L 0.127 1 A 0.127 0.5 0 0 1 0.127 0 Z" />
+            <path d="M 0.127 0 L 0.279 0 C 0.357 0, 0.389 0.339, 0.5 0.339 C 0.611 0.339, 0.643 0, 0.721 0 L 0.873 0 A 0.127 0.5 0 0 1 0.873 1 L 0.127 1 A 0.127 0.5 0 0 1 0.127 0 Z" />
           </clipPath>
         </defs>
       </svg>
 
-      {/* Hourglass-pinched light frosted floating dock with ultra-round circular left/right pill caps */}
+      {/* Top-pinched frosted floating dock with straight pill bottom & heavy milky blur */}
       <nav
         aria-label="Navigation principale"
         className="pointer-events-auto relative rounded-full px-4 py-2.5 h-[62px] flex items-center justify-between gap-2 w-[244px] overflow-visible drop-shadow-[0_18px_36px_rgba(0,40,30,0.18)]"
       >
-        {/* Clipped frosted glass surface pinched inward under the + orb like a sand-timer / dot of water */}
+        {/* Clipped frosted glass surface with heavy backdrop blur */}
         <div
           aria-hidden="true"
-          className="absolute inset-0 pointer-events-none bg-white/88 backdrop-blur-[28px] backdrop-saturate-[200%]"
+          className="absolute inset-0 pointer-events-none bg-white/90 backdrop-blur-[44px] backdrop-saturate-[220%]"
           style={{
             clipPath: 'url(#ck-hourglass-dock-clip)',
             WebkitClipPath: 'url(#ck-hourglass-dock-clip)',
+            backdropFilter: 'blur(44px) saturate(220%)',
+            WebkitBackdropFilter: 'blur(44px) saturate(220%)',
           }}
         />
         <svg
@@ -59,9 +61,9 @@ export const FloatingDock: React.FC<FloatingDockProps> = ({
           className="absolute inset-0 w-full h-full pointer-events-none"
         >
           <path
-            d="M 31 1 L 68 1 C 87 1, 95 21, 122 21 C 149 21, 157 1, 176 1 L 213 1 A 30 30 0 0 1 213 61 L 176 61 C 157 61, 149 41, 122 41 C 95 41, 87 61, 68 61 L 31 61 A 30 30 0 0 1 31 1 Z"
-            fill="rgba(255, 255, 255, 0.30)"
-            stroke="rgba(255, 255, 255, 0.96)"
+            d="M 31 1 L 68 1 C 87 1, 95 21, 122 21 C 149 21, 157 1, 176 1 L 213 1 A 30 30 0 0 1 213 61 L 31 61 A 30 30 0 0 1 31 1 Z"
+            fill="rgba(255, 255, 255, 0.48)"
+            stroke="rgba(255, 255, 255, 0.98)"
             strokeWidth="1.6"
           />
         </svg>

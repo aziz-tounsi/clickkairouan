@@ -144,13 +144,24 @@ async function sendWebPushBatch(subscriptions, payload) {
 
 function getEmailProviderInfo() {
   const explicitFrom = String(process.env.EMAIL_FROM || '').trim();
-  if (process.env.RESEND_API_KEY) {
-    const fromAddress = explicitFrom || "Click'airouan <onboarding@resend.dev>";
+  const hasCustomResendFrom = Boolean(
+    process.env.RESEND_API_KEY && explicitFrom && !explicitFrom.includes('onboarding@resend.dev')
+  );
+  if (hasCustomResendFrom) {
     return {
       configured: true,
       provider: 'resend',
+      fromAddress: explicitFrom,
+      senderIsSandbox: false,
+    };
+  }
+  if (process.env.SMTP_USER && process.env.SMTP_PASS) {
+    const fromAddress = explicitFrom || `Click'airouan <${process.env.SMTP_USER}>`;
+    return {
+      configured: true,
+      provider: 'smtp',
       fromAddress,
-      senderIsSandbox: fromAddress.includes('onboarding@resend.dev'),
+      senderIsSandbox: false,
     };
   }
   if (process.env.SENDGRID_API_KEY) {
@@ -162,13 +173,13 @@ function getEmailProviderInfo() {
       senderIsSandbox: false,
     };
   }
-  if (process.env.SMTP_USER && process.env.SMTP_PASS) {
-    const fromAddress = explicitFrom || `Click'airouan <${process.env.SMTP_USER}>`;
+  if (process.env.RESEND_API_KEY) {
+    const fromAddress = explicitFrom || "Click'airouan <onboarding@resend.dev>";
     return {
       configured: true,
-      provider: 'smtp',
+      provider: 'resend',
       fromAddress,
-      senderIsSandbox: false,
+      senderIsSandbox: fromAddress.includes('onboarding@resend.dev'),
     };
   }
   return { configured: false, provider: 'none', fromAddress: '', senderIsSandbox: false };
