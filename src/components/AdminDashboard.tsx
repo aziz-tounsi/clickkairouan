@@ -251,8 +251,8 @@ function createSharedAudioCtx(): AudioContext | null {
 function createSonarAudioElement(): HTMLAudioElement | null {
   try {
     if (typeof window === 'undefined' || typeof Audio === 'undefined') return null;
-    const sampleRate = 16000;
-    const totalSamples = Math.floor(sampleRate * 0.65);
+    const sampleRate = 22050;
+    const totalSamples = Math.floor(sampleRate * 0.78);
     const buf = new ArrayBuffer(44 + totalSamples * 2);
     const view = new DataView(buf);
     const writeStr = (offset: number, s: string) => {
@@ -274,8 +274,9 @@ function createSonarAudioElement(): HTMLAudioElement | null {
 
     const tones = [
       { freq: 987.77, start: 0, dur: 0.22 },
-      { freq: 1318.51, start: 0.14, dur: 0.34 },
-      { freq: 987.77, start: 0.42, dur: 0.22 },
+      { freq: 1318.51, start: 0.14, dur: 0.30 },
+      { freq: 1567.98, start: 0.32, dur: 0.24 },
+      { freq: 1318.51, start: 0.52, dur: 0.24 },
     ];
     for (let i = 0; i < totalSamples; i += 1) {
       const t = i / sampleRate;
@@ -283,8 +284,12 @@ function createSonarAudioElement(): HTMLAudioElement | null {
       for (const tone of tones) {
         const dt = t - tone.start;
         if (dt >= 0 && dt <= tone.dur) {
-          const env = Math.min(1, dt / 0.015) * Math.exp((-dt * 5.2) / tone.dur);
-          sample += Math.sin(2 * Math.PI * tone.freq * dt) * env * 0.65;
+          const env = Math.min(1, dt / 0.012) * Math.exp((-dt * 4.5) / tone.dur);
+          sample +=
+            (Math.sin(2 * Math.PI * tone.freq * dt) +
+              0.25 * Math.sin(4 * Math.PI * tone.freq * dt)) *
+            env *
+            0.72;
         }
       }
       const clamped = Math.max(-1, Math.min(1, sample));
@@ -292,6 +297,7 @@ function createSonarAudioElement(): HTMLAudioElement | null {
     }
     const url = URL.createObjectURL(new Blob([buf], { type: 'audio/wav' }));
     const audio = new Audio(url);
+    audio.setAttribute('playsinline', 'true');
     audio.preload = 'auto';
     audio.volume = 1;
     return audio;
@@ -304,7 +310,9 @@ async function triggerSonarPulse(
   ctx: AudioContext | null,
   audioEl: HTMLAudioElement | null = null
 ): Promise<boolean> {
-  let played = false;
+  let ctxPlayed = false;
+  let elPlayed = false;
+
   if (ctx) {
     try {
       if (ctx.state === 'suspended') {
@@ -313,9 +321,10 @@ async function triggerSonarPulse(
       if (ctx.state === 'running') {
         const now = ctx.currentTime;
         const tones = [
-          { freq: 987.77, delay: 0, dur: 0.24 }, // B5
-          { freq: 1318.51, delay: 0.14, dur: 0.36 }, // E6
-          { freq: 987.77, delay: 0.42, dur: 0.22 }, // B5 repeat ping
+          { freq: 987.77, delay: 0, dur: 0.22 },
+          { freq: 1318.51, delay: 0.14, dur: 0.30 },
+          { freq: 1567.98, delay: 0.32, dur: 0.24 },
+          { freq: 1318.51, delay: 0.52, dur: 0.24 },
         ];
         tones.forEach(({ freq, delay, dur }) => {
           const osc = ctx.createOscillator();
@@ -323,29 +332,34 @@ async function triggerSonarPulse(
           osc.type = 'triangle';
           osc.frequency.setValueAtTime(freq, now + delay);
           gain.gain.setValueAtTime(0.0001, now + delay);
-          gain.gain.exponentialRampToValueAtTime(0.42, now + delay + 0.018);
+          gain.gain.exponentialRampToValueAtTime(0.55, now + delay + 0.015);
           gain.gain.exponentialRampToValueAtTime(0.0001, now + delay + dur);
           osc.connect(gain);
           gain.connect(ctx.destination);
           osc.start(now + delay);
           osc.stop(now + delay + dur + 0.02);
         });
-        played = true;
+        ctxPlayed = true;
       }
     } catch {
-      // fall through to HTMLAudioElement
+      // fall through
     }
   }
-  if (!played && audioEl) {
+
+  // Always drive HTMLAudioElement cleanly too for iOS/Android media session resilience
+  if (audioEl) {
     try {
+      audioEl.muted = false;
+      audioEl.volume = 1;
       audioEl.currentTime = 0;
       await audioEl.play();
-      played = true;
+      elPlayed = true;
     } catch {
-      // blocked by autoplay policy until gesture
+      // blocked until direct tap gesture
     }
   }
-  return played;
+
+  return ctxPlayed || elPlayed;
 }
 
 interface SortableSwipeArticleRowProps {
@@ -1111,8 +1125,18 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
   // Web Audio, WAV Fallback & Push Alerts
   const audioCtxRef = useRef<AudioContext | null>(null);
   const audioElRef = useRef<HTMLAudioElement | null>(null);
-  const [audioBlocked, setAudioBlocked] = useState(false);
+  const audioUnlockedRef = useRef(false);
+  const audioElPrimedRef = useRef(false);
+  const firingSonarRef = useRef(false);
+  const [audioBlocked, setAudioBlocked] = useState<boolean>(() => {
+    try {
+      return sessionStorage.getItem('ck_admin_unlocked') === '1';
+    } catch {
+      return false;
+    }
+  });
   const knownOrderIdsRef = useRef<Set<string>>(new Set());
+  const knownWaiterIdsRef = useRef<Set<string>>(new Set());
   const ordersBootedRef = useRef(false);
   const [soundEnabled, setSoundEnabled] = useState<boolean>(() => {
     try {
@@ -1237,27 +1261,94 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
     }, 6500);
   }, []);
 
-  // Unlock browser AudioContext & WAV fallback audio on ANY interaction in Admin Studio
-  const unlockAudioEngine = useCallback(() => {
+  // Unlock browser AudioContext & WAV fallback audio synchronously inside ANY mobile/desktop interaction
+  const unlockAudioEngine = useCallback((options?: { skipElPrime?: boolean }) => {
     if (!audioCtxRef.current) {
       audioCtxRef.current = createSharedAudioCtx();
     }
-    if (audioCtxRef.current?.state === 'suspended') {
-      audioCtxRef.current
-        .resume()
-        .then(() => setAudioBlocked(false))
-        .catch(() => {});
-    } else if (audioCtxRef.current?.state === 'running') {
-      setAudioBlocked(false);
+    const ctx = audioCtxRef.current;
+    if (ctx) {
+      if (ctx.state === 'suspended') {
+        void ctx
+          .resume()
+          .then(() => {
+            audioUnlockedRef.current = true;
+            setAudioBlocked(false);
+          })
+          .catch(() => {});
+      } else if (ctx.state === 'running') {
+        audioUnlockedRef.current = true;
+        setAudioBlocked(false);
+      }
+      // iOS Safari / Android Chrome requires starting an active WebAudio node inside a user gesture
+      try {
+        const now = ctx.currentTime;
+        const osc = ctx.createOscillator();
+        const gain = ctx.createGain();
+        osc.type = 'sine';
+        osc.frequency.setValueAtTime(440, now);
+        gain.gain.setValueAtTime(0.0001, now);
+        osc.connect(gain);
+        gain.connect(ctx.destination);
+        osc.start(now);
+        osc.stop(now + 0.015);
+      } catch {
+        // ignore unlock blip failure before first gesture
+      }
     }
+
     if (!audioElRef.current) {
       audioElRef.current = createSonarAudioElement();
+    }
+    const el = audioElRef.current;
+    if (el && !audioElPrimedRef.current && !options?.skipElPrime) {
+      audioElPrimedRef.current = true;
+      try {
+        el.muted = true;
+        el.volume = 0;
+        const p = el.play();
+        if (p && typeof p.then === 'function') {
+          void p
+            .then(() => {
+              if (!firingSonarRef.current) {
+                el.pause();
+                el.currentTime = 0;
+              }
+              el.muted = false;
+              el.volume = 1;
+              audioUnlockedRef.current = true;
+              setAudioBlocked(false);
+            })
+            .catch(() => {
+              audioElPrimedRef.current = false;
+              el.muted = false;
+              el.volume = 1;
+            });
+        }
+      } catch {
+        audioElPrimedRef.current = false;
+      }
     }
   }, []);
 
   const fireSonarNow = useCallback(async () => {
-    const ok = await triggerSonarPulse(audioCtxRef.current, audioElRef.current);
-    setAudioBlocked(!ok);
+    if (!audioCtxRef.current) {
+      audioCtxRef.current = createSharedAudioCtx();
+    }
+    if (!audioElRef.current) {
+      audioElRef.current = createSonarAudioElement();
+    }
+    firingSonarRef.current = true;
+    try {
+      const ok = await triggerSonarPulse(audioCtxRef.current, audioElRef.current);
+      if (ok) {
+        audioUnlockedRef.current = true;
+        audioElPrimedRef.current = true;
+      }
+      setAudioBlocked(!ok);
+    } finally {
+      firingSonarRef.current = false;
+    }
     if (typeof navigator !== 'undefined' && 'vibrate' in navigator) {
       try {
         navigator.vibrate([260, 100, 260, 100, 320]);
@@ -1269,15 +1360,15 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
 
   useEffect(() => {
     const handleUnlock = () => unlockAudioEngine();
-    window.addEventListener('pointerdown', handleUnlock, { passive: true });
-    window.addEventListener('touchstart', handleUnlock, { passive: true });
-    window.addEventListener('click', handleUnlock, { passive: true });
-    window.addEventListener('keydown', handleUnlock, { passive: true });
+    window.addEventListener('pointerdown', handleUnlock, { capture: true, passive: true });
+    window.addEventListener('touchstart', handleUnlock, { capture: true, passive: true });
+    window.addEventListener('click', handleUnlock, { capture: true, passive: true });
+    window.addEventListener('keydown', handleUnlock, { capture: true, passive: true });
     return () => {
-      window.removeEventListener('pointerdown', handleUnlock);
-      window.removeEventListener('touchstart', handleUnlock);
-      window.removeEventListener('click', handleUnlock);
-      window.removeEventListener('keydown', handleUnlock);
+      window.removeEventListener('pointerdown', handleUnlock, { capture: true });
+      window.removeEventListener('touchstart', handleUnlock, { capture: true });
+      window.removeEventListener('click', handleUnlock, { capture: true });
+      window.removeEventListener('keydown', handleUnlock, { capture: true });
     };
   }, [unlockAudioEngine]);
 
@@ -1325,9 +1416,9 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
   );
 
   const toggleSound = () => {
-    unlockAudioEngine();
     setSoundEnabled((prev) => {
       const next = !prev;
+      unlockAudioEngine({ skipElPrime: next });
       try {
         localStorage.setItem('ck_admin_sound', next ? '1' : '0');
       } catch {
@@ -1339,7 +1430,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
   };
 
   const enableAdminPush = async () => {
-    unlockAudioEngine();
+    unlockAudioEngine({ skipElPrime: true });
     void fireSonarNow();
     const res = await api.subscribeWebPush('admin_staff');
     setPushSubscribed(res.permission === 'granted');
@@ -1356,15 +1447,54 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
       try {
         const [list, calls] = await Promise.all([api.fetchOrders(), api.fetchWaiterCalls()]);
 
-        if (ordersBootedRef.current && soundEnabled) {
-          const hasBrandNewOrder = list.some(
+        if (ordersBootedRef.current) {
+          const newPendingOrders = list.filter(
             (o) => !knownOrderIdsRef.current.has(o.id) && o.status === 'pending'
           );
-          if (hasBrandNewOrder) {
-            void fireSonarNow();
+          const newPendingWaiters = calls.filter(
+            (c) => !knownWaiterIdsRef.current.has(c.id) && c.status === 'pending'
+          );
+
+          let rangThisPoll = false;
+          if (newPendingOrders.length > 0) {
+            try {
+              if (typeof Notification !== 'undefined' && Notification.permission === 'granted') {
+                const first = newPendingOrders[0];
+                new Notification(`Nouvelle commande #${first.orderNumber || first.id.slice(-4)}`, {
+                  body: `Table ${first.tableNumber} - ${first.items.reduce((s, it) => s + (it.quantity || 1), 0)} art. (${first.total.toFixed(2)} DT)`,
+                  tag: `ck-order-${first.id}`,
+                });
+              }
+            } catch {
+              // ignore Notification failure
+            }
+            if (soundEnabled) {
+              rangThisPoll = true;
+              void fireSonarNow();
+              window.setTimeout(() => {
+                void fireSonarNow();
+              }, 950);
+            }
+          }
+          if (newPendingWaiters.length > 0) {
+            try {
+              if (typeof Notification !== 'undefined' && Notification.permission === 'granted') {
+                const firstCall = newPendingWaiters[0];
+                new Notification(`Appel Serveur - Table ${firstCall.tableNumber}`, {
+                  body: 'Un client demande le serveur immédiatement.',
+                  tag: `ck-waiter-${firstCall.id}`,
+                });
+              }
+            } catch {
+              // ignore Notification failure
+            }
+            if (soundEnabled && !rangThisPoll) {
+              void fireSonarNow();
+            }
           }
         }
         knownOrderIdsRef.current = new Set(list.map((o) => o.id));
+        knownWaiterIdsRef.current = new Set(calls.map((c) => c.id));
         ordersBootedRef.current = true;
 
         setOrders((prev) => {
@@ -1452,7 +1582,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
 
   useEffect(() => {
     if (!unlocked || !hasPendingWaiter || !soundEnabled) return;
-    unlockAudioEngine();
+    unlockAudioEngine({ skipElPrime: true });
     void fireSonarNow();
     const sonarTimer = setInterval(() => {
       void fireSonarNow();
@@ -2223,6 +2353,20 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
               );
             })}
           </div>
+
+          {unlocked && soundEnabled && audioBlocked && (
+            <button
+              type="button"
+              onClick={() => {
+                unlockAudioEngine({ skipElPrime: true });
+                void fireSonarNow();
+              }}
+              className="mt-2 w-full rounded-full bg-amber-500/18 border border-amber-600/35 text-amber-950 px-3.5 py-2 text-[11px] font-extrabold flex items-center justify-center gap-2 shadow-sm active:scale-[0.98] transition-transform"
+            >
+              <Volume2 className="w-3.5 h-3.5 text-amber-800 shrink-0 animate-pulse" />
+              <span>Touchez ici pour activer la sonnerie mobile</span>
+            </button>
+          )}
         </div>
       </header>
 
@@ -4065,17 +4209,17 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
           <motion.div
             initial={{ opacity: 0 }}
             animate={{ opacity: 1 }}
-            exit={{ opacity: 0 }}
+            exit={{ opacity: 0, transition: { duration: 0.16 } }}
             className="fixed inset-0 z-[85] bg-black/75 backdrop-blur-md flex items-center justify-center p-4"
           >
             <motion.div
               initial={{ scale: 0.9, y: 18 }}
               animate={{ scale: 1, y: 0 }}
-              exit={{ scale: 0.92, y: 18 }}
+              exit={{ scale: 0.92, y: 18, transition: { duration: 0.16 } }}
               transition={SPRING_BOUNCY}
               onClick={(e) => {
                 e.stopPropagation();
-                unlockAudioEngine();
+                unlockAudioEngine({ skipElPrime: true });
                 void fireSonarNow();
               }}
               className="w-full max-w-sm rounded-[32px] bg-[#FAF9F5] border-2 border-[#6A1413] shadow-[0_24px_60px_rgba(106,20,19,0.5)] p-6 space-y-4 text-center"
@@ -4098,8 +4242,9 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                 {soundEnabled && audioBlocked && (
                   <BouncyButton
                     type="button"
-                    onClick={() => {
-                      unlockAudioEngine();
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      unlockAudioEngine({ skipElPrime: true });
                       void fireSonarNow();
                     }}
                     className="mx-auto px-3.5 py-1.5 rounded-full bg-[#6A1413] text-[#DFAF71] text-[11px] font-extrabold inline-flex items-center gap-1.5 shadow-sm"
@@ -4136,13 +4281,19 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
 
                     <div className="grid grid-cols-2 gap-2">
                       <BouncyButton
-                        onClick={() => handleWaiterStatus(call, 'acknowledged')}
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          handleWaiterStatus(call, 'acknowledged');
+                        }}
                         className="py-2.5 px-3 rounded-full bg-[#003F2F] text-[#DFAF71] text-xs font-extrabold shadow-sm"
                       >
                         J'y vais · Acquitter
                       </BouncyButton>
                       <BouncyButton
-                        onClick={() => handleWaiterStatus(call, 'resolved')}
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          handleWaiterStatus(call, 'resolved');
+                        }}
                         className="py-2.5 px-3 rounded-full bg-[#61CE70] text-[#003F2F] text-xs font-extrabold shadow-sm"
                       >
                         Marquer Résolu

@@ -93,17 +93,34 @@ export const ReceiptScreen: React.FC<ReceiptScreenProps> = ({
         }}
       />
 
-      {/* Top Header (Exact Screenshot 1!) */}
+      {/* Top Header */}
       <div className="relative z-10 w-full max-w-[360px] space-y-1">
-        <div className="flex items-center justify-between">
-          <span className="font-mono-receipt text-[11px] uppercase tracking-[0.18em] text-[#A8A39A]">
-            {t.receiptOrderNum} #{order.orderNumber} ·{' '}
-            {order.serviceMode === 'counter' ? t.counter : `${t.table} ${order.tableNumber}`}
-          </span>
-          <span className="inline-flex items-center gap-1.5 text-[11px] font-medium text-[#61CE70]">
-            <span className="w-1.5 h-1.5 rounded-full bg-[#61CE70] animate-pulse" />
-            {t.receiptHeaderBadge}
-          </span>
+        <div className="flex items-center justify-between gap-2">
+          <div className="min-w-0">
+            <span className="font-mono-receipt text-[11px] uppercase tracking-[0.18em] text-[#A8A39A] block truncate">
+              {t.receiptOrderNum} #{order.orderNumber} ·{' '}
+              {order.serviceMode === 'counter' ? t.counter : `${t.table} ${order.tableNumber}`}
+            </span>
+          </div>
+          <div className="flex items-center gap-2 shrink-0">
+            <span className="inline-flex items-center gap-1.5 text-[11px] font-medium text-[#61CE70]">
+              <span className="w-1.5 h-1.5 rounded-full bg-[#61CE70] animate-pulse" />
+              {t.receiptHeaderBadge}
+            </span>
+            <BouncyButton
+              onClick={onBackToMenu}
+              aria-label={t.backLabel}
+              className="w-8 h-8 rounded-full bg-white/10 text-[#FAF8F3] border border-white/15 flex items-center justify-center"
+            >
+              <motion.span
+                whileTap={{ rotate: -180, scale: 0.85 }}
+                transition={SPRING_BOUNCY}
+                className="flex items-center justify-center"
+              >
+                <RotateCcw className="w-3.5 h-3.5" />
+              </motion.span>
+            </BouncyButton>
+          </div>
         </div>
         <h1 className="font-serif-receipt text-[36px] sm:text-[44px] leading-[1.08] text-[#FAF8F3] tracking-tight">
           {t.receiptHeaderBadge}

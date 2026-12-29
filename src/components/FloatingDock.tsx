@@ -25,33 +25,30 @@ export const FloatingDock: React.FC<FloatingDockProps> = ({
   const t = useT(lang);
   const totalCount = cart.reduce((sum, c) => sum + c.quantity, 0);
   const previewThumb =
-    lastAddedItem?.image || cart[0]?.image || '/images/categories/1785352374670.webp';
+    totalCount > 0
+      ? lastAddedItem?.image || cart.find((c) => Boolean(c.image))?.image || null
+      : null;
 
   return (
     <div className="fixed bottom-4 left-0 right-0 z-40 flex flex-col items-center pointer-events-none px-4 safe-pb">
-      {/* Normalized top-dipped teardrop clipPath with straight pill bottom & circular left/right caps */}
-      <svg width="0" height="0" className="absolute pointer-events-none" aria-hidden="true">
-        <defs>
-          <clipPath id="ck-hourglass-dock-clip" clipPathUnits="objectBoundingBox">
-            <path d="M 0.127 0 L 0.279 0 C 0.357 0, 0.389 0.339, 0.5 0.339 C 0.611 0.339, 0.643 0, 0.721 0 L 0.873 0 A 0.127 0.5 0 0 1 0.873 1 L 0.127 1 A 0.127 0.5 0 0 1 0.127 0 Z" />
-          </clipPath>
-        </defs>
-      </svg>
-
-      {/* Top-pinched frosted floating dock with straight pill bottom & heavy milky blur */}
+      {/* Top-pinched frosted floating dock with straight pill bottom & native CSS path() for real blur on PC/Android/iOS */}
       <nav
         aria-label="Navigation principale"
-        className="pointer-events-auto relative rounded-full px-4 py-2.5 h-[62px] flex items-center justify-between gap-2 w-[244px] overflow-visible drop-shadow-[0_18px_36px_rgba(0,40,30,0.18)]"
+        className="pointer-events-auto relative rounded-full px-4 py-2.5 h-[62px] flex items-center justify-between gap-2 w-[244px] overflow-visible drop-shadow-[0_18px_36px_rgba(0,40,30,0.22)]"
       >
-        {/* Clipped frosted glass surface with heavy backdrop blur */}
+        {/* Clipped frosted glass surface using inline path() so Blink/Chromium preserves backdrop-filter blur */}
         <div
           aria-hidden="true"
-          className="absolute inset-0 pointer-events-none bg-white/90 backdrop-blur-[44px] backdrop-saturate-[220%]"
+          className="absolute inset-0 pointer-events-none"
           style={{
-            clipPath: 'url(#ck-hourglass-dock-clip)',
-            WebkitClipPath: 'url(#ck-hourglass-dock-clip)',
-            backdropFilter: 'blur(44px) saturate(220%)',
-            WebkitBackdropFilter: 'blur(44px) saturate(220%)',
+            backgroundColor: 'rgba(255, 255, 255, 0.56)',
+            WebkitClipPath:
+              "path('M 31 0 L 68 0 C 87 0, 95 21, 122 21 C 149 21, 157 0, 176 0 L 213 0 A 31 31 0 0 1 213 62 L 31 62 A 31 31 0 0 1 31 0 Z')",
+            clipPath:
+              "path('M 31 0 L 68 0 C 87 0, 95 21, 122 21 C 149 21, 157 0, 176 0 L 213 0 A 31 31 0 0 1 213 62 L 31 62 A 31 31 0 0 1 31 0 Z')",
+            WebkitBackdropFilter: 'blur(36px) saturate(210%)',
+            backdropFilter: 'blur(36px) saturate(210%)',
+            transform: 'translateZ(0)',
           }}
         />
         <svg
@@ -62,7 +59,7 @@ export const FloatingDock: React.FC<FloatingDockProps> = ({
         >
           <path
             d="M 31 1 L 68 1 C 87 1, 95 21, 122 21 C 149 21, 157 1, 176 1 L 213 1 A 30 30 0 0 1 213 61 L 31 61 A 30 30 0 0 1 31 1 Z"
-            fill="rgba(255, 255, 255, 0.48)"
+            fill="rgba(255, 255, 255, 0.22)"
             stroke="rgba(255, 255, 255, 0.98)"
             strokeWidth="1.6"
           />
@@ -86,32 +83,32 @@ export const FloatingDock: React.FC<FloatingDockProps> = ({
           <span className="text-[11px] font-bold tracking-tight leading-none">{t.navMenu}</span>
         </BouncyButton>
 
-        {/* Center Slot: Prominent Circular "+" Orb elevated gracefully over pinched waist */}
+        {/* Center Slot: Prominent Circular "+" Orb + Active Cart Item Preview Thumbnail */}
         <div className="relative flex items-center justify-center -mt-6 -mb-1 -translate-y-2 shrink-0">
           <AnimatePresence mode="popLayout">
-            <motion.div
-              key={previewThumb + ':' + totalCount}
-              initial={{ opacity: 0, y: 12, scale: 0.55, rotate: -18 }}
-              animate={{ opacity: 1, y: 0, scale: 1, rotate: -9 }}
-              exit={{ opacity: 0, y: 8, scale: 0.6 }}
-              transition={SPRING_BOUNCY}
-              className="absolute -top-7 -left-5 z-0"
-            >
-              <BouncyButton
-                onClick={totalCount > 0 ? onOpenLastAdded : () => onNavigate('browse')}
-                className="w-11 h-11 rounded-[13px] bg-white p-0.5 shadow-[0_8px_20px_rgba(0,40,30,0.22)] border border-white/95 overflow-hidden relative block"
-                aria-label={t.recentPreviewLabel}
+            {totalCount > 0 && previewThumb && (
+              <motion.div
+                key={previewThumb + ':' + totalCount}
+                initial={{ opacity: 0, y: 12, scale: 0.55, rotate: -18 }}
+                animate={{ opacity: 1, y: 0, scale: 1, rotate: -9 }}
+                exit={{ opacity: 0, y: 8, scale: 0.45 }}
+                transition={SPRING_BOUNCY}
+                className="absolute -top-7 -left-5 z-0"
               >
-                <img
-                  src={previewThumb}
-                  alt=""
-                  className="w-full h-full object-cover rounded-[10px]"
-                />
-                {totalCount > 0 && (
+                <BouncyButton
+                  onClick={onOpenLastAdded}
+                  className="w-11 h-11 rounded-[13px] bg-white p-0.5 shadow-[0_8px_20px_rgba(0,40,30,0.22)] border border-white/95 overflow-hidden relative block"
+                  aria-label={t.recentPreviewLabel}
+                >
+                  <img
+                    src={previewThumb}
+                    alt=""
+                    className="w-full h-full object-cover rounded-[10px]"
+                  />
                   <span className="absolute -bottom-0.5 -right-0.5 w-3.5 h-3.5 rounded-full bg-[#61CE70] border-2 border-white shadow-xs" />
-                )}
-              </BouncyButton>
-            </motion.div>
+                </BouncyButton>
+              </motion.div>
+            )}
           </AnimatePresence>
 
           <BouncyButton

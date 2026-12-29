@@ -46,7 +46,7 @@ export const WorkingHoursCard: React.FC<WorkingHoursCardProps> = ({
     <motion.section
       initial={{ opacity: 0, y: 10 }}
       animate={{ opacity: 1, y: 0 }}
-      className="rounded-[24px] bg-white/92 backdrop-blur-xl border border-[#003F2F]/10 shadow-[0_12px_32px_rgba(0,63,47,0.06)] overflow-hidden"
+      className="rounded-[24px] bg-white/62 backdrop-blur-xl border border-[#003F2F]/15 shadow-[0_12px_32px_rgba(0,63,47,0.06)] overflow-hidden"
     >
       {/* Minimal Single-Row Header Trigger (Collapsed by default) */}
       <BouncyButton

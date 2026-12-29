@@ -440,6 +440,7 @@ export function App() {
 
     setLatestOrder(created);
     setCart([]);
+    setLastAddedItem(null);
     setOrderNote('');
     setView('receipt');
     window.scrollTo({ top: 0, behavior: 'smooth' });
@@ -556,7 +557,6 @@ export function App() {
             pointsEarned={lastEarnedPoints}
             onTrackOrder={() => navigateTo('tracking')}
             onNewOrder={() => {
-              setLatestOrder(null);
               navigateTo(APP_MODE === 'admin' ? 'admin' : 'browse');
             }}
             onBackToMenu={() => navigateTo(APP_MODE === 'admin' ? 'admin' : 'home')}
@@ -574,7 +574,6 @@ export function App() {
             onOpenWallet={() => navigateTo('wallet')}
             onOpenWaiterCall={() => setWaiterModalOpen(true)}
             onNewOrder={() => {
-              setLatestOrder(null);
               navigateTo('browse');
             }}
             onBackToMenu={() => navigateTo('home')}

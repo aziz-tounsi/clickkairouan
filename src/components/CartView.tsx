@@ -1,7 +1,7 @@
 import React, { useRef, useState } from 'react';
 import { AnimatePresence, motion, useMotionValue, useTransform } from 'framer-motion';
 import {
-  ArrowRight,
+  ArrowLeft,
   Coffee,
   Menu,
   Minus,
@@ -53,6 +53,8 @@ export const CartView: React.FC<CartViewProps> = ({
   const t = useT(lang);
   const displayCurrency = localizeCurrency(store.currency, lang);
   const [submitting, setSubmitting] = useState(false);
+  const [scratchBounce, setScratchBounce] = useState(false);
+  const draggingRef = useRef(false);
   const trackRef = useRef<HTMLDivElement>(null);
   const slideX = useMotionValue(0);
   const [maxSlide, setMaxSlide] = useState(210);
@@ -68,23 +70,30 @@ export const CartView: React.FC<CartViewProps> = ({
     String(i + 1).padStart(2, '0')
   );
 
-  const textOpacity = useTransform(slideX, [0, maxSlide * 0.7], [1, 0.2]);
+  const scratchScale = useTransform(slideX, [0, -maxSlide], [0, 1]);
+  const textOpacity = useTransform(slideX, [0, -maxSlide * 0.52], [1, 0.08]);
+  const revealedOpacity = useTransform(slideX, [-maxSlide * 0.18, -maxSlide * 0.78], [0, 1]);
 
   const triggerOrder = async () => {
     if (submitting || cart.length === 0) return;
+    setScratchBounce(true);
     setSubmitting(true);
     try {
       await onCheckout();
     } finally {
       setSubmitting(false);
+      setTimeout(() => setScratchBounce(false), 450);
     }
   };
 
   const handleSlideEnd = () => {
+    setTimeout(() => {
+      draggingRef.current = false;
+    }, 60);
     const current = slideX.get();
-    const width = trackRef.current ? trackRef.current.offsetWidth - 64 : maxSlide;
-    if (current >= width * 0.65) {
-      triggerOrder();
+    const width = trackRef.current ? Math.max(120, trackRef.current.offsetWidth - 66) : maxSlide;
+    if (current <= -width * 0.5) {
+      void triggerOrder();
     }
   };
 
@@ -330,23 +339,49 @@ export const CartView: React.FC<CartViewProps> = ({
             </div>
 
             <div className="pt-2 pb-4">
-              <div
+              <motion.div
                 ref={trackRef}
+                animate={scratchBounce ? { scale: [1, 1.03, 0.98, 1] } : { scale: 1 }}
+                transition={SPRING_BOUNCY}
                 onMouseEnter={() => {
-                  if (trackRef.current) setMaxSlide(Math.max(150, trackRef.current.offsetWidth - 64));
+                  if (trackRef.current) setMaxSlide(Math.max(150, trackRef.current.offsetWidth - 66));
                 }}
-                className="relative h-15 rounded-full bg-[#003F2F] p-1.5 flex items-center justify-between shadow-2xl shadow-[#003F2F]/30 overflow-hidden select-none"
+                dir="ltr"
+                className="relative h-15 rounded-full bg-[#003F2F] p-1.5 flex items-center justify-between shadow-2xl shadow-[#003F2F]/30 overflow-hidden select-none border border-[#DFAF71]/35"
               >
+                {/* Metallic Gold Scratch-Reveal Layer Wiping Right -> Left */}
+                <motion.div
+                  aria-hidden="true"
+                  style={{
+                    scaleX: scratchScale,
+                    transformOrigin: '100% 50%',
+                    backgroundImage:
+                      'repeating-linear-gradient(-45deg, #DFAF71 0px, #DFAF71 8px, #F4D297 8px, #F4D297 16px)',
+                  }}
+                  className="absolute inset-0 pointer-events-none rounded-full"
+                />
+
+                {/* Scratch Revealed Confirmation Label */}
+                <motion.div
+                  aria-hidden="true"
+                  style={{ opacity: revealedOpacity }}
+                  className="absolute inset-0 pointer-events-none flex items-center justify-center text-[#003F2F] font-extrabold text-sm tracking-wide"
+                >
+                  <span>{submitting ? t.checkoutSending : t.checkoutBtn}</span>
+                </motion.div>
+
                 <motion.button
                   type="button"
-                  onClick={triggerOrder}
+                  onClick={() => {
+                    if (!draggingRef.current) void triggerOrder();
+                  }}
                   style={{ opacity: textOpacity }}
-                  className="flex-1 text-start ps-5 pe-14 text-white font-bold text-sm sm:text-base flex items-center gap-2 cursor-pointer"
+                  className="relative z-10 flex-1 text-start ps-5 pe-4 text-white font-bold text-sm sm:text-base flex items-center gap-2 cursor-pointer"
                 >
                   {submitting ? (
                     <span>{t.checkoutSending}</span>
                   ) : (
-                    <span className="inline-flex items-center gap-1.5">
+                    <span className="inline-flex items-center gap-1.5 truncate">
                       <span>{t.checkoutBtn} ·</span>
                       <RollingDT amount={total} currency={displayCurrency} />
                     </span>
@@ -355,7 +390,7 @@ export const CartView: React.FC<CartViewProps> = ({
 
                 <motion.div
                   drag="x"
-                  dragConstraints={{ left: 0, right: maxSlide }}
+                  dragConstraints={{ left: -maxSlide, right: 0 }}
                   dragElastic={0.08}
                   dragSnapToOrigin
                   style={{ x: slideX }}
@@ -364,15 +399,29 @@ export const CartView: React.FC<CartViewProps> = ({
                       setMaxSlide(Math.max(140, trackRef.current.offsetWidth - 66));
                     }
                   }}
+                  onDrag={() => {
+                    if (Math.abs(slideX.get()) > 6) {
+                      draggingRef.current = true;
+                    }
+                  }}
                   onDragEnd={handleSlideEnd}
-                  whileTap={{ scale: 1.08 }}
-                  onClick={triggerOrder}
-                  className="w-12 h-12 rounded-full bg-[#DFAF71] text-[#003F2F] flex items-center justify-center shadow-lg cursor-grab active:cursor-grabbing shrink-0 ring-4 ring-white/20"
+                  whileTap={{ scale: 0.92 }}
+                  whileDrag={{ scale: 1.12, rotate: -8 }}
+                  onClick={() => {
+                    if (!draggingRef.current) void triggerOrder();
+                  }}
+                  className="relative z-20 ms-auto w-12 h-12 rounded-full bg-[#DFAF71] text-[#003F2F] flex items-center justify-center shadow-lg cursor-grab active:cursor-grabbing shrink-0 ring-4 ring-white/25"
                   title={t.checkoutBtn}
                 >
-                  <ArrowRight className="w-5 h-5 stroke-[2.5] rtl:rotate-180" />
+                  <motion.span
+                    animate={{ x: [0, -3.5, 0] }}
+                    transition={{ repeat: Infinity, duration: 1.6, ease: 'easeInOut' }}
+                    className="flex items-center justify-center"
+                  >
+                    <ArrowLeft className="w-5 h-5 stroke-[2.5]" />
+                  </motion.span>
                 </motion.div>
-              </div>
+              </motion.div>
             </div>
           </>
         )}
