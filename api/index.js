@@ -102,21 +102,25 @@ async function blobSetDb(db) {
 
 async function loadDb({ forceReset = false } = {}) {
   if (hasSupabase) {
-    if (!forceReset) {
-      const existing = await supabaseGetDb();
-      if (existing) return existing;
-      // Seamless migration: seed Supabase automatically from existing Blob DB if available!
-      if (hasBlob) {
-        const fromBlob = await blobGetDb();
-        if (fromBlob) {
-          await supabaseSetDb(fromBlob);
-          return fromBlob;
+    try {
+      if (!forceReset) {
+        const existing = await supabaseGetDb();
+        if (existing) return existing;
+        // Seamless migration: seed Supabase automatically from existing Blob DB if available!
+        if (hasBlob) {
+          const fromBlob = await blobGetDb();
+          if (fromBlob) {
+            await supabaseSetDb(fromBlob);
+            return fromBlob;
+          }
         }
       }
+      const seed = readInitial();
+      await supabaseSetDb(seed);
+      return seed;
+    } catch {
+      // Fallback safely to Blob/KV until supabase/schema.sql has been executed
     }
-    const seed = readInitial();
-    await supabaseSetDb(seed);
-    return seed;
   }
   if (hasBlob) {
     if (!forceReset) {
@@ -144,8 +148,14 @@ async function loadDb({ forceReset = false } = {}) {
 
 async function saveDb(db) {
   if (hasSupabase) {
-    await supabaseSetDb(db);
-  } else if (hasBlob) {
+    try {
+      await supabaseSetDb(db);
+      return;
+    } catch {
+      // Fallback safely if app_snapshots table is not created yet
+    }
+  }
+  if (hasBlob) {
     await blobSetDb(db);
   } else if (hasKv) {
     await kvSet(db);
