@@ -12,11 +12,13 @@ import {
   Trash2,
   UtensilsCrossed,
 } from 'lucide-react';
-import type { CartItem, StoreConfig } from '../types';
+import type { AppLang, CartItem, StoreConfig } from '../types';
 import { BouncyButton, SPRING_BOUNCY, formatDT } from './Bouncy';
+import { localizeCurrency, useT } from '../i18n';
 
 interface CartViewProps {
   store: StoreConfig;
+  lang?: AppLang;
   cart: CartItem[];
   tableNumber: string;
   serviceMode: 'table' | 'counter';
@@ -34,6 +36,7 @@ interface CartViewProps {
 
 export const CartView: React.FC<CartViewProps> = ({
   store,
+  lang = 'fr',
   cart,
   tableNumber,
   serviceMode,
@@ -48,6 +51,8 @@ export const CartView: React.FC<CartViewProps> = ({
   onBrowseMenu,
   onCheckout,
 }) => {
+  const t = useT(lang);
+  const displayCurrency = localizeCurrency(store.currency, lang);
   const [submitting, setSubmitting] = useState(false);
   const trackRef = useRef<HTMLDivElement>(null);
   const slideX = useMotionValue(0);
@@ -93,22 +98,22 @@ export const CartView: React.FC<CartViewProps> = ({
       transition={{ duration: 0.26, ease: [0.22, 1, 0.36, 1] }}
       className="min-h-[100dvh] pb-10"
     >
-      {/* Top Bar (Exact Screenshot 5 & 6) */}
+      {/* Top Bar */}
       <header className="sticky top-0 z-30 glass-panel border-b border-[#003F2F]/6 px-4 sm:px-6 py-3.5">
         <div className="max-w-2xl mx-auto flex items-center justify-between">
           <BouncyButton
             onClick={onBack}
             className="w-10 h-10 rounded-full glass-card flex items-center justify-center text-[#003F2F]"
-            aria-label="Retour"
+            aria-label={t.backLabel}
           >
-            <ArrowLeft className="w-4.5 h-4.5" />
+            <ArrowLeft className="w-4.5 h-4.5 rtl:rotate-180" />
           </BouncyButton>
 
           <div className="text-center">
-            <h1 className="text-lg font-bold text-[#003F2F] leading-tight">Mon Panier</h1>
+            <h1 className="text-lg font-bold text-[#003F2F] leading-tight">{t.cartTitle}</h1>
             <p className="text-xs font-medium text-[#66706B]">
-              {totalCount} {totalCount > 1 ? 'articles' : 'article'} ·{' '}
-              {serviceMode === 'counter' ? 'Au comptoir' : `Table ${tableNumber}`}
+              {t.cartItemsLabel(totalCount)} ·{' '}
+              {serviceMode === 'counter' ? t.counter : `${t.table} ${tableNumber}`}
             </p>
           </div>
 
@@ -116,8 +121,7 @@ export const CartView: React.FC<CartViewProps> = ({
             <BouncyButton
               onClick={onClearCart}
               className="w-10 h-10 rounded-full glass-card flex items-center justify-center text-[#6A1413]"
-              aria-label="Vider le panier"
-              title="Vider le panier"
+              aria-label="Clear"
             >
               <Trash2 className="w-4 h-4" />
             </BouncyButton>
@@ -125,7 +129,7 @@ export const CartView: React.FC<CartViewProps> = ({
             <BouncyButton
               onClick={onOpenDrawer}
               className="w-10 h-10 rounded-full glass-card flex items-center justify-center text-[#003F2F]"
-              aria-label="Menu"
+              aria-label={t.navMenu}
             >
               <Menu className="w-4.5 h-4.5" />
             </BouncyButton>
@@ -144,21 +148,18 @@ export const CartView: React.FC<CartViewProps> = ({
               <ShoppingBag className="w-7 h-7" />
             </div>
             <div className="space-y-1">
-              <h2 className="text-xl font-bold text-[#003F2F]">Votre panier est vide</h2>
-              <p className="text-sm text-[#66706B]">
-                Parcourez la carte et sélectionnez vos boissons ou crêpes pour votre table.
-              </p>
+              <h2 className="text-xl font-bold text-[#003F2F]">{t.cartEmptyTitle}</h2>
+              <p className="text-sm text-[#66706B]">{t.cartEmptySubtitle}</p>
             </div>
             <BouncyButton
               onClick={onBrowseMenu}
               className="px-7 py-3.5 rounded-full bg-[#003F2F] text-[#DFAF71] text-sm font-bold shadow-lg shadow-[#003F2F]/20"
             >
-              Explorer la carte
+              {t.cartBrowseCta}
             </BouncyButton>
           </motion.div>
         ) : (
           <>
-            {/* Cart Items List (Exact Screenshot 5 & 6 card rows) */}
             <div className="space-y-3">
               <AnimatePresence initial={false}>
                 {cart.map((item) => {
@@ -202,8 +203,8 @@ export const CartView: React.FC<CartViewProps> = ({
                             {detailsParts.join(' · ')}
                           </p>
                         )}
-                        <div className="text-[14px] font-extrabold text-[#003F2F] mt-1">
-                          {formatDT(lineTotal, store.currency)}
+                        <div dir="ltr" className="text-[14px] font-extrabold text-[#003F2F] mt-1 inline-block">
+                          {formatDT(lineTotal, displayCurrency)}
                         </div>
                       </div>
 
@@ -211,7 +212,7 @@ export const CartView: React.FC<CartViewProps> = ({
                         <BouncyButton
                           onClick={() => onUpdateQty(item.cartKey, -1)}
                           className="w-8 h-8 rounded-full bg-[#F1EFE9] text-[#003F2F] flex items-center justify-center"
-                          aria-label="Diminuer"
+                          aria-label="-"
                         >
                           <Minus className="w-3.5 h-3.5" />
                         </BouncyButton>
@@ -221,7 +222,7 @@ export const CartView: React.FC<CartViewProps> = ({
                         <BouncyButton
                           onClick={() => onUpdateQty(item.cartKey, 1)}
                           className="w-8 h-8 rounded-full bg-[#003F2F] text-[#DFAF71] flex items-center justify-center shadow-sm"
-                          aria-label="Augmenter"
+                          aria-label="+"
                         >
                           <Plus className="w-3.5 h-3.5" />
                         </BouncyButton>
@@ -232,7 +233,6 @@ export const CartView: React.FC<CartViewProps> = ({
               </AnimatePresence>
             </div>
 
-            {/* Highlighted In-Store Table / Service Card (Adapted from Screenshots 5 & 6 green banner using Clickairouan Gold/Mint) */}
             <div className="rounded-[24px] p-4 bg-gradient-to-r from-[#DFAF71]/45 via-[#E8D5B0]/55 to-[#61CE70]/25 backdrop-blur-xl border border-[#DFAF71]/50 shadow-sm space-y-3">
               <div className="flex items-center justify-between gap-3">
                 <div className="flex items-center gap-3 min-w-0">
@@ -246,16 +246,15 @@ export const CartView: React.FC<CartViewProps> = ({
                   <div className="min-w-0">
                     <div className="text-sm font-bold text-[#003F2F]">
                       {serviceMode === 'table'
-                        ? `Service à table · Table ${tableNumber}`
-                        : 'Retrait au comptoir'}
+                        ? `${t.cartModeTable} · ${t.table} ${tableNumber}`
+                        : t.cartModeCounter}
                     </div>
                     <div className="text-[11px] font-medium text-[#003F2F]/75">
-                      Sur place · Paiement au serveur ou comptoir
+                      {t.tableService}
                     </div>
                   </div>
                 </div>
 
-                {/* iOS Toggle Switch */}
                 <BouncyButton
                   onClick={() =>
                     onChangeServiceMode(serviceMode === 'table' ? 'counter' : 'table')
@@ -263,13 +262,13 @@ export const CartView: React.FC<CartViewProps> = ({
                   className={`w-13 h-7.5 rounded-full p-1 transition-colors flex items-center shrink-0 ${
                     serviceMode === 'table' ? 'bg-[#003F2F]' : 'bg-[#003F2F]/35'
                   }`}
-                  aria-label="Basculer service à table / comptoir"
+                  aria-label={t.cartTableLabel}
                 >
                   <motion.div
                     layout
                     transition={SPRING_BOUNCY}
                     className={`w-5.5 h-5.5 rounded-full bg-white shadow-md ${
-                      serviceMode === 'table' ? 'ml-auto' : 'mr-auto'
+                      serviceMode === 'table' ? 'ms-auto' : 'me-auto'
                     }`}
                   />
                 </BouncyButton>
@@ -277,19 +276,19 @@ export const CartView: React.FC<CartViewProps> = ({
 
               {serviceMode === 'table' && (
                 <div className="flex items-center gap-1.5 overflow-x-auto no-scrollbar pt-0.5">
-                  {tables.map((t) => {
-                    const active = t === tableNumber;
+                  {tables.map((tab) => {
+                    const active = tab === tableNumber;
                     return (
                       <BouncyButton
-                        key={t}
-                        onClick={() => onChangeTableNumber(t)}
+                        key={tab}
+                        onClick={() => onChangeTableNumber(tab)}
                         className={`shrink-0 px-3 py-1.5 rounded-full text-xs font-bold transition-colors ${
                           active
                             ? 'bg-[#003F2F] text-[#DFAF71] shadow-sm'
                             : 'bg-white/75 text-[#003F2F]'
                         }`}
                       >
-                        T·{t}
+                        T·{tab}
                       </BouncyButton>
                     );
                   })}
@@ -297,40 +296,41 @@ export const CartView: React.FC<CartViewProps> = ({
               )}
             </div>
 
-            {/* Optional Global Note */}
             <input
               type="text"
               value={orderNote}
               onChange={(e) => onChangeOrderNote(e.target.value)}
-              placeholder="Précision pour votre table (ex: verres d'eau, sucre à part)..."
+              placeholder={t.cartOrderNotePlaceholder}
               className="w-full px-4 py-3 rounded-[20px] glass-card border border-[#003F2F]/22 text-xs sm:text-sm text-[#003F2F] placeholder:text-[#66706B]/75 focus:outline-none focus:border-[#003F2F]/60"
             />
 
-            {/* Totals Summary Card (Exact Screenshot 5 & 6) */}
             <div className="glass-card rounded-[24px] p-4 space-y-2.5">
               <div className="flex items-center justify-between text-sm text-[#66706B]">
-                <span>Sous-total ({totalCount} articles)</span>
-                <span className="font-semibold text-[#003F2F]">
-                  {formatDT(subtotal, store.currency)}
+                <span>
+                  {t.cartSubtotal} ({t.cartItemsLabel(totalCount)})
+                </span>
+                <span dir="ltr" className="font-semibold text-[#003F2F]">
+                  {formatDT(subtotal, displayCurrency)}
                 </span>
               </div>
               <div className="flex items-center justify-between text-sm text-[#66706B]">
                 <span className="flex items-center gap-1.5">
                   <Sparkles className="w-3.5 h-3.5 text-[#BC7E34]" />
-                  Service sur place ({serviceMode === 'table' ? `Table ${tableNumber}` : 'Comptoir'})
+                  {t.tableService} ({serviceMode === 'table' ? `${t.table} ${tableNumber}` : t.counter})
                 </span>
-                <span className="font-semibold text-[#3D5A40]">Inclus</span>
+                <span className="font-semibold text-[#3D5A40]">
+                  {lang === 'ar' ? 'مشمول' : lang === 'en' ? 'Included' : 'Inclus'}
+                </span>
               </div>
               <div className="border-t border-dashed border-[#003F2F]/15 my-1" />
               <div className="flex items-center justify-between pt-0.5">
-                <span className="text-base font-bold text-[#003F2F]">Total à régler sur place</span>
-                <span className="text-2xl font-extrabold text-[#003F2F]">
-                  {formatDT(total, store.currency)}
+                <span className="text-base font-bold text-[#003F2F]">{t.cartTotal}</span>
+                <span dir="ltr" className="text-2xl font-extrabold text-[#003F2F]">
+                  {formatDT(total, displayCurrency)}
                 </span>
               </div>
             </div>
 
-            {/* Slide-to-Order OR Tap-to-Order Dark Pill CTA (Exact Screenshot 6!) */}
             <div className="pt-2 pb-4">
               <div
                 ref={trackRef}
@@ -339,24 +339,19 @@ export const CartView: React.FC<CartViewProps> = ({
                 }}
                 className="relative h-15 rounded-full bg-[#003F2F] p-1.5 flex items-center justify-between shadow-2xl shadow-[#003F2F]/30 overflow-hidden select-none"
               >
-                {/* Left label */}
                 <motion.button
                   type="button"
                   onClick={triggerOrder}
                   style={{ opacity: textOpacity }}
-                  className="flex-1 text-left pl-5 pr-14 text-white font-bold text-sm sm:text-base flex items-center gap-2 cursor-pointer"
+                  className="flex-1 text-start ps-5 pe-14 text-white font-bold text-sm sm:text-base flex items-center gap-2 cursor-pointer"
                 >
                   <span>
                     {submitting
-                      ? 'Envoi en cours...'
-                      : `Commander · ${formatDT(total, store.currency)}`}
-                  </span>
-                  <span className="hidden xs:inline text-xs font-normal text-[#DFAF71]/85">
-                    (Glisser ou appuyer)
+                      ? t.checkoutSending
+                      : `${t.checkoutBtn} · ${formatDT(total, displayCurrency)}`}
                   </span>
                 </motion.button>
 
-                {/* Draggable Ring / Handle inside track (Screenshot 6!) */}
                 <motion.div
                   drag="x"
                   dragConstraints={{ left: 0, right: maxSlide }}
@@ -372,9 +367,9 @@ export const CartView: React.FC<CartViewProps> = ({
                   whileTap={{ scale: 1.08 }}
                   onClick={triggerOrder}
                   className="w-12 h-12 rounded-full bg-[#DFAF71] text-[#003F2F] flex items-center justify-center shadow-lg cursor-grab active:cursor-grabbing shrink-0 ring-4 ring-white/20"
-                  title="Glisser ou cliquer pour commander"
+                  title={t.checkoutBtn}
                 >
-                  <ArrowRight className="w-5 h-5 stroke-[2.5]" />
+                  <ArrowRight className="w-5 h-5 stroke-[2.5] rtl:rotate-180" />
                 </motion.div>
               </div>
             </div>

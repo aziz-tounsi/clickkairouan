@@ -185,16 +185,29 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
   const [waiterCalls, setWaiterCalls] = useState<WaiterCall[]>([]);
   const [loadingOrders, setLoadingOrders] = useState(false);
 
-  // Loyalty / Fidelity Card Admin state
+  // Loyalty / Fidelity Card & Email/Push Retention Funnel Admin state
   const [loyaltyCfg, setLoyaltyCfg] = useState<LoyaltyConfig>(api.DEFAULT_LOYALTY_CONFIG);
   const [loyaltyMembers, setLoyaltyMembers] = useState<LoyaltyMember[]>([]);
   const [loyaltyNotifications, setLoyaltyNotifications] = useState<LoyaltyNotification[]>([]);
+  const [loyaltySegments, setLoyaltySegments] = useState({
+    engagedCount: 0,
+    coldCount: 0,
+    nearRewardCount: 0,
+    vipCount: 0,
+  });
+  const [emailStatus, setEmailStatus] = useState<{ configured: boolean; provider: string }>({
+    configured: false,
+    provider: 'none',
+  });
+  const [pushSubscriberCount, setPushSubscriberCount] = useState(0);
+  const [runningCampaigns, setRunningCampaigns] = useState(false);
   const [loadingLoyalty, setLoadingLoyalty] = useState(false);
   const [memberSearch, setMemberSearch] = useState('');
   const [notifTarget, setNotifTarget] = useState('all');
   const [notifType, setNotifType] = useState<LoyaltyNotification['type']>('offer');
   const [notifTitle, setNotifTitle] = useState('');
   const [notifMessage, setNotifMessage] = useState('');
+  const [sendNotifEmail, setSendNotifEmail] = useState(true);
 
   // Settings draft
   const [storeDraft, setStoreDraft] = useState<StoreConfig>(store);
@@ -292,6 +305,11 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
       setLoyaltyCfg(data.loyaltyConfig);
       setLoyaltyMembers(data.members);
       setLoyaltyNotifications(data.notifications);
+      if (data.segments) setLoyaltySegments(data.segments);
+      if (data.emailStatus) setEmailStatus(data.emailStatus);
+      if (typeof data.pushSubscriberCount === 'number') {
+        setPushSubscriberCount(data.pushSubscriberCount);
+      }
     } finally {
       setLoadingLoyalty(false);
     }
@@ -1398,26 +1416,117 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
               </BouncyButton>
             </form>
 
+            {/* Smart Email Marketing Funnel & Closed-App Retention Automation */}
+            <div className="glass-card rounded-[26px] p-5 space-y-4 border border-[#003F2F]/12">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div>
+                  <span className="text-[10px] font-bold uppercase tracking-wider text-[#BC7E34]">
+                    Stratégie E-mail Marketing & Web Push
+                  </span>
+                  <h3 className="text-sm font-extrabold text-[#003F2F]">
+                    Funnel de Rétention & Segmentation Automatique
+                  </h3>
+                </div>
+                <span
+                  className={`px-3 py-1 rounded-full text-[10px] font-extrabold ${
+                    emailStatus.configured
+                      ? 'bg-[#61CE70]/25 text-[#003F2F]'
+                      : 'bg-[#DFAF71]/30 text-[#003F2F]'
+                  }`}
+                >
+                  {emailStatus.configured
+                    ? `E-mail actif : ${emailStatus.provider.toUpperCase()}`
+                    : 'SMTP/Resend non configuré · Mode Push'}
+                </span>
+              </div>
+
+              <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5">
+                <div className="rounded-2xl bg-[#003F2F] text-white p-3">
+                  <div className="text-[10px] uppercase tracking-wider text-[#DFAF71] font-bold">
+                    Engagés (&lt;7j)
+                  </div>
+                  <div className="text-xl font-extrabold mt-0.5">{loyaltySegments.engagedCount}</div>
+                </div>
+                <div className="rounded-2xl bg-[#6A1413] text-white p-3">
+                  <div className="text-[10px] uppercase tracking-wider text-[#DFAF71] font-bold">
+                    Inactifs / Cold
+                  </div>
+                  <div className="text-xl font-extrabold mt-0.5">{loyaltySegments.coldCount}</div>
+                </div>
+                <div className="rounded-2xl bg-[#DFAF71]/35 text-[#003F2F] p-3">
+                  <div className="text-[10px] uppercase tracking-wider text-[#BC7E34] font-bold">
+                    Proche Cadeau
+                  </div>
+                  <div className="text-xl font-extrabold mt-0.5">{loyaltySegments.nearRewardCount}</div>
+                </div>
+                <div className="rounded-2xl glass-panel border border-[#003F2F]/12 text-[#003F2F] p-3">
+                  <div className="text-[10px] uppercase tracking-wider text-[#66706B] font-bold">
+                    VIP · Push Actif
+                  </div>
+                  <div className="text-xl font-extrabold mt-0.5">
+                    {loyaltySegments.vipCount} · {pushSubscriberCount}
+                  </div>
+                </div>
+              </div>
+
+              <BouncyButton
+                onClick={async () => {
+                  if (runningCampaigns) return;
+                  setRunningCampaigns(true);
+                  try {
+                    const res = await api.runRetentionCampaigns(true);
+                    await loadLoyalty();
+                    showToast(
+                      `Campagne exécutée : ${res.notificationsCreated} alertes · ${res.pushSent} push · ${res.emailsSent} e-mails`
+                    );
+                  } finally {
+                    setRunningCampaigns(false);
+                  }
+                }}
+                disabled={runningCampaigns}
+                className="w-full py-3 rounded-full bg-gradient-to-r from-[#003F2F] to-[#1D352B] text-[#DFAF71] font-extrabold text-xs shadow-md flex items-center justify-center gap-2 disabled:opacity-60"
+              >
+                <Sparkles className="w-4 h-4" />
+                {runningCampaigns
+                  ? 'Exécution du funnel de rétention...'
+                  : 'Lancer Campagne Auto (Cold, Proche Cadeau, VIP)'}
+              </BouncyButton>
+            </div>
+
             <form
               onSubmit={async (e) => {
                 e.preventDefault();
                 if (!notifTitle.trim() || !notifMessage.trim()) return;
-                await api.sendLoyaltyNotification({
+                const res = await api.sendLoyaltyNotification({
                   memberId: notifTarget,
                   type: notifType,
                   title: notifTitle,
                   message: notifMessage,
+                  sendEmail: sendNotifEmail,
                 });
                 setNotifTitle('');
                 setNotifMessage('');
                 await loadLoyalty();
-                showToast('Notification envoyée aux clients !');
+                showToast(
+                  `Envoyé à ${res.targetedCount ?? 1} client(s) · Push: ${res.pushSentCount ?? 0} · E-mail: ${res.emailSentCount ?? 0}`
+                );
               }}
               className="glass-card rounded-[26px] p-5 space-y-3"
             >
-              <div className="flex items-center gap-2 text-sm font-bold text-[#003F2F]">
-                <Send className="w-4 h-4 text-[#BC7E34]" />
-                Envoyer une alerte / promotion intelligente
+              <div className="flex items-center justify-between gap-2">
+                <div className="flex items-center gap-2 text-sm font-bold text-[#003F2F]">
+                  <Send className="w-4 h-4 text-[#BC7E34]" />
+                  Diffuser une campagne Push & E-mail ciblée
+                </div>
+                <label className="flex items-center gap-1.5 text-[11px] font-bold text-[#003F2F] cursor-pointer">
+                  <input
+                    type="checkbox"
+                    checked={sendNotifEmail}
+                    onChange={(e) => setSendNotifEmail(e.target.checked)}
+                    className="w-3.5 h-3.5 accent-[#003F2F]"
+                  />
+                  Envoyer E-mail
+                </label>
               </div>
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
                 <select
@@ -1426,6 +1535,10 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                   className="px-3.5 py-2.5 rounded-2xl glass-panel border border-[#003F2F]/22 focus:outline-none focus:border-[#003F2F]/60 text-xs font-semibold text-[#003F2F]"
                 >
                   <option value="all">Tous les membres ({loyaltyMembers.length})</option>
+                  <option value="engaged">Segment : Engagés ({loyaltySegments.engagedCount})</option>
+                  <option value="cold">Segment : Inactifs Cold ({loyaltySegments.coldCount})</option>
+                  <option value="near_reward">Segment : Proche Cadeau ({loyaltySegments.nearRewardCount})</option>
+                  <option value="vip">Segment : VIP ({loyaltySegments.vipCount})</option>
                   {loyaltyMembers.map((m) => (
                     <option key={m.id} value={m.id}>
                       {m.name} ({m.email})
@@ -1438,8 +1551,8 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                   className="px-3.5 py-2.5 rounded-2xl glass-panel border border-[#003F2F]/22 focus:outline-none focus:border-[#003F2F]/60 text-xs font-semibold text-[#003F2F]"
                 >
                   <option value="offer">Offre Spéciale</option>
-                  <option value="birthday">Alerte Anniversaire</option>
-                  <option value="streak">Récompense Visite Fréquente</option>
+                  <option value="streak">Rappel Visite / Rétention</option>
+                  <option value="stamp">Mise à jour Fidélité</option>
                 </select>
               </div>
               <input
@@ -1447,7 +1560,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                 required
                 value={notifTitle}
                 onChange={(e) => setNotifTitle(e.target.value)}
-                placeholder="Titre (ex: Happy Hour Glaces -20% !)"
+                placeholder="Objet (ex: Un Espresso offert aujourd'hui sur votre 2e boisson !)"
                 className="w-full px-3.5 py-2.5 rounded-2xl glass-panel border border-[#003F2F]/22 focus:outline-none focus:border-[#003F2F]/60 text-sm"
               />
               <textarea
@@ -1455,7 +1568,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                 required
                 value={notifMessage}
                 onChange={(e) => setNotifMessage(e.target.value)}
-                placeholder="Message affiché dans le Wallet du client..."
+                placeholder="Message envoyé en Push même app fermée + E-mail marketing Click'airouan..."
                 className="w-full px-3.5 py-2.5 rounded-2xl glass-panel border border-[#003F2F]/22 focus:outline-none focus:border-[#003F2F]/60 text-sm"
               />
               <BouncyButton
@@ -1463,7 +1576,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                 className="w-full py-3 rounded-full bg-[#6A1413] text-white font-bold text-xs shadow-md flex items-center justify-center gap-2"
               >
                 <Send className="w-3.5 h-3.5 text-[#DFAF71]" />
-                Diffuser la notification ({loyaltyNotifications.length} envoyées)
+                Diffuser campagne ({loyaltyNotifications.length} envoyées)
               </BouncyButton>
             </form>
 

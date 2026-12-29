@@ -9,12 +9,14 @@ import {
   Sparkles,
   Utensils,
 } from 'lucide-react';
-import type { OrderRecord, StoreConfig } from '../types';
+import type { AppLang, OrderRecord, StoreConfig } from '../types';
 import { BouncyButton, SPRING_BOUNCY, formatReceiptDT } from './Bouncy';
+import { localizeCurrency, localizeStoreCopy, useT } from '../i18n';
 
 interface ReceiptScreenProps {
   order: OrderRecord;
   store: StoreConfig;
+  lang?: AppLang;
   pointsEarned?: number;
   onTrackOrder: () => void;
   onNewOrder: () => void;
@@ -29,11 +31,15 @@ const BARCODE_WIDTHS = [
 export const ReceiptScreen: React.FC<ReceiptScreenProps> = ({
   order,
   store,
+  lang = 'fr',
   pointsEarned,
   onTrackOrder,
   onNewOrder,
   onBackToMenu,
 }) => {
+  const t = useT(lang);
+  const copy = localizeStoreCopy(store, lang);
+  const displayCurrency = localizeCurrency(store.currency, lang);
   const [torn, setTorn] = useState(false);
   const [fallen, setFallen] = useState(false);
   const [reprintKey, setReprintKey] = useState(0);
@@ -91,16 +97,16 @@ export const ReceiptScreen: React.FC<ReceiptScreenProps> = ({
       <div className="relative z-10 w-full max-w-[360px] space-y-1">
         <div className="flex items-center justify-between">
           <span className="font-mono-receipt text-[11px] uppercase tracking-[0.18em] text-[#A8A39A]">
-            COMMANDE #{order.orderNumber} ·{' '}
-            {order.serviceMode === 'counter' ? 'COMPTOIR' : `TABLE ${order.tableNumber}`}
+            {t.receiptOrderNum} #{order.orderNumber} ·{' '}
+            {order.serviceMode === 'counter' ? t.counter : `${t.table} ${order.tableNumber}`}
           </span>
           <span className="inline-flex items-center gap-1.5 text-[11px] font-medium text-[#61CE70]">
             <span className="w-1.5 h-1.5 rounded-full bg-[#61CE70] animate-pulse" />
-            Reçue
+            {t.receiptHeaderBadge}
           </span>
         </div>
-        <h1 className="font-serif-receipt text-[40px] sm:text-[44px] leading-[1.05] text-[#FAF8F3] tracking-tight">
-          Order placed
+        <h1 className="font-serif-receipt text-[36px] sm:text-[44px] leading-[1.08] text-[#FAF8F3] tracking-tight">
+          {t.receiptHeaderBadge}
         </h1>
       </div>
 
@@ -138,11 +144,14 @@ export const ReceiptScreen: React.FC<ReceiptScreenProps> = ({
                         transition: { duration: 0.78, ease: [0.45, 0, 0.85, 0.35] },
                       }
                     : {
-                        y: 0,
+                        y: [0, 9, 0, 5, 0],
                         x: 0,
                         rotate: 0,
                         opacity: 1,
-                        transition: { duration: 0.85, ease: [0.22, 1, 0.36, 1] },
+                        transition: {
+                          opacity: { duration: 0.75, ease: [0.22, 1, 0.36, 1] },
+                          y: { repeat: Infinity, repeatDelay: 1.8, duration: 1.5, ease: 'easeInOut' },
+                        },
                       }
                 }
                 drag={!torn}
@@ -255,19 +264,23 @@ export const ReceiptScreen: React.FC<ReceiptScreenProps> = ({
                   {/* Totals Block */}
                   <div className="font-mono-receipt text-[11px] space-y-1 text-[#2A2724]">
                     <div className="flex justify-between">
-                      <span>Subtotal</span>
-                      <span>{formatReceiptDT(order.subtotal)}</span>
+                      <span>{t.cartSubtotal}</span>
+                      <span dir="ltr">{formatReceiptDT(order.subtotal)}</span>
                     </div>
                     <div className="flex justify-between text-[#5C5852]">
-                      <span>Sur place ({order.serviceMode === 'counter' ? 'Comptoir' : `T·${order.tableNumber}`})</span>
-                      <span>0.00 DT</span>
+                      <span>
+                        {order.serviceMode === 'counter'
+                          ? t.counter
+                          : `${t.table} ${order.tableNumber}`}
+                      </span>
+                      <span dir="ltr">0.00 {displayCurrency}</span>
                     </div>
                     <div className="flex justify-between text-[13px] font-bold pt-1 text-[#121110]">
-                      <span>TOTAL</span>
-                      <span>{formatReceiptDT(order.total)}</span>
+                      <span>{t.cartTotal}</span>
+                      <span dir="ltr">{formatReceiptDT(order.total)}</span>
                     </div>
                     <div className="text-[10px] text-[#5C5852] pt-0.5">
-                      {store.receiptFooterNote}
+                      {copy.receiptFooterNote}
                     </div>
                   </div>
 
@@ -275,8 +288,8 @@ export const ReceiptScreen: React.FC<ReceiptScreenProps> = ({
 
                   <div className="font-mono-receipt text-[9.5px] uppercase tracking-wider text-center text-[#3D3A35] mb-2">
                     {order.serviceMode === 'counter'
-                      ? `COMPTOIR · ${store.hours}`
-                      : `TABLE ${order.tableNumber} · EN PRÉPARATION`}
+                      ? `${t.counter} · ${copy.hours}`
+                      : `${t.table} ${order.tableNumber} · ${t.trackingStepPreparing}`}
                   </div>
 
                   {/* Crisp SVG Thermal Barcode */}
@@ -309,11 +322,11 @@ export const ReceiptScreen: React.FC<ReceiptScreenProps> = ({
 
                   {/* Footer Greeting */}
                   <div className="text-center font-serif-receipt text-xl text-[#1A1816] pt-1">
-                    {store.receiptGreeting}
+                    {copy.receiptGreeting}
                   </div>
                 </div>
 
-                {/* Serrated Zig-Zag Paper Tear Bottom Edge (Exact Screenshot 1!) */}
+                {/* Serrated Zig-Zag Paper Tear Bottom Edge */}
                 <svg
                   viewBox="0 0 300 12"
                   preserveAspectRatio="none"
@@ -339,22 +352,21 @@ export const ReceiptScreen: React.FC<ReceiptScreenProps> = ({
                 </div>
                 <div className="space-y-1">
                   <h2 className="font-serif-receipt text-3xl text-[#FAF8F3]">
-                    Ticket détaché !
+                    {t.receiptDetachedBadge}
                   </h2>
                   <p className="text-xs sm:text-sm text-[#A8A39A]">
-                    Votre commande #{order.orderNumber} est en cours de préparation pour{' '}
+                    {t.receiptOrderNum} #{order.orderNumber} ·{' '}
                     <span className="text-[#DFAF71] font-semibold">
                       {order.serviceMode === 'counter'
-                        ? 'le comptoir'
-                        : `la Table ${order.tableNumber}`}
+                        ? t.counter
+                        : `${t.table} ${order.tableNumber}`}
                     </span>
-                    .
                   </p>
                   {pointsEarned && pointsEarned > 0 && (
                     <div className="pt-1.5 flex justify-center">
                       <span className="inline-flex items-center gap-1.5 rounded-full bg-[#DFAF71]/20 border border-[#DFAF71]/40 px-3 py-1 text-[11px] font-bold text-[#DFAF71]">
                         <Sparkles className="w-3.5 h-3.5" />
-                        +{pointsEarned} pts & +1 Tampon ajoutés à votre carte !
+                        +{pointsEarned} pts
                       </span>
                     </div>
                   )}
@@ -363,26 +375,26 @@ export const ReceiptScreen: React.FC<ReceiptScreenProps> = ({
                 <div className="grid grid-cols-3 gap-2 pt-2">
                   <BouncyButton
                     onClick={onTrackOrder}
-                    className="py-2.5 px-2 rounded-full bg-[#61CE70] text-[#003F2F] text-[11px] font-extrabold flex items-center justify-center gap-1.5 shadow-md whitespace-nowrap"
+                    className="py-2.5 px-2 rounded-full bg-[#61CE70] text-[#003F2F] text-[11px] font-extrabold flex items-center justify-center gap-1 shadow-md min-w-0 overflow-hidden"
                   >
                     <Activity className="w-3.5 h-3.5 shrink-0" />
-                    <span>Suivre</span>
+                    <span className="truncate">{t.receiptFollowBtn}</span>
                   </BouncyButton>
 
                   <BouncyButton
                     onClick={handleReprint}
-                    className="py-2.5 px-2 rounded-full bg-white/12 hover:bg-white/18 text-[#FAF8F3] text-[11px] font-bold flex items-center justify-center gap-1.5 border border-white/15 whitespace-nowrap"
+                    className="py-2.5 px-2 rounded-full bg-white/12 hover:bg-white/18 text-[#FAF8F3] text-[11px] font-bold flex items-center justify-center gap-1 border border-white/15 min-w-0 overflow-hidden"
                   >
                     <Printer className="w-3.5 h-3.5 text-[#DFAF71] shrink-0" />
-                    <span>Reçu</span>
+                    <span className="truncate">{lang === 'ar' ? 'الوصل' : lang === 'en' ? 'Receipt' : 'Reçu'}</span>
                   </BouncyButton>
 
                   <BouncyButton
                     onClick={onNewOrder}
-                    className="py-2.5 px-2 rounded-full bg-[#DFAF71] text-[#003F2F] text-[11px] font-extrabold flex items-center justify-center gap-1.5 shadow-md whitespace-nowrap"
+                    className="py-2.5 px-2 rounded-full bg-[#DFAF71] text-[#003F2F] text-[11px] font-extrabold flex items-center justify-center gap-1 shadow-md min-w-0 overflow-hidden"
                   >
                     <Utensils className="w-3.5 h-3.5 shrink-0" />
-                    <span>Nouveau</span>
+                    <span className="truncate">{lang === 'ar' ? 'جديد' : lang === 'en' ? 'New' : 'Nouveau'}</span>
                   </BouncyButton>
                 </div>
               </motion.div>
@@ -391,55 +403,45 @@ export const ReceiptScreen: React.FC<ReceiptScreenProps> = ({
         </div>
       </div>
 
-      {/* Bottom Interactive Pull Hint & Single-Row Quick Actions */}
-      <div className="relative z-10 w-full max-w-[360px] flex flex-col items-center gap-3 pb-2">
-        {!torn ? (
-          <>
+      {/* Bottom Interactive Pull Hint (Buttons hidden until user slides/detaches paper) */}
+      <div className="relative z-10 w-full max-w-[360px] flex flex-col items-center gap-3 pb-2 min-h-[68px] justify-center">
+        <AnimatePresence mode="wait">
+          {!torn ? (
             <motion.button
+              key="pull-hint-only"
               type="button"
               onClick={handleTearOff}
-              animate={{ y: [0, 5, 0] }}
-              transition={{ repeat: Infinity, duration: 1.7, ease: 'easeInOut' }}
-              className="flex flex-col items-center gap-1 text-[#A8A39A] hover:text-[#DFAF71] transition-colors cursor-pointer"
+              initial={{ opacity: 0, y: 6 }}
+              animate={{ opacity: 1, y: [0, 6, 0] }}
+              exit={{ opacity: 0, y: 8, filter: 'blur(6px)' }}
+              transition={{
+                y: { repeat: Infinity, duration: 1.7, ease: 'easeInOut' },
+                opacity: { duration: 0.25 },
+              }}
+              className="flex flex-col items-center gap-1.5 text-[#C8C2B8] hover:text-[#DFAF71] transition-colors cursor-pointer"
             >
-              <ChevronDown className="w-5 h-5" />
-              <span className="text-xs font-medium">
-                Glissez le ticket vers le bas pour le détacher
+              <ChevronDown className="w-5 h-5 text-[#DFAF71]" />
+              <span className="text-xs font-semibold tracking-wide">
+                {t.receiptSlideHint}
               </span>
             </motion.button>
-            <div className="grid grid-cols-3 gap-2 w-full">
-              <BouncyButton
-                onClick={onTrackOrder}
-                className="py-2 px-2 rounded-full bg-[#61CE70]/20 text-[#61CE70] border border-[#61CE70]/35 text-[11px] font-bold flex items-center justify-center gap-1 whitespace-nowrap"
-              >
-                <Activity className="w-3.5 h-3.5 shrink-0" />
-                <span>Suivre</span>
-              </BouncyButton>
-              <BouncyButton
-                onClick={handleTearOff}
-                className="py-2 px-2 rounded-full bg-white/10 text-white/85 border border-white/15 text-[11px] font-bold flex items-center justify-center gap-1 whitespace-nowrap"
-              >
-                <Printer className="w-3.5 h-3.5 text-[#DFAF71] shrink-0" />
-                <span>Reçu</span>
-              </BouncyButton>
+          ) : fallen ? (
+            <motion.div
+              key="post-fall-back"
+              initial={{ opacity: 0, y: 8 }}
+              animate={{ opacity: 1, y: 0 }}
+              transition={SPRING_BOUNCY}
+            >
               <BouncyButton
                 onClick={onBackToMenu}
-                className="py-2 px-2 rounded-full bg-white/10 text-white/85 border border-white/15 text-[11px] font-bold flex items-center justify-center gap-1 whitespace-nowrap"
+                className="px-6 py-2.5 rounded-full bg-white/10 text-white/85 text-xs font-semibold flex items-center gap-2 border border-white/12"
               >
-                <RotateCcw className="w-3.5 h-3.5 shrink-0" />
-                <span>Menu</span>
+                <RotateCcw className="w-3.5 h-3.5" />
+                {t.navMenu}
               </BouncyButton>
-            </div>
-          </>
-        ) : (
-          <BouncyButton
-            onClick={onBackToMenu}
-            className="px-6 py-2.5 rounded-full bg-white/10 text-white/80 text-xs font-semibold flex items-center gap-2 border border-white/10"
-          >
-            <RotateCcw className="w-3.5 h-3.5" />
-            Retour au menu
-          </BouncyButton>
-        )}
+            </motion.div>
+          ) : null}
+        </AnimatePresence>
       </div>
     </motion.div>
   );

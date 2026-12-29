@@ -12,9 +12,14 @@ import {
   X,
 } from 'lucide-react';
 import type { AppLang, CartItem, Category, MenuItem, StoreConfig } from '../types';
-import { BouncyButton, SPRING_BOUNCY, formatDT, prettifyCategoryName } from './Bouncy';
+import { BouncyButton, SPRING_BOUNCY, formatDT } from './Bouncy';
 import { ShimmerImage } from './Skeletons';
-import { useT } from '../i18n';
+import {
+  localizeCategoryName,
+  localizeCurrency,
+  localizeItemSubtitle,
+  useT,
+} from '../i18n';
 
 interface BrowseViewProps {
   store: StoreConfig;
@@ -54,7 +59,9 @@ export const BrowseView: React.FC<BrowseViewProps> = ({
   onOpenCart,
 }) => {
   const t = useT(lang);
+  const displayCurrency = localizeCurrency(store.currency, lang);
   const [search, setSearch] = useState('');
+  const [searchFocused, setSearchFocused] = useState(false);
   const [sortMode, setSortMode] = useState<SortMode>('default');
   const [showFilters, setShowFilters] = useState(false);
   const searchInputRef = useRef<HTMLInputElement>(null);
@@ -105,17 +112,27 @@ export const BrowseView: React.FC<BrowseViewProps> = ({
   const activeCategoryObj = visibleCategories.find((c) => c.id === activeCategoryId);
   const headerTitle =
     activeCategoryId === 'ALL'
-      ? t.fullMenu
-      : prettifyCategoryName(activeCategoryObj?.name || t.navMenu);
+      ? t.browseTitle
+      : activeCategoryObj
+      ? localizeCategoryName(activeCategoryObj, lang)
+      : t.navMenu;
 
   const getCartQty = (itemId: string) =>
     cart.filter((c) => c.itemId === itemId).reduce((sum, c) => sum + c.quantity, 0);
 
   const catMap = useMemo(() => {
     const map = new Map<string, string>();
-    categories.forEach((c) => map.set(c.id, prettifyCategoryName(c.name)));
+    categories.forEach((c) => map.set(c.id, localizeCategoryName(c, lang)));
     return map;
-  }, [categories]);
+  }, [categories, lang]);
+
+  const filterChips: [SortMode, string][] = [
+    ['default', t.sortAll],
+    ['bestsellers', t.sortBestseller],
+    ['favorites', `${lang === 'ar' ? 'المفضلة' : lang === 'en' ? 'Favorites' : 'Favoris'} (${favorites.size})`],
+    ['price-asc', t.sortPriceAsc],
+    ['price-desc', lang === 'ar' ? 'الأغلى سعراً' : lang === 'en' ? 'Price high-low' : 'Prix décroissant'],
+  ];
 
   return (
     <motion.div
@@ -124,19 +141,19 @@ export const BrowseView: React.FC<BrowseViewProps> = ({
       animate={{ opacity: 1, y: 0 }}
       exit={{ opacity: 0, y: -12 }}
       transition={{ duration: 0.26, ease: [0.22, 1, 0.36, 1] }}
-      className="pb-32"
+      className="pb-28"
     >
-      {/* Clean Sticky Frosted Header without Wi-Fi / Waiter / Fidelity pills */}
+      {/* Clean Sticky Frosted Header */}
       <header className="sticky top-0 z-30 glass-panel border-b border-[#003F2F]/6 px-4 sm:px-6 lg:px-10 pt-3.5 pb-3">
         <div className="max-w-7xl mx-auto space-y-3">
           <div className="flex items-center justify-between gap-3">
             <div className="flex items-center gap-2.5 min-w-0">
               <BouncyButton
                 onClick={onBackHome}
-                className="w-10 h-10 rounded-full glass-card flex items-center justify-center text-[#003F2F] shrink-0"
-                aria-label="Retour"
+                className="w-9 h-9 rounded-full glass-card flex items-center justify-center text-[#003F2F] shrink-0"
+                aria-label={t.backLabel}
               >
-                <ArrowLeft className="w-4.5 h-4.5" />
+                <ArrowLeft className="w-4.5 h-4.5 rtl:rotate-180" />
               </BouncyButton>
               <div className="min-w-0">
                 <div className="text-[11px] font-semibold uppercase tracking-wider text-[#AD6B42]">
@@ -151,21 +168,21 @@ export const BrowseView: React.FC<BrowseViewProps> = ({
             <div className="flex items-center gap-2 shrink-0">
               <BouncyButton
                 onClick={() => setSortMode((s) => (s === 'favorites' ? 'default' : 'favorites'))}
-                className={`h-10 px-3 rounded-full glass-card flex items-center gap-1.5 text-xs font-bold transition-colors ${
+                className={`h-9 px-3 rounded-full glass-card flex items-center gap-1.5 text-xs font-bold transition-colors ${
                   sortMode === 'favorites' ? 'bg-[#6A1413] text-white' : 'text-[#6A1413]'
                 }`}
-                aria-label="Favoris"
+                aria-label="Favorites"
               >
-                <Heart className={`w-4 h-4 ${sortMode === 'favorites' ? 'fill-white' : 'fill-[#6A1413]'}`} />
+                <Heart className={`w-3.5 h-3.5 ${sortMode === 'favorites' ? 'fill-white' : 'fill-[#6A1413]'}`} />
                 <span>{favorites.size}</span>
               </BouncyButton>
 
               <BouncyButton
                 onClick={onOpenCart}
-                className="relative w-10 h-10 rounded-full glass-card flex items-center justify-center text-[#003F2F]"
+                className="relative w-9 h-9 rounded-full glass-card flex items-center justify-center text-[#003F2F]"
                 aria-label={t.navCart}
               >
-                <ShoppingBag className="w-4.5 h-4.5" />
+                <ShoppingBag className="w-4 h-4" />
                 <AnimatePresence>
                   {totalCartCount > 0 && (
                     <motion.span
@@ -173,7 +190,7 @@ export const BrowseView: React.FC<BrowseViewProps> = ({
                       animate={{ scale: 1 }}
                       exit={{ scale: 0 }}
                       transition={SPRING_BOUNCY}
-                      className="absolute -top-1 -right-1 min-w-5 h-5 px-1 rounded-full bg-[#003F2F] text-[#DFAF71] text-[10px] font-bold flex items-center justify-center border-2 border-white shadow-sm"
+                      className="absolute -top-1 -end-1 min-w-4.5 h-4.5 px-1 rounded-full bg-[#003F2F] text-[#DFAF71] text-[9px] font-bold flex items-center justify-center border-2 border-white shadow-sm"
                     >
                       {totalCartCount}
                     </motion.span>
@@ -183,23 +200,32 @@ export const BrowseView: React.FC<BrowseViewProps> = ({
             </div>
           </div>
 
-          {/* Search Pill + Dark Emerald Filter Button */}
+          {/* Search Pill + Animated Filter Button */}
           <div className="flex items-center gap-2.5">
             <div className="flex-1 relative flex items-center">
-              <Search className="w-4.5 h-4.5 text-[#66706B] absolute left-4 pointer-events-none" />
+              <motion.span
+                animate={{ scale: searchFocused ? 1.15 : 1, rotate: searchFocused ? -8 : 0 }}
+                transition={SPRING_BOUNCY}
+                className="absolute start-4 pointer-events-none flex items-center justify-center text-[#66706B]"
+              >
+                <Search className="w-4.5 h-4.5" />
+              </motion.span>
               <input
                 ref={searchInputRef}
                 type="text"
                 value={search}
+                onFocus={() => setSearchFocused(true)}
+                onBlur={() => setSearchFocused(false)}
                 onChange={(e) => setSearch(e.target.value)}
                 placeholder={t.searchPlaceholder}
-                className="w-full h-11.5 pl-11 pr-10 rounded-full glass-card text-sm text-[#003F2F] placeholder:text-[#66706B]/75 border border-[#003F2F]/15 focus:outline-none focus:ring-2 focus:ring-[#003F2F]/25"
+                className="w-full h-11 ps-11 pe-10 rounded-full glass-card text-sm text-[#003F2F] placeholder:text-[#66706B]/75 border border-[#003F2F]/15 focus:outline-none focus:ring-2 focus:ring-[#003F2F]/25"
               />
               {search && (
                 <button
                   type="button"
                   onClick={() => setSearch('')}
-                  className="absolute right-3 w-6 h-6 rounded-full bg-[#003F2F]/10 text-[#003F2F] flex items-center justify-center"
+                  className="absolute end-3 w-6 h-6 rounded-full bg-[#003F2F]/10 text-[#003F2F] flex items-center justify-center"
+                  aria-label={t.closeLabel}
                 >
                   <X className="w-3.5 h-3.5" />
                 </button>
@@ -208,99 +234,129 @@ export const BrowseView: React.FC<BrowseViewProps> = ({
 
             <BouncyButton
               onClick={() => setShowFilters((s) => !s)}
-              className={`w-11.5 h-11.5 rounded-full flex items-center justify-center shrink-0 shadow-md transition-colors ${
+              className={`w-11 h-11 rounded-full flex items-center justify-center shrink-0 shadow-md transition-colors ${
                 showFilters || sortMode !== 'default'
                   ? 'bg-[#DFAF71] text-[#003F2F]'
                   : 'bg-[#003F2F] text-white'
               }`}
-              aria-label="Filtres et tri"
+              aria-label={t.filtersBtn}
+              aria-expanded={showFilters}
             >
-              <SlidersHorizontal className="w-4.5 h-4.5" />
+              <motion.span
+                animate={{ rotate: showFilters ? 90 : 0 }}
+                transition={SPRING_BOUNCY}
+                className="flex items-center justify-center"
+              >
+                <SlidersHorizontal className="w-4.5 h-4.5" />
+              </motion.span>
             </BouncyButton>
           </div>
 
-          {/* Expandable Frosted Filter Pills */}
-          <AnimatePresence>
-            {showFilters && (
-              <motion.div
-                initial={{ opacity: 0, height: 0 }}
-                animate={{ opacity: 1, height: 'auto' }}
-                exit={{ opacity: 0, height: 0 }}
-                className="overflow-hidden"
-              >
-                <div className="flex flex-wrap gap-2 pt-1 pb-1">
-                  {(
-                    [
-                      ['default', lang === 'ar' ? 'الأصلية' : lang === 'en' ? 'Chef order' : 'Ordre du chef'],
-                      ['bestsellers', t.bestseller],
-                      ['favorites', `${t.favoritesCount} (${favorites.size})`],
-                      ['price-asc', lang === 'ar' ? 'السعر تصاعدي' : lang === 'en' ? 'Price low-high' : 'Prix croissant'],
-                      ['price-desc', lang === 'ar' ? 'السعر تنازلي' : lang === 'en' ? 'Price high-low' : 'Prix décroissant'],
-                    ] as [SortMode, string][]
-                  ).map(([mode, label]) => (
-                    <BouncyButton
-                      key={mode}
-                      onClick={() => setSortMode(mode)}
-                      className={`px-3.5 py-1.5 rounded-full text-xs font-semibold transition-colors ${
-                        sortMode === mode
-                          ? 'bg-[#003F2F] text-[#DFAF71]'
-                          : 'glass-card text-[#003F2F]'
-                      }`}
-                    >
-                      {label}
-                    </BouncyButton>
-                  ))}
-                </div>
-              </motion.div>
-            )}
-          </AnimatePresence>
-
-          {/* Horizontal Scrollable Category Pills (Exact Screenshot 3) */}
-          <div className="flex gap-2 overflow-x-auto no-scrollbar pb-1 -mx-4 px-4 sm:mx-0 sm:px-0">
-            <BouncyButton
-              onClick={() => onChangeCategory('ALL')}
-              className={`shrink-0 px-4 py-2 rounded-full text-xs font-bold transition-all ${
-                activeCategoryId === 'ALL'
-                  ? 'bg-[#003F2F] text-[#DFAF71] shadow-md shadow-[#003F2F]/20'
-                  : 'glass-card text-[#003F2F] hover:bg-white'
-              }`}
-            >
-              {t.all} ({items.filter((i) => i.available).length})
-            </BouncyButton>
-            {visibleCategories.map((cat) => {
-              const active = activeCategoryId === cat.id;
-              return (
-                <BouncyButton
-                  key={cat.id}
-                  onClick={() => onChangeCategory(cat.id)}
-                  className={`shrink-0 pl-1.5 pr-3.5 py-1.5 rounded-full text-xs font-bold flex items-center gap-2 transition-all ${
-                    active
-                      ? 'bg-[#003F2F] text-[#DFAF71] shadow-md shadow-[#003F2F]/20'
-                      : 'glass-card text-[#003F2F] hover:bg-white'
-                  }`}
+          {/* Choreographed Blur-To-Sharp Swap: Categories <-> Staggered Filter Pills */}
+          <div className="min-h-[42px] flex items-center overflow-hidden">
+            <AnimatePresence mode="wait" initial={false}>
+              {showFilters ? (
+                <motion.div
+                  key="filter-pills-stage"
+                  initial={{ opacity: 0, filter: 'blur(8px)', y: 4 }}
+                  animate={{ opacity: 1, filter: 'blur(0px)', y: 0 }}
+                  exit={{ opacity: 0, filter: 'blur(10px)', y: -4 }}
+                  transition={{ duration: 0.22, ease: [0.22, 1, 0.36, 1] }}
+                  className="flex gap-2 overflow-x-auto no-scrollbar pb-1 -mx-4 px-4 sm:mx-0 sm:px-0 w-full"
                 >
-                  {cat.image && (
-                    <img
-                      src={cat.image}
-                      alt=""
-                      className="w-6 h-6 rounded-full object-cover bg-[#EFECE4]"
-                      loading="lazy"
-                    />
-                  )}
-                  <span className="whitespace-nowrap">{prettifyCategoryName(cat.name)}</span>
-                </BouncyButton>
-              );
-            })}
+                  {filterChips.map(([mode, label], idx) => (
+                    <motion.div
+                      key={mode}
+                      initial={{ opacity: 0, scale: 0.86, y: 8, filter: 'blur(10px)' }}
+                      animate={{
+                        opacity: 1,
+                        scale: 1,
+                        y: 0,
+                        filter: 'blur(0px)',
+                        transition: {
+                          delay: idx * 0.045,
+                          duration: 0.26,
+                          ease: [0.22, 1, 0.36, 1],
+                        },
+                      }}
+                      exit={{
+                        opacity: 0,
+                        scale: 0.88,
+                        filter: 'blur(8px)',
+                        transition: { delay: idx * 0.02, duration: 0.14 },
+                      }}
+                      className="shrink-0"
+                    >
+                      <BouncyButton
+                        onClick={() => setSortMode(mode)}
+                        className={`px-3.5 py-2 rounded-full text-xs font-bold whitespace-nowrap transition-colors ${
+                          sortMode === mode
+                            ? 'bg-[#003F2F] text-[#DFAF71] shadow-md'
+                            : 'glass-card text-[#003F2F]'
+                        }`}
+                      >
+                        {label}
+                      </BouncyButton>
+                    </motion.div>
+                  ))}
+                </motion.div>
+              ) : (
+                <motion.div
+                  key="category-pills-stage"
+                  initial={{ opacity: 0, filter: 'blur(10px)', y: -4 }}
+                  animate={{ opacity: 1, filter: 'blur(0px)', y: 0 }}
+                  exit={{ opacity: 0, filter: 'blur(10px)', y: 4 }}
+                  transition={{ duration: 0.24, ease: [0.22, 1, 0.36, 1] }}
+                  className="flex gap-2 overflow-x-auto no-scrollbar pb-1 -mx-4 px-4 sm:mx-0 sm:px-0 w-full"
+                >
+                  <BouncyButton
+                    onClick={() => onChangeCategory('ALL')}
+                    className={`shrink-0 px-4 py-2 rounded-full text-xs font-bold transition-all ${
+                      activeCategoryId === 'ALL'
+                        ? 'bg-[#003F2F] text-[#DFAF71] shadow-md shadow-[#003F2F]/20'
+                        : 'glass-card text-[#003F2F] hover:bg-white'
+                    }`}
+                  >
+                    {t.allCategories} ({items.filter((i) => i.available).length})
+                  </BouncyButton>
+                  {visibleCategories.map((cat) => {
+                    const active = activeCategoryId === cat.id;
+                    const catName = localizeCategoryName(cat, lang);
+                    return (
+                      <BouncyButton
+                        key={cat.id}
+                        onClick={() => onChangeCategory(cat.id)}
+                        className={`shrink-0 ps-1.5 pe-3.5 py-1.5 rounded-full text-xs font-bold flex items-center gap-2 transition-all ${
+                          active
+                            ? 'bg-[#003F2F] text-[#DFAF71] shadow-md shadow-[#003F2F]/20'
+                            : 'glass-card text-[#003F2F] hover:bg-white'
+                        }`}
+                      >
+                        {cat.image && (
+                          <img
+                            src={cat.image}
+                            alt=""
+                            className="w-6 h-6 rounded-full object-cover bg-[#EFECE4]"
+                            loading="lazy"
+                          />
+                        )}
+                        <span className="whitespace-nowrap">{catName}</span>
+                      </BouncyButton>
+                    );
+                  })}
+                </motion.div>
+              )}
+            </AnimatePresence>
           </div>
         </div>
       </header>
 
-      {/* Main Responsive Product Grid (2-col mobile matching Screenshot 3 -> 3/4/5-col desktop) */}
+      {/* Main Responsive Product Grid */}
       <main className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-10 pt-4 space-y-3.5">
         <div className="flex items-center justify-between">
           <div className="flex items-center gap-2">
             <h2 className="text-base sm:text-lg font-bold text-[#003F2F]">
-              {search ? `Résultats pour « ${search} »` : headerTitle}
+              {search ? `« ${search} »` : headerTitle}
             </h2>
             <span className="text-xs font-semibold px-2.5 py-0.5 rounded-full bg-[#003F2F]/8 text-[#003F2F]">
               {filteredItems.length}
@@ -311,7 +367,7 @@ export const BrowseView: React.FC<BrowseViewProps> = ({
               onClick={() => onChangeCategory('ALL')}
               className="text-xs font-medium text-[#66706B] hover:text-[#003F2F]"
             >
-              Tout voir
+              {t.clearFilters}
             </BouncyButton>
           )}
         </div>
@@ -321,10 +377,8 @@ export const BrowseView: React.FC<BrowseViewProps> = ({
             <div className="w-14 h-14 mx-auto rounded-full bg-[#DFAF71]/25 flex items-center justify-center text-[#003F2F]">
               <Sparkles className="w-6 h-6" />
             </div>
-            <h3 className="text-lg font-bold text-[#003F2F]">Aucun article trouvé</h3>
-            <p className="text-sm text-[#66706B]">
-              Essayez un autre mot-clé ou réinitialisez les filtres.
-            </p>
+            <h3 className="text-lg font-bold text-[#003F2F]">{t.emptyBrowseTitle}</h3>
+            <p className="text-sm text-[#66706B]">{t.emptyBrowseHint}</p>
             <BouncyButton
               onClick={() => {
                 setSearch('');
@@ -333,7 +387,7 @@ export const BrowseView: React.FC<BrowseViewProps> = ({
               }}
               className="px-5 py-2.5 rounded-full bg-[#003F2F] text-[#DFAF71] text-xs font-bold"
             >
-              Afficher tout le menu
+              {t.clearFilters}
             </BouncyButton>
           </div>
         ) : (
@@ -342,7 +396,7 @@ export const BrowseView: React.FC<BrowseViewProps> = ({
               const isFav = favorites.has(item.id);
               const qty = getCartQty(item.id);
               const subtitle =
-                item.ingredient || item.description || catMap.get(item.categoryId) || '';
+                localizeItemSubtitle(item, lang) || catMap.get(item.categoryId) || '';
               return (
                 <motion.div
                   key={item.id}
@@ -352,7 +406,6 @@ export const BrowseView: React.FC<BrowseViewProps> = ({
                   onClick={() => onSelectItem(item)}
                   className="glass-card rounded-[24px] p-2.5 flex flex-col justify-between cursor-pointer group"
                 >
-                  {/* Rounded Image Stage */}
                   <div className="relative aspect-square rounded-[18px] overflow-hidden bg-[#EFECE4] mb-2.5">
                     {item.image && (
                       <ShimmerImage
@@ -362,26 +415,24 @@ export const BrowseView: React.FC<BrowseViewProps> = ({
                         className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-500"
                       />
                     )}
-                    {/* Badges */}
                     {(item.isBestseller || item.isNew) && (
                       <span
-                        className={`absolute top-2 left-2 px-2 py-0.5 rounded-full text-[9px] font-bold backdrop-blur-md shadow-xs ${
+                        className={`absolute top-2 start-2 px-2 py-0.5 rounded-full text-[9px] font-bold backdrop-blur-md shadow-xs ${
                           item.isBestseller
                             ? 'bg-[#DFAF71]/90 text-[#003F2F]'
                             : 'bg-[#61CE70]/90 text-[#003F2F]'
                         }`}
                       >
-                        {item.isBestseller ? 'Top' : 'New'}
+                        {item.isBestseller ? t.bestsellerBadge : t.newBadge}
                       </span>
                     )}
-                    {/* Favorite Heart */}
                     <BouncyButton
                       onClick={(e) => {
                         e.stopPropagation();
                         onToggleFavorite(item.id);
                       }}
-                      className="absolute top-2 right-2 w-7.5 h-7.5 rounded-full glass-panel flex items-center justify-center shadow-sm"
-                      aria-label="Favori"
+                      className="absolute top-2 end-2 w-7.5 h-7.5 rounded-full glass-panel flex items-center justify-center shadow-sm"
+                      aria-label={item.name}
                     >
                       <Heart
                         className={`w-3.5 h-3.5 transition-colors ${
@@ -391,7 +442,6 @@ export const BrowseView: React.FC<BrowseViewProps> = ({
                     </BouncyButton>
                   </div>
 
-                  {/* Card Text + Price + Quick Add */}
                   <div className="px-1 flex-1 flex flex-col justify-between gap-2">
                     <div>
                       <h3 className="text-[14px] font-bold text-[#003F2F] leading-snug line-clamp-2">
@@ -401,8 +451,8 @@ export const BrowseView: React.FC<BrowseViewProps> = ({
                     </div>
 
                     <div className="flex items-center justify-between gap-1 pt-0.5">
-                      <span className="text-[14px] sm:text-[15px] font-extrabold text-[#003F2F]">
-                        {formatDT(item.price, store.currency)}
+                      <span dir="ltr" className="text-[14px] sm:text-[15px] font-extrabold text-[#003F2F]">
+                        {formatDT(item.price, displayCurrency)}
                       </span>
 
                       {qty > 0 ? (
@@ -413,7 +463,7 @@ export const BrowseView: React.FC<BrowseViewProps> = ({
                           <BouncyButton
                             onClick={() => onQuickDecrement(item.id)}
                             className="w-7 h-7 rounded-full bg-white text-[#003F2F] flex items-center justify-center shadow-xs"
-                            aria-label="Retirer"
+                            aria-label="-"
                           >
                             <Minus className="w-3.5 h-3.5" />
                           </BouncyButton>
@@ -423,7 +473,7 @@ export const BrowseView: React.FC<BrowseViewProps> = ({
                           <BouncyButton
                             onClick={() => onQuickAdd(item)}
                             className="w-7 h-7 rounded-full bg-[#003F2F] text-[#DFAF71] flex items-center justify-center shadow-xs"
-                            aria-label="Ajouter"
+                            aria-label="+"
                           >
                             <Plus className="w-3.5 h-3.5" />
                           </BouncyButton>
@@ -435,7 +485,7 @@ export const BrowseView: React.FC<BrowseViewProps> = ({
                             onQuickAdd(item);
                           }}
                           className="w-8.5 h-8.5 rounded-full bg-[#003F2F] text-[#DFAF71] flex items-center justify-center shadow-md shadow-[#003F2F]/25"
-                          aria-label={`Ajouter ${item.name}`}
+                          aria-label={item.name}
                         >
                           <Plus className="w-4.5 h-4.5 stroke-[2.5]" />
                         </BouncyButton>
@@ -465,4 +515,3 @@ export const BrowseView: React.FC<BrowseViewProps> = ({
     </motion.div>
   );
 };
-

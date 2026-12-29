@@ -32,12 +32,14 @@
   }
 
   html[dir="rtl"] {
-    font-family: 'IBM Plex Sans Arabic', 'Cairo', 'Outfit', sans-serif;
+    font-family: 'IBM Plex Sans Arabic', 'El Messiri', 'Cairo', 'Outfit', sans-serif;
   }
 
-  html[dir="rtl"] .font-serif-receipt {
-    font-family: 'Cairo', 'IBM Plex Sans Arabic', serif;
-    font-weight: 700;
+  html[dir="rtl"] .font-serif-receipt,
+  html[dir="rtl"] h1,
+  html[dir="rtl"] h2,
+  html[dir="rtl"] h3 {
+    font-family: 'El Messiri', 'IBM Plex Sans Arabic', serif;
   }
 
   body {

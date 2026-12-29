@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { AnimatePresence, motion } from 'framer-motion';
 import QRCode from 'qrcode';
 import {
@@ -9,15 +9,14 @@ import {
   Check,
   ChevronRight,
   Coffee,
-  Download,
-  ExternalLink,
+  CreditCard,
   Flame,
-  Gift,
   Heart,
   Info,
   LogOut,
   Plus,
   QrCode,
+  RotateCcw,
   ScanLine,
   Share2,
   ShieldCheck,
@@ -50,7 +49,7 @@ interface WalletViewProps {
   loyaltyConfig: LoyaltyConfig;
   member: LoyaltyMember | null;
   notifications: LoyaltyNotification[];
-  birthdayStatus: LoyaltyBirthdayStatus | null;
+  birthdayStatus?: LoyaltyBirthdayStatus | null;
   justAwardedStamp?: boolean;
   onSessionUpdate: (payload: {
     member: LoyaltyMember | null;
@@ -69,77 +68,277 @@ const AppleLogoSvg = () => (
   </svg>
 );
 
+function pseudoRand(seed: number): number {
+  const x = Math.sin(seed * 12.9898 + 78.233) * 43758.5453;
+  return x - Math.floor(x);
+}
+
+function easeInOutCubic(t: number): number {
+  return t < 0.5 ? 4 * t * t * t : 1 - Math.pow(-2 * t + 2, 3) / 2;
+}
+
+function isFinderModule(r: number, c: number, n: number): number {
+  if (r < 7 && c < 7) return 0; // Top-left finder
+  if (r < 7 && c >= n - 7) return 1; // Top-right finder
+  if (r >= n - 7 && c < 7) return 2; // Bottom-left finder
+  return -1;
+}
+
 /**
- * Animated QR Generator: QR squares fall smoothly from vertical blur into their exact crisp grid positions.
+ * Candour-inspired 60fps Canvas Sand QR Animation:
+ * 1) Displays crisp QR briefly
+ * 2) Crumbles randomly downward like fine black sand piling at the bottom (with tilted finder blocks)
+ * 3) Pauses briefly in sand pile at bottom
+ * 4) Smoothly lifts & reconstructs from blur into the exact razor-sharp scannable QR code
  */
-const AnimatedQrCode: React.FC<{ value: string; size?: number; animKey?: string | number }> = ({
+const SandQrCanvas: React.FC<{ value: string; size?: number; animKey?: string | number }> = ({
   value,
   size = 180,
   animKey = 1,
 }) => {
-  const { gridSize, rowBuckets } = useMemo(() => {
+  const canvasRef = useRef<HTMLCanvasElement>(null);
+
+  const qrMatrix = useMemo(() => {
     const qr = QRCode.create(value || 'CLICKAIROUAN', { errorCorrectionLevel: 'M' });
     const n = qr.modules.size;
-    const buckets: Array<{ r: number; cells: { x: number; y: number }[] }> = [];
+    const cells: Array<{
+      r: number;
+      c: number;
+      delay: number;
+      speed: number;
+      drift: number;
+      rot: number;
+      pileYNorm: number;
+    }> = [];
+
+    // Deterministic spilled sand heightmap across columns
+    const colCounts = new Array(n).fill(0);
+    const rawCells: Array<{ r: number; c: number }> = [];
     for (let r = 0; r < n; r++) {
-      const cells: { x: number; y: number }[] = [];
       for (let c = 0; c < n; c++) {
-        if (qr.modules.data[r * n + c]) {
-          cells.push({ x: c, y: r });
+        if (qr.modules.data[r * n + c] && isFinderModule(r, c, n) === -1) {
+          rawCells.push({ r, c });
         }
       }
-      if (cells.length > 0) buckets.push({ r, cells });
     }
-    return { gridSize: n, rowBuckets: buckets };
+
+    rawCells.forEach((cell, idx) => {
+      const targetCol = Math.max(
+        0,
+        Math.min(n - 1, cell.c + Math.round((pseudoRand(idx * 3 + 1) - 0.5) * 3))
+      );
+      colCounts[targetCol] += 1;
+      const stackOffset = colCounts[targetCol] * 0.42;
+      const wave = Math.sin((targetCol / n) * Math.PI * 2.5) * 0.04;
+      const pileY = Math.max(0.58, 0.94 - (stackOffset / (n * 0.72)) * 0.28 + wave);
+
+      cells.push({
+        r: cell.r,
+        c: cell.c,
+        delay: pseudoRand(idx * 7 + 5) * 0.42,
+        speed: 0.7 + pseudoRand(idx * 11 + 2) * 0.7,
+        drift: (pseudoRand(idx * 17 + 9) - 0.5) * 2.2,
+        rot: (pseudoRand(idx * 23 + 4) - 0.5) * 1.4,
+        pileYNorm: pileY,
+      });
+    });
+
+    const finders = [
+      { id: 0, r0: 0, c0: 0, tilt: -0.14, targetXOff: 0.4, targetYOff: -1.1 },
+      { id: 1, r0: 0, c0: n - 7, tilt: 0.16, targetXOff: -0.4, targetYOff: -0.6 },
+      { id: 2, r0: n - 7, c0: 0, tilt: -0.09, targetXOff: 1.8, targetYOff: -0.8 },
+    ];
+
+    return { n, cells, finders, data: qr.modules.data };
   }, [value]);
 
-  const pad = 1;
-  const vbSize = gridSize + pad * 2;
+  useEffect(() => {
+    const canvas = canvasRef.current;
+    if (!canvas) return;
+    const ctx = canvas.getContext('2d');
+    if (!ctx) return;
+
+    const dpr = Math.min(2.5, window.devicePixelRatio || 1);
+    canvas.width = size * dpr;
+    canvas.height = size * dpr;
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+
+    const pad = Math.max(6, size * 0.045);
+    const qrArea = size - pad * 2;
+    const cellPx = qrArea / qrMatrix.n;
+
+    const drawFinderBlock = (cx: number, cy: number, angle: number) => {
+      const fSize = 7 * cellPx;
+      ctx.save();
+      ctx.translate(cx, cy);
+      ctx.rotate(angle);
+      ctx.fillStyle = '#FFFFFF';
+      ctx.fillRect(-fSize / 2 - 1, -fSize / 2 - 1, fSize + 2, fSize + 2);
+      ctx.fillStyle = '#0F1714';
+      ctx.fillRect(-fSize / 2, -fSize / 2, fSize, fSize);
+      ctx.fillStyle = '#FFFFFF';
+      ctx.fillRect(-fSize / 2 + cellPx, -fSize / 2 + cellPx, fSize - 2 * cellPx, fSize - 2 * cellPx);
+      ctx.fillStyle = '#0F1714';
+      ctx.fillRect(-fSize / 2 + 2 * cellPx, -fSize / 2 + 2 * cellPx, 3 * cellPx, 3 * cellPx);
+      ctx.restore();
+    };
+
+    const drawCrispFullQr = () => {
+      ctx.filter = 'none';
+      ctx.fillStyle = '#FFFFFF';
+      ctx.fillRect(0, 0, size, size);
+      ctx.fillStyle = '#0F1714';
+      for (let r = 0; r < qrMatrix.n; r++) {
+        for (let c = 0; c < qrMatrix.n; c++) {
+          if (qrMatrix.data[r * qrMatrix.n + c]) {
+            ctx.fillRect(
+              pad + c * cellPx,
+              pad + r * cellPx,
+              Math.ceil(cellPx * 1.02),
+              Math.ceil(cellPx * 1.02)
+            );
+          }
+        }
+      }
+    };
+
+    // Total sequence = 3.55s:
+    // 0.00 - 0.42s : crisp preview flash (Frame 1)
+    // 0.42 - 1.85s : sand crumble & bottom pile + dropped finders (Frames 2 & 3)
+    // 1.85 - 2.25s : sand pile settle at bottom (Frame 3 hold)
+    // 2.25 - 3.55s : smooth upward sand-to-crisp reconstruction with subtle motion blur clearing
+    const TOTAL_MS = 3550;
+    let rafId = 0;
+    let startTime = performance.now();
+
+    const frame = (now: number) => {
+      const elapsed = now - startTime;
+      const tSec = elapsed / 1000;
+
+      if (elapsed >= TOTAL_MS) {
+        drawCrispFullQr();
+        return;
+      }
+
+      ctx.filter = 'none';
+      ctx.fillStyle = '#FFFFFF';
+      ctx.fillRect(0, 0, size, size);
+
+      if (tSec < 0.42) {
+        drawCrispFullQr();
+        rafId = requestAnimationFrame(frame);
+        return;
+      }
+
+      // Compute blur during reconstruction fade-in
+      if (tSec > 2.25 && tSec < 3.4) {
+        const reconProgress = (tSec - 2.25) / 1.15;
+        const blurPx = (1 - easeInOutCubic(reconProgress)) * 2.2;
+        ctx.filter = blurPx > 0.2 ? `blur(${blurPx.toFixed(2)}px)` : 'none';
+      } else {
+        ctx.filter = 'none';
+      }
+
+      // Draw regular data sand grains
+      for (let i = 0; i < qrMatrix.cells.length; i++) {
+        const cell = qrMatrix.cells[i];
+        const homeX = pad + (cell.c + 0.5) * cellPx;
+        const homeY = pad + (cell.r + 0.5) * cellPx;
+        const pileX = pad + ((cell.c + cell.drift) / qrMatrix.n) * qrArea;
+        const pileY = pad + cell.pileYNorm * qrArea;
+
+        let x = homeX;
+        let y = homeY;
+        let rot = 0;
+        let alpha = 1;
+
+        if (tSec < 1.85) {
+          const dropT = Math.max(0, Math.min(1, ((tSec - 0.42 - cell.delay) / 0.85) * cell.speed));
+          const gravityE = dropT * dropT * (3 - 2 * dropT);
+          x = homeX + (pileX - homeX) * gravityE;
+          y = homeY + (pileY - homeY) * gravityE;
+          rot = cell.rot * dropT;
+          alpha = dropT > 0 && dropT < 0.9 ? 0.72 : 1;
+        } else if (tSec < 2.25) {
+          x = pileX;
+          y = pileY;
+          rot = cell.rot;
+        } else {
+          const localDelay = cell.delay * 0.48;
+          const riseT = Math.max(0, Math.min(1, (tSec - 2.25 - localDelay) / 0.75));
+          const smoothE = easeInOutCubic(riseT);
+          x = pileX + (homeX - pileX) * smoothE;
+          y = pileY + (homeY - pileY) * smoothE;
+          rot = cell.rot * (1 - smoothE);
+          alpha = 0.65 + 0.35 * smoothE;
+        }
+
+        ctx.save();
+        ctx.globalAlpha = alpha;
+        ctx.translate(x, y);
+        if (Math.abs(rot) > 0.01) ctx.rotate(rot);
+        ctx.fillStyle = '#0F1714';
+        const s = cellPx * 1.03;
+        ctx.fillRect(-s / 2, -s / 2, s, s);
+        ctx.restore();
+      }
+
+      // Draw 3 Finder Squares collapsing near bottom then lifting back cleanly
+      for (let f = 0; f < qrMatrix.finders.length; f++) {
+        const fd = qrMatrix.finders[f];
+        const homeCx = pad + (fd.c0 + 3.5) * cellPx;
+        const homeCy = pad + (fd.r0 + 3.5) * cellPx;
+
+        // Bottom positions arranged side-by-side at bottom pile like Frame 3
+        const targetCx =
+          f === 0
+            ? pad + 4.2 * cellPx
+            : f === 1
+            ? pad + (qrMatrix.n - 4.2) * cellPx
+            : pad + (qrMatrix.n * 0.5) * cellPx;
+        const targetCy = pad + (qrMatrix.n - 4.2 + fd.targetYOff) * cellPx;
+
+        let cx = homeCx;
+        let cy = homeCy;
+        let angle = 0;
+
+        if (tSec < 1.85) {
+          const fDelay = f * 0.14 + 0.25;
+          const dropT = Math.max(0, Math.min(1, (tSec - 0.42 - fDelay) / 0.85));
+          const easeD = dropT * dropT;
+          cx = homeCx + (targetCx - homeCx) * easeD;
+          cy = homeCy + (targetCy - homeCy) * easeD;
+          angle = fd.tilt * easeD;
+        } else if (tSec < 2.25) {
+          cx = targetCx;
+          cy = targetCy;
+          angle = fd.tilt;
+        } else {
+          const riseT = Math.max(0, Math.min(1, (tSec - 2.28 - f * 0.08) / 0.82));
+          const smoothE = easeInOutCubic(riseT);
+          cx = targetCx + (homeCx - targetCx) * smoothE;
+          cy = targetCy + (homeCy - targetCy) * smoothE;
+          angle = fd.tilt * (1 - smoothE);
+        }
+
+        drawFinderBlock(cx, cy, angle);
+      }
+
+      rafId = requestAnimationFrame(frame);
+    };
+
+    startTime = performance.now();
+    rafId = requestAnimationFrame(frame);
+    return () => cancelAnimationFrame(rafId);
+  }, [qrMatrix, size, animKey]);
 
   return (
-    <svg
-      key={String(animKey) + value}
-      viewBox={`0 0 ${vbSize} ${vbSize}`}
-      width={size}
-      height={size}
-      className="block w-full h-full select-none"
-      shapeRendering="crispEdges"
-      role="img"
+    <canvas
+      ref={canvasRef}
+      style={{ width: size, height: size }}
+      className="block rounded-lg select-none"
       aria-label="QR Code Fidélité"
-    >
-      <rect width={vbSize} height={vbSize} fill="#FFFFFF" rx="1.5" />
-      {rowBuckets.map((bucket) => (
-        <motion.g
-          key={bucket.r}
-          initial={{
-            opacity: 0,
-            y: -Math.max(4, (gridSize - bucket.r) * 0.45),
-            filter: 'blur(2.5px)',
-          }}
-          animate={{
-            opacity: 1,
-            y: 0,
-            filter: 'blur(0px)',
-          }}
-          transition={{
-            duration: 0.48,
-            delay: (bucket.r / Math.max(1, gridSize)) * 0.42,
-            ease: [0.22, 1, 0.36, 1],
-          }}
-        >
-          {bucket.cells.map((cell) => (
-            <rect
-              key={`${cell.x}_${cell.y}`}
-              x={cell.x + pad}
-              y={cell.y + pad}
-              width={1.03}
-              height={1.03}
-              fill="#0F1714"
-            />
-          ))}
-        </motion.g>
-      ))}
-    </svg>
+    />
   );
 };
 
@@ -165,6 +364,7 @@ export const WalletView: React.FC<WalletViewProps> = ({
       : ['L', 'M', 'M', 'J', 'V', 'S', 'D'];
 
   const [activeCard, setActiveCard] = useState<'stamp' | 'streak' | 'birthday'>('stamp');
+  const [swappingCard, setSwappingCard] = useState(false);
   const [counterModalOpen, setCounterModalOpen] = useState(false);
   const [counterSeconds, setCounterSeconds] = useState(30);
   const [qrAnimSeed, setQrAnimSeed] = useState(1);
@@ -172,9 +372,8 @@ export const WalletView: React.FC<WalletViewProps> = ({
   const [showBackInfo, setShowBackInfo] = useState(false);
   const [showProfileEdit, setShowProfileEdit] = useState(false);
   const [walletStatusMsg, setWalletStatusMsg] = useState<string | null>(null);
-  const [downloadingPass, setDownloadingPass] = useState<'apple' | 'google' | 'share' | null>(null);
+  const [busyAction, setBusyAction] = useState<'apple' | 'google' | 'share' | null>(null);
 
-  // Profile Edit State
   const [formName, setFormName] = useState(member?.name || '');
   const [formBirthday, setFormBirthday] = useState(member?.birthday || '');
   const [formPhone, setFormPhone] = useState(member?.phone || '');
@@ -213,196 +412,64 @@ export const WalletView: React.FC<WalletViewProps> = ({
     return [false, false, false, false, false, false, false];
   }, [member]);
 
-  const unreadCount = notifications.filter((n) => !n.read).length;
+  const visibleNotifications = useMemo(
+    () => notifications.filter((n) => n.type !== 'birthday'),
+    [notifications]
+  );
+  const unreadCount = visibleNotifications.filter((n) => !n.read).length;
 
-  const generatePassPngBlob = async (): Promise<{ dataUrl: string; blob: Blob }> => {
-    const canvas = document.createElement('canvas');
-    canvas.width = 960;
-    canvas.height = 1440;
-    const ctx = canvas.getContext('2d')!;
-
-    const grad = ctx.createLinearGradient(0, 0, 960, 1440);
-    grad.addColorStop(0, '#003F2F');
-    grad.addColorStop(0.55, '#0F2A22');
-    grad.addColorStop(1, '#3B2317');
-    ctx.fillStyle = grad;
-    ctx.fillRect(0, 0, 960, 1440);
-
-    const rad = ctx.createRadialGradient(780, 180, 20, 780, 180, 480);
-    rad.addColorStop(0, 'rgba(223, 175, 113, 0.28)');
-    rad.addColorStop(1, 'transparent');
-    ctx.fillStyle = rad;
-    ctx.fillRect(0, 0, 960, 1440);
-
-    ctx.fillStyle = '#DFAF71';
-    ctx.font = 'bold 26px sans-serif';
-    ctx.fillText('CLICK’AIROUAN CLUB · WALLET PASS', 68, 108);
-
-    ctx.fillStyle = '#FAF8F3';
-    ctx.font = 'bold 58px Georgia, serif';
-    ctx.fillText(loyaltyConfig.cardTitle, 68, 182);
-
-    ctx.fillStyle = '#DFAF71';
-    ctx.font = 'bold 64px sans-serif';
-    ctx.textAlign = 'right';
-    ctx.fillText(`${currentPoints} PTS`, 892, 182);
-    ctx.textAlign = 'left';
-
-    ctx.fillStyle = 'rgba(255,255,255,0.75)';
-    ctx.font = 'bold 26px sans-serif';
-    ctx.fillText(`TAMPONS : ${currentStamps} / ${stampsRequired}`, 68, 285);
-
-    for (let i = 0; i < stampsRequired; i++) {
-      const col = i % 5;
-      const row = Math.floor(i / 5);
-      const cx = 148 + col * 165;
-      const cy = 380 + row * 155;
-      ctx.beginPath();
-      ctx.arc(cx, cy, 56, 0, Math.PI * 2);
-      if (i < currentStamps) {
-        ctx.fillStyle = '#DFAF71';
-        ctx.fill();
-        ctx.fillStyle = '#003F2F';
-        ctx.font = 'bold 26px sans-serif';
-        ctx.textAlign = 'center';
-        ctx.fillText('OK', cx, cy + 9);
-      } else {
-        ctx.strokeStyle = 'rgba(223, 175, 113, 0.4)';
-        ctx.lineWidth = 4;
-        ctx.setLineDash([8, 8]);
-        ctx.stroke();
-        ctx.setLineDash([]);
-        ctx.fillStyle = 'rgba(255,255,255,0.55)';
-        ctx.font = 'bold 20px sans-serif';
-        ctx.textAlign = 'center';
-        ctx.fillText(i === stampsRequired - 1 ? 'FREE' : String(i + 1), cx, cy + 7);
-      }
-      ctx.textAlign = 'left';
-    }
-
-    ctx.fillStyle = '#FFFFFF';
-    ctx.beginPath();
-    ctx.roundRect(64, 760, 832, 540, 42);
-    ctx.fill();
-
-    const qrImgUrl = await QRCode.toDataURL(qrPayload, {
-      margin: 1,
-      width: 420,
-      color: { dark: '#003F2F', light: '#FFFFFF' },
-    });
-    const qrImg = new Image();
-    qrImg.src = qrImgUrl;
-    await new Promise((res) => {
-      qrImg.onload = res;
-    });
-    ctx.drawImage(qrImg, 108, 825, 390, 390);
-
-    ctx.fillStyle = '#66706B';
-    ctx.font = 'bold 22px sans-serif';
-    ctx.fillText('MEMBRE', 536, 900);
-    ctx.fillStyle = '#003F2F';
-    ctx.font = 'bold 42px Georgia, serif';
-    ctx.fillText(member?.name || 'Membre Click’airouan', 536, 956);
-
-    ctx.fillStyle = '#66706B';
-    ctx.font = 'bold 22px sans-serif';
-    ctx.fillText('CARTE N°', 536, 1045);
-    ctx.fillStyle = '#121715';
-    ctx.font = 'bold 34px monospace';
-    ctx.fillText(member?.cardNumber || '0000 0000 0000', 536, 1098);
-
-    ctx.fillStyle = '#BC7E34';
-    ctx.font = 'bold 24px sans-serif';
-    ctx.fillText('Scanner au comptoir Click’airouan', 536, 1185);
-
-    ctx.fillStyle = 'rgba(255,255,255,0.6)';
-    ctx.font = '22px sans-serif';
-    ctx.fillText(`${store.address} · ${loyaltyConfig.rewardTitle}`, 68, 1375);
-
-    const dataUrl = canvas.toDataURL('image/png');
-    const blob = await new Promise<Blob>((resolve) =>
-      canvas.toBlob((b) => resolve(b || new Blob()), 'image/png')
-    );
-    return { dataUrl, blob };
+  const handleSelectCard = (cardKey: 'birthday' | 'streak' | 'stamp') => {
+    if (cardKey === activeCard) return;
+    setSwappingCard(true);
+    setActiveCard(cardKey);
+    setTimeout(() => setSwappingCard(false), 300);
   };
 
-  const triggerPngDownload = (dataUrl: string) => {
-    const link = document.createElement('a');
-    link.href = dataUrl;
-    link.download = `clickairouan-wallet-${(member?.cardNumber || 'pass').replace(/\s+/g, '')}.png`;
-    document.body.appendChild(link);
-    link.click();
-    document.body.removeChild(link);
-  };
-
-  const handleWalletExport = async (platform: 'apple' | 'google') => {
+  // Direct Native Apple / Google Wallet — ZERO PNG/PDF fallback downloads
+  const handleNativeWalletPass = async (platform: 'apple' | 'google') => {
     if (!member) {
       onOpenAuth();
       return;
     }
-    setDownloadingPass(platform);
+    setBusyAction(platform);
     try {
       const res = await requestNativeWalletPass(platform, member.id);
       if (platform === 'google' && res.configured && res.saveUrl) {
         window.open(res.saveUrl, '_blank', 'noopener,noreferrer');
-        setWalletStatusMsg(res.hint);
-        return;
+      } else if (platform === 'apple' && res.configured && res.passUrl) {
+        window.open(res.passUrl, '_blank', 'noopener,noreferrer');
       }
       setWalletStatusMsg(res.hint);
-      const { dataUrl } = await generatePassPngBlob();
-      triggerPngDownload(dataUrl);
     } finally {
-      setDownloadingPass(null);
-      setTimeout(() => setWalletStatusMsg(null), 5000);
+      setBusyAction(null);
+      setTimeout(() => setWalletStatusMsg(null), 6500);
     }
   };
 
-  const handleRealShare = async () => {
+  const handleShareCardLink = async () => {
     if (!member) {
       onOpenAuth();
       return;
     }
-    setDownloadingPass('share');
+    setBusyAction('share');
+    const shareText = `${loyaltyConfig.cardTitle} — ${member.name} (${currentStamps}/${stampsRequired}) · ${window.location.origin}`;
     try {
-      const { dataUrl, blob } = await generatePassPngBlob();
-      const file = new File([blob], `clickairouan-carte-${member.name.replace(/\s+/g, '-')}.png`, {
-        type: 'image/png',
-      });
-      const shareText = `Ma carte Click’airouan Club (${member.points} pts · ${currentStamps}/${stampsRequired} tampons) — ${window.location.origin}`;
-
       if (navigator.share) {
-        if (navigator.canShare && navigator.canShare({ files: [file] })) {
-          await navigator.share({
-            title: `${loyaltyConfig.cardTitle} — ${member.name}`,
-            text: shareText,
-            files: [file],
-          });
-          setWalletStatusMsg('Carte partagée avec succès.');
-          return;
-        }
         await navigator.share({
           title: `${loyaltyConfig.cardTitle} — ${member.name}`,
           text: shareText,
           url: window.location.origin,
         });
-        setWalletStatusMsg('Lien de votre carte partagé.');
-        return;
-      }
-
-      if (navigator.clipboard) {
+        setWalletStatusMsg(lang === 'ar' ? 'تمت مشاركة بطاقتك.' : lang === 'en' ? 'Card link shared.' : 'Lien de votre carte partagé.');
+      } else if (navigator.clipboard) {
         await navigator.clipboard.writeText(shareText);
+        setWalletStatusMsg(lang === 'ar' ? 'تم نسخ رابط بطاقتك.' : lang === 'en' ? 'Card link copied to clipboard.' : 'Lien de votre carte copié.');
       }
-      triggerPngDownload(dataUrl);
-      setWalletStatusMsg('Carte téléchargée et lien copié dans le presse-papiers.');
-    } catch (err) {
-      if ((err as Error)?.name !== 'AbortError') {
-        const { dataUrl } = await generatePassPngBlob();
-        triggerPngDownload(dataUrl);
-        setWalletStatusMsg('Carte prête et enregistrée sur votre appareil.');
-      }
+    } catch {
+      // ignore user cancel
     } finally {
-      setDownloadingPass(null);
-      setTimeout(() => setWalletStatusMsg(null), 4000);
+      setBusyAction(null);
+      setTimeout(() => setWalletStatusMsg(null), 3500);
     }
   };
 
@@ -414,21 +481,19 @@ export const WalletView: React.FC<WalletViewProps> = ({
     const nextEnabled = !member.notificationsEnabled;
     if (nextEnabled) {
       const pushRes = await subscribeWebPush(member.id);
-      if (pushRes.permission === 'granted' && typeof Notification !== 'undefined') {
-        new Notification('Click’airouan Club', {
-          body: birthdayStatus?.isBirthdayNear
-            ? loyaltyConfig.birthdayGiftTitle
-            : `Alertes fidélité et cadeaux activées pour ${member.name}.`,
-          icon: store.iconUrl || '/images/brand/clickairouan-icon.png',
-        });
-      }
       setWalletStatusMsg(
         pushRes.permission === 'denied'
-          ? 'Autorisez les notifications dans les réglages du navigateur.'
-          : 'Alertes activées pour votre carte.'
+          ? lang === 'ar'
+            ? 'يرجى السماح بالإشعارات من إعدادات المتصفح.'
+            : lang === 'en'
+            ? 'Please allow notifications in browser settings.'
+            : 'Autorisez les notifications dans les réglages du navigateur.'
+          : t.walletPushEnabled
       );
     } else {
-      setWalletStatusMsg('Alertes mises en pause.');
+      setWalletStatusMsg(
+        lang === 'ar' ? 'تم إيقاف التنبيهات مؤقتاً.' : lang === 'en' ? 'Alerts paused.' : 'Alertes mises en pause.'
+      );
     }
     const updated = await updateLoyaltyMember(member.id, {
       notificationsEnabled: nextEnabled,
@@ -451,7 +516,9 @@ export const WalletView: React.FC<WalletViewProps> = ({
       if (res) {
         onSessionUpdate(res);
         setShowProfileEdit(false);
-        setWalletStatusMsg('Profil mis à jour.');
+        setWalletStatusMsg(
+          lang === 'ar' ? 'تم تحديث الحساب.' : lang === 'en' ? 'Profile updated.' : 'Profil mis à jour.'
+        );
         setTimeout(() => setWalletStatusMsg(null), 3500);
       }
     } finally {
@@ -464,7 +531,7 @@ export const WalletView: React.FC<WalletViewProps> = ({
     onSessionUpdate({ member: null, notifications: [], birthdayStatus: null });
   };
 
-  // True iOS Apple Wallet ordering: active card lifts to top (z-30, sharp), inactive cards sink behind with smooth blur
+  // Stacked Playing Cards order: background cards ordered back -> front above active card
   const orderedCards = useMemo(() => {
     const all: Array<'birthday' | 'streak' | 'stamp'> = ['birthday', 'streak', 'stamp'];
     const bg = all.filter((c) => c !== activeCard);
@@ -485,23 +552,23 @@ export const WalletView: React.FC<WalletViewProps> = ({
         <div className="flex items-center gap-2.5">
           <BouncyButton
             onClick={onBack}
-            className="w-10 h-10 rounded-full glass-card flex items-center justify-center text-[#003F2F]"
-            aria-label="Retour"
+            className="w-9 h-9 rounded-full glass-card flex items-center justify-center text-[#003F2F]"
+            aria-label={t.backLabel}
           >
-            <ArrowLeft className="w-4.5 h-4.5" />
+            <ArrowLeft className="w-4.5 h-4.5 rtl:rotate-180" />
           </BouncyButton>
-          <h1 className="font-serif-receipt text-[38px] leading-none text-[#121715] tracking-tight">
-            Wallet
+          <h1 className="font-serif-receipt text-[36px] leading-none text-[#121715] tracking-tight">
+            {t.walletTitle}
           </h1>
         </div>
 
         <div className="flex items-center gap-2">
           <BouncyButton
             onClick={() => (member ? setCounterModalOpen(true) : onOpenAuth())}
-            className="w-10 h-10 rounded-full glass-card flex items-center justify-center text-[#121715] shadow-sm"
-            aria-label="QR Comptoir"
+            className="w-9 h-9 rounded-full glass-card flex items-center justify-center text-[#121715] shadow-sm"
+            aria-label={t.walletQrTitle}
           >
-            <ScanLine className="w-4.5 h-4.5" />
+            <ScanLine className="w-4 h-4" />
           </BouncyButton>
           <BouncyButton
             onClick={() => {
@@ -514,18 +581,19 @@ export const WalletView: React.FC<WalletViewProps> = ({
                 setShowProfileEdit(true);
               }
             }}
-            className="w-10 h-10 rounded-full bg-[#121715] text-white flex items-center justify-center shadow-lg"
-            aria-label="Profil / Compte"
+            className="w-9 h-9 rounded-full bg-[#121715] text-white flex items-center justify-center shadow-lg"
+            aria-label={t.accountLabel}
           >
-            <Plus className="w-5 h-5" />
+            <Plus className="w-4.5 h-4.5" />
           </BouncyButton>
         </div>
       </div>
 
-      {/* Sub-header summary + offers + saved favorites link */}
+      {/* Sub-header summary */}
       <div className="flex items-center justify-between px-1">
         <span className="text-xs font-semibold text-[#66706B]">
-          3 cartes · <strong className="text-[#121715]">{currentPoints.toLocaleString()}</strong> pts
+          {t.walletMemberBadge} · <strong className="text-[#121715]">{currentPoints.toLocaleString()}</strong>{' '}
+          {t.walletPointsLabel}
         </span>
         <div className="flex items-center gap-1.5">
           {member && onOpenBrowseFavorites && (
@@ -542,41 +610,29 @@ export const WalletView: React.FC<WalletViewProps> = ({
             className="px-3 py-1 rounded-full glass-card border border-[#003F2F]/10 text-[11px] font-bold text-[#121715] flex items-center gap-1.5"
           >
             <Tag className="w-3 h-3 text-[#BC7E34]" />
-            <span>{loyaltyConfig.offers?.length || 3} offres</span>
-            <ChevronRight className="w-3 h-3 text-[#66706B]" />
+            <span>{loyaltyConfig.offers?.length || 3} {t.walletOffersTitle}</span>
+            <ChevronRight className="w-3 h-3 text-[#66706B] rtl:rotate-180" />
           </BouncyButton>
         </div>
       </div>
 
-      {/* Status Toast / Birthday Smart Banner (No emojis) */}
+      {/* Explicit Status Feedback ONLY (No automatic birthday banner!) */}
       <AnimatePresence>
-        {(walletStatusMsg || birthdayStatus?.isBirthdayNear) && (
+        {walletStatusMsg && (
           <motion.div
-            initial={{ opacity: 0, y: -8, scale: 0.96 }}
-            animate={{ opacity: 1, y: 0, scale: 1 }}
-            exit={{ opacity: 0, y: -8 }}
+            initial={{ opacity: 0, y: -8, scale: 0.96, filter: 'blur(6px)' }}
+            animate={{ opacity: 1, y: 0, scale: 1, filter: 'blur(0px)' }}
+            exit={{ opacity: 0, y: -8, filter: 'blur(6px)' }}
             transition={SPRING_BOUNCY}
-            className="rounded-[22px] bg-gradient-to-r from-[#6A1413] via-[#8F1E1C] to-[#BC7E34] text-white p-3.5 shadow-lg flex items-center gap-3"
+            className="rounded-[20px] bg-[#003F2F] text-white p-3.5 shadow-lg flex items-center gap-3 border border-[#DFAF71]/30"
           >
-            <div className="w-9 h-9 rounded-xl bg-white/15 flex items-center justify-center shrink-0">
-              <Cake className="w-5 h-5 text-[#DFAF71]" />
-            </div>
-            <div className="flex-1 min-w-0">
-              <div className="text-xs font-extrabold leading-tight">
-                {walletStatusMsg ||
-                  (birthdayStatus?.isBirthdayToday
-                    ? `Joyeux Anniversaire ${member?.name}`
-                    : `Anniversaire dans ${birthdayStatus?.daysUntil} jour(s)`)}
-              </div>
-              <p className="text-[11px] text-white/85 truncate mt-0.5">
-                {walletStatusMsg ? loyaltyConfig.rewardTitle : loyaltyConfig.birthdayGiftTitle}
-              </p>
-            </div>
+            <ShieldCheck className="w-5 h-5 text-[#DFAF71] shrink-0" />
+            <p className="text-xs font-semibold leading-snug text-white/95">{walletStatusMsg}</p>
           </motion.div>
         )}
       </AnimatePresence>
 
-      {/* Guest Account Required Banner (Leads to Dedicated Login / Signup View) */}
+      {/* Guest Account Prompt */}
       {!member && (
         <motion.div
           initial={{ opacity: 0, y: 10 }}
@@ -588,9 +644,9 @@ export const WalletView: React.FC<WalletViewProps> = ({
               <Sparkles className="w-5 h-5" />
             </div>
             <div className="flex-1 min-w-0">
-              <h2 className="text-sm font-bold text-[#003F2F]">{t.accountRequiredTitle}</h2>
+              <h2 className="text-sm font-bold text-[#003F2F]">{t.walletConnectPromptTitle}</h2>
               <p className="text-[11px] text-[#66706B] leading-relaxed mt-0.5">
-                {t.accountRequiredDesc}
+                {t.walletConnectPromptSubtitle}
               </p>
             </div>
           </div>
@@ -599,426 +655,394 @@ export const WalletView: React.FC<WalletViewProps> = ({
             className="w-full py-3 px-4 rounded-full bg-[#003F2F] text-white text-xs font-bold flex items-center justify-center gap-2 shadow-md"
           >
             <Sparkles className="w-3.5 h-3.5 text-[#DFAF71]" />
-            {t.loginTitle} / {t.signupTitle}
+            {t.walletConnectPromptBtn}
           </BouncyButton>
         </motion.div>
       )}
 
-      {/* ============ AUTHENTIC iOS APPLE WALLET STACK WITH FOCUS BLUR ============ */}
-      <div className="relative pt-1">
-        {orderedCards.map((cardKey, deckIdx) => {
-          const isFocused = cardKey === activeCard;
-          const depth = orderedCards.length - 1 - deckIdx; // 0 = top active, 1 = middle blur, 2 = back blur
-          const overlapOffset = depth > 0 ? -depth * 18 : 0;
+      {/* ============ FULL-SIZED STACKED PLAYING CARDS WALLET DECK (NO STATIC BLUR) ============ */}
+      <div className="pt-14 pb-2">
+        <div className="grid grid-cols-1 [&>*]:col-start-1 [&>*]:row-start-1 items-start relative">
+          {orderedCards.map((cardKey, deckIdx) => {
+            const isFocused = cardKey === activeCard;
+            const depth = orderedCards.length - 1 - deckIdx; // 0 = front active, 1 = middle, 2 = back
+            const restY = -depth * 30;
+            const restScale = 1 - depth * 0.045;
+            const restRotate = isFocused ? 0 : depth === 1 ? -1.4 : 1.5;
 
-          if (cardKey === 'birthday') {
-            return (
-              <motion.div
-                key="card-birthday"
-                layout
-                onClick={() => setActiveCard('birthday')}
-                animate={{
-                  scale: isFocused ? 1 : 1 - depth * 0.035,
-                  y: isFocused ? 0 : overlapOffset,
-                  filter: isFocused ? 'blur(0px)' : `blur(${depth * 2.5}px)`,
-                  opacity: isFocused ? 1 : 0.72,
-                }}
-                transition={{ type: 'spring', stiffness: 320, damping: 28 }}
-                style={{
-                  zIndex: isFocused ? 30 : 10 + deckIdx,
-                  background: 'linear-gradient(135deg, #6A1413 0%, #8C1D1B 58%, #BC7E34 100%)',
-                }}
-                className={`wallet-glint rounded-[26px] text-white cursor-pointer select-none shadow-[0_18px_40px_rgba(106,20,19,0.28)] border border-white/20 overflow-hidden ${
-                  isFocused ? 'p-5 relative mt-2' : 'px-4 pt-3 pb-7 -mb-7 relative'
-                }`}
-              >
-                <div className="flex items-center justify-between gap-3">
-                  <div className="flex items-center gap-3 min-w-0">
-                    <div className="w-9 h-9 rounded-full bg-white/15 border border-white/25 flex items-center justify-center shrink-0">
-                      <Gift className="w-4.5 h-4.5 text-[#DFAF71]" />
-                    </div>
-                    <div className="min-w-0">
-                      <h3 className="font-serif-receipt text-[22px] leading-none wallet-embossed-dark truncate">
-                        Anniversaire & VIP
-                      </h3>
-                      <p className="text-[9px] uppercase tracking-[0.16em] text-white/75 font-bold mt-0.5 truncate">
-                        ALERTES INTELLIGENTES · CLICK’AIROUAN
-                      </p>
-                    </div>
-                  </div>
-                  <div className="text-right shrink-0">
-                    <span className="block text-[9px] uppercase tracking-widest text-white/70 font-bold">
-                      ALERTES
-                    </span>
-                    <span className="text-base font-extrabold leading-none">
-                      {unreadCount > 0 ? `${unreadCount} NEW` : 'VIP'}
-                    </span>
-                  </div>
-                </div>
-
-                <AnimatePresence initial={false}>
-                  {isFocused && (
-                    <motion.div
-                      initial={{ opacity: 0, height: 0 }}
-                      animate={{ opacity: 1, height: 'auto' }}
-                      exit={{ opacity: 0, height: 0 }}
-                      transition={{ duration: 0.25 }}
-                      className="pt-4 space-y-3 overflow-hidden"
-                      onClick={(e) => e.stopPropagation()}
-                    >
-                      <div className="rounded-2xl bg-black/20 border border-white/15 p-3.5 space-y-1.5">
-                        <div className="flex items-center justify-between text-[11px] font-bold text-[#DFAF71]">
-                          <span className="flex items-center gap-1.5">
-                            <Cake className="w-3.5 h-3.5" />
-                            Cadeau d’anniversaire
-                          </span>
-                          <span>
-                            {member?.birthday
-                              ? birthdayStatus?.isBirthdayToday
-                                ? 'AUJOURD’HUI'
-                                : birthdayStatus?.daysUntil !== null &&
-                                  birthdayStatus?.daysUntil !== undefined
-                                ? `J-${birthdayStatus.daysUntil}`
-                                : member.birthday
-                              : 'Non défini'}
-                          </span>
-                        </div>
-                        <p className="text-xs text-white/90 font-medium">
-                          {loyaltyConfig.birthdayGiftTitle}
+            if (cardKey === 'birthday') {
+              return (
+                <motion.div
+                  key="card-birthday"
+                  onClick={() => handleSelectCard('birthday')}
+                  initial={{ opacity: 0, y: 36, rotate: -6, scale: 0.92 }}
+                  animate={{
+                    y: restY,
+                    scale: restScale,
+                    rotate: isFocused && swappingCard ? [-2.5, 0] : restRotate,
+                    opacity: 1,
+                    filter: isFocused && swappingCard ? 'blur(2.5px)' : 'blur(0px)',
+                  }}
+                  whileTap={{ scale: restScale * 0.985 }}
+                  transition={{ type: 'spring', stiffness: 300, damping: 24, mass: 0.95 }}
+                  style={{
+                    zIndex: isFocused ? 30 : 10 + deckIdx,
+                    transformOrigin: '50% 18%',
+                    background: 'linear-gradient(135deg, #6A1413 0%, #8C1D1B 58%, #BC7E34 100%)',
+                  }}
+                  className="wallet-glint rounded-[28px] text-white cursor-pointer select-none shadow-[0_22px_48px_rgba(106,20,19,0.28)] border border-white/25 p-5 min-h-[405px] flex flex-col justify-between overflow-hidden"
+                >
+                  <div className="flex items-center justify-between gap-3">
+                    <div className="flex items-center gap-3 min-w-0">
+                      <div className="w-9 h-9 rounded-full bg-white/15 border border-white/25 flex items-center justify-center shrink-0">
+                        <Bell className="w-4.5 h-4.5 text-[#DFAF71]" />
+                      </div>
+                      <div className="min-w-0">
+                        <h3 className="font-serif-receipt text-[22px] leading-none wallet-embossed-dark truncate">
+                          {t.walletCardBirthdayTitle}
+                        </h3>
+                        <p className="text-[9px] uppercase tracking-[0.16em] text-white/75 font-bold mt-0.5 truncate">
+                          {t.walletCardBirthdaySub}
                         </p>
                       </div>
+                    </div>
+                    <div className="text-end shrink-0">
+                      <span className="block text-[9px] uppercase tracking-widest text-white/70 font-bold">
+                        VIP
+                      </span>
+                      <span className="text-base font-extrabold leading-none">
+                        {unreadCount > 0 ? `${unreadCount}` : 'CLUB'}
+                      </span>
+                    </div>
+                  </div>
 
-                      <BouncyButton
-                        onClick={handleToggleBrowserNotifications}
-                        className="w-full py-2.5 px-3.5 rounded-full bg-white text-[#6A1413] text-xs font-extrabold flex items-center justify-center gap-1.5 shadow-md"
-                      >
-                        <BellRing className="w-3.5 h-3.5" />
-                        {member?.notificationsEnabled
-                          ? 'Notifications activées'
-                          : 'Activer les notifications'}
-                      </BouncyButton>
-
-                      {notifications.length > 0 && (
-                        <div className="space-y-1.5 max-h-40 overflow-y-auto no-scrollbar pt-1">
-                          {notifications.slice(0, 4).map((n) => (
+                  <div className="pt-4 space-y-3" onClick={(e) => e.stopPropagation()}>
+                    <div className="rounded-2xl bg-black/22 border border-white/15 p-3.5 space-y-1.5">
+                      <div className="flex items-center justify-between text-[11px] font-bold text-[#DFAF71]">
+                        <span>{t.walletNotificationsTitle}</span>
+                        <span>{visibleNotifications.length}</span>
+                      </div>
+                      {visibleNotifications.length === 0 ? (
+                        <p className="text-xs text-white/80">{t.walletNoNotifications}</p>
+                      ) : (
+                        <div className="space-y-1.5 max-h-40 overflow-y-auto no-scrollbar">
+                          {visibleNotifications.slice(0, 3).map((n) => (
                             <div
                               key={n.id}
                               className="rounded-xl bg-white/12 px-3 py-2 text-[11px] border border-white/10"
                             >
-                              <div className="font-bold text-[#DFAF71] flex items-center justify-between">
-                                <span>{n.title}</span>
-                                {!n.read && <span className="w-1.5 h-1.5 rounded-full bg-[#61CE70]" />}
-                              </div>
+                              <div className="font-bold text-[#DFAF71]">{n.title}</div>
                               <p className="text-white/85 mt-0.5 leading-snug">{n.message}</p>
                             </div>
                           ))}
                         </div>
                       )}
-                    </motion.div>
-                  )}
-                </AnimatePresence>
-              </motion.div>
-            );
-          }
-
-          if (cardKey === 'streak') {
-            return (
-              <motion.div
-                key="card-streak"
-                layout
-                onClick={() => setActiveCard('streak')}
-                animate={{
-                  scale: isFocused ? 1 : 1 - depth * 0.035,
-                  y: isFocused ? 0 : overlapOffset,
-                  filter: isFocused ? 'blur(0px)' : `blur(${depth * 2.5}px)`,
-                  opacity: isFocused ? 1 : 0.72,
-                }}
-                transition={{ type: 'spring', stiffness: 320, damping: 28 }}
-                style={{
-                  zIndex: isFocused ? 30 : 10 + deckIdx,
-                  background: 'linear-gradient(145deg, #F5BE42 0%, #DFAF71 48%, #BC7E34 100%)',
-                }}
-                className={`wallet-glint rounded-[26px] text-[#1A1612] cursor-pointer select-none shadow-[0_18px_40px_rgba(188,126,52,0.3)] border border-white/35 overflow-hidden ${
-                  isFocused ? 'p-5 relative mt-2' : 'px-4 pt-3 pb-7 -mb-7 relative'
-                }`}
-              >
-                <div className="flex items-center justify-between gap-3">
-                  <div className="flex items-center gap-3 min-w-0">
-                    <div className="w-9 h-9 rounded-full bg-[#1A1612]/12 border border-[#1A1612]/15 flex items-center justify-center shrink-0">
-                      <Flame className="w-4.5 h-4.5 text-[#1A1612]" />
                     </div>
-                    <div className="min-w-0">
-                      <h3 className="font-serif-receipt text-[22px] leading-none wallet-embossed-light truncate">
-                        Click’airouan Streak
-                      </h3>
-                      <p className="text-[9px] uppercase tracking-[0.16em] text-[#1A1612]/70 font-bold mt-0.5 truncate">
-                        CHECK-INS & VISITES FRÉQUENTES
-                      </p>
-                    </div>
-                  </div>
-                  <div className="text-right shrink-0">
-                    <span className="block text-[9px] uppercase tracking-widest text-[#1A1612]/65 font-bold">
-                      VISITES
-                    </span>
-                    <span className="text-xl font-extrabold leading-none">
-                      {member?.totalVisits ?? 0}
-                    </span>
-                  </div>
-                </div>
 
-                <AnimatePresence initial={false}>
-                  {isFocused && (
-                    <motion.div
-                      initial={{ opacity: 0, height: 0 }}
-                      animate={{ opacity: 1, height: 'auto' }}
-                      exit={{ opacity: 0, height: 0 }}
-                      transition={{ duration: 0.25 }}
-                      className="pt-4 space-y-4 overflow-hidden"
-                      onClick={(e) => e.stopPropagation()}
+                    <BouncyButton
+                      onClick={handleToggleBrowserNotifications}
+                      className="w-full py-2.5 px-3.5 rounded-full bg-white text-[#6A1413] text-xs font-extrabold flex items-center justify-center gap-1.5 shadow-md"
                     >
-                      <div>
-                        <span className="text-[10px] uppercase tracking-[0.18em] font-bold text-[#1A1612]/65">
-                          CHECK-INS
+                      <BellRing className="w-3.5 h-3.5" />
+                      {member?.notificationsEnabled ? t.walletPushEnabled : t.walletPushEnableBtn}
+                    </BouncyButton>
+
+                    <BouncyButton
+                      onClick={() => (member ? setCounterModalOpen(true) : onOpenAuth())}
+                      className="w-full rounded-[20px] bg-white p-3 flex items-center gap-3 shadow-lg text-start"
+                    >
+                      <div className="w-16 h-16 shrink-0 rounded-lg overflow-hidden">
+                        <SandQrCanvas value={qrPayload} size={64} animKey={`vip-${qrAnimSeed}-${activeCard}`} />
+                      </div>
+                      <div className="min-w-0 flex-1">
+                        <span className="block text-[9px] font-bold uppercase tracking-widest text-[#66706B]">
+                          {t.walletQrTitle}
                         </span>
-                        <h4 className="font-serif-receipt text-[36px] leading-none text-[#1A1612] wallet-embossed-light">
-                          Week streak
-                        </h4>
+                        <span className="block text-sm font-extrabold text-[#121715] truncate">
+                          {member?.name || t.walletConnectPromptBtn}
+                        </span>
+                        <span className="font-mono-receipt text-xs font-bold text-[#BC7E34]">
+                          {member?.cardNumber || '0000 0000 0000'}
+                        </span>
                       </div>
-
-                      <div className="flex items-center justify-between gap-1.5">
-                        {WEEK_DAYS.map((day, idx) => {
-                          const checked = weekCheckIns[idx];
-                          return (
-                            <div key={idx} className="flex flex-col items-center gap-1.5">
-                              <div
-                                className={`w-10 h-10 rounded-full flex items-center justify-center border-2 transition-colors ${
-                                  checked
-                                    ? 'bg-[#1D1B18] border-[#1D1B18] text-[#F5BE42] shadow-md'
-                                    : 'border-[#1D1B18]/25 text-transparent bg-transparent'
-                                }`}
-                              >
-                                <Check className="w-4.5 h-4.5 stroke-[2.8]" />
-                              </div>
-                              <span className="text-[10px] font-bold text-[#1A1612]/70">{day}</span>
-                            </div>
-                          );
-                        })}
-                      </div>
-
-                      <p className="text-xs font-semibold text-[#1A1612]/80">
-                        {currentStreak} visite(s) cette semaine · continuez votre série VIP
-                      </p>
-
-                      {/* Crisp QR Strip with Falling Blurred Squares Animation */}
-                      <div
-                        onClick={() => (member ? setCounterModalOpen(true) : onOpenAuth())}
-                        className="rounded-[20px] bg-white p-3.5 flex items-center gap-3.5 shadow-md cursor-pointer"
-                      >
-                        <div className="w-20 h-20 shrink-0 rounded-lg overflow-hidden">
-                          <AnimatedQrCode value={qrPayload} size={80} animKey={`streak-${qrAnimSeed}`} />
-                        </div>
-                        <div className="min-w-0 flex-1 space-y-1">
-                          <div>
-                            <span className="block text-[9px] font-bold uppercase tracking-widest text-[#66706B]">
-                              MEMBRE
-                            </span>
-                            <span className="block text-sm font-extrabold text-[#121715] truncate">
-                              {member?.name || 'Connexion requise'}
-                            </span>
-                          </div>
-                          <div>
-                            <span className="block text-[9px] font-bold uppercase tracking-widest text-[#66706B]">
-                              CARTE N°
-                            </span>
-                            <span className="font-mono-receipt text-xs font-bold text-[#121715]">
-                              {member?.cardNumber || '0000 0000 0000'}
-                            </span>
-                          </div>
-                          <span className="inline-flex items-center gap-1.5 text-[10px] font-semibold text-[#BC7E34]">
-                            <span className="w-1.5 h-1.5 rounded-full bg-[#F5BE42]" />
-                            Scanner au comptoir
-                          </span>
-                        </div>
-                      </div>
-                    </motion.div>
-                  )}
-                </AnimatePresence>
-              </motion.div>
-            );
-          }
-
-          // Main Card: Click’airouan Club Stamp Card
-          return (
-            <motion.div
-              key="card-stamp"
-              layout
-              onClick={() => setActiveCard('stamp')}
-              animate={{
-                scale: isFocused ? 1 : 1 - depth * 0.035,
-                y: isFocused ? 0 : overlapOffset,
-                filter: isFocused ? 'blur(0px)' : `blur(${depth * 2.5}px)`,
-                opacity: isFocused ? 1 : 0.72,
-              }}
-              transition={{ type: 'spring', stiffness: 320, damping: 28 }}
-              style={{
-                zIndex: isFocused ? 30 : 10 + deckIdx,
-                background:
-                  'linear-gradient(140deg, #003F2F 0%, #1C2D24 45%, #4A2D1E 82%, #633D29 100%)',
-              }}
-              className={`wallet-glint rounded-[28px] text-[#FAF8F3] cursor-pointer select-none shadow-[0_22px_46px_rgba(0,40,30,0.34)] border border-white/20 overflow-hidden ${
-                isFocused ? 'p-5 relative mt-2' : 'px-4 pt-3 pb-7 -mb-7 relative'
-              }`}
-            >
-              <div className="flex items-center justify-between gap-3">
-                <div className="flex items-center gap-3 min-w-0">
-                  <div className="w-9 h-9 rounded-full bg-[#DFAF71]/25 border border-[#DFAF71]/40 flex items-center justify-center shrink-0">
-                    <Coffee className="w-4.5 h-4.5 text-[#DFAF71]" />
+                    </BouncyButton>
                   </div>
-                  <div className="min-w-0">
-                    <h3 className="font-serif-receipt text-[24px] leading-none wallet-embossed-dark truncate">
-                      {loyaltyConfig.cardTitle}
-                    </h3>
-                    <p className="text-[9px] uppercase tracking-[0.16em] text-white/70 font-bold mt-0.5 truncate">
-                      {loyaltyConfig.cardSubtitle}
-                    </p>
-                  </div>
-                </div>
-                <div className="text-right shrink-0">
-                  <span className="block text-[9px] uppercase tracking-widest text-white/65 font-bold">
-                    POINTS
-                  </span>
-                  <motion.span
-                    key={currentPoints}
-                    initial={{ scale: 1.25 }}
-                    animate={{ scale: 1 }}
-                    transition={SPRING_BOUNCY}
-                    className="text-2xl font-extrabold leading-none text-[#FAF8F3]"
-                  >
-                    {currentPoints}
-                  </motion.span>
-                </div>
-              </div>
+                </motion.div>
+              );
+            }
 
-              <AnimatePresence initial={false}>
-                {isFocused && (
-                  <motion.div
-                    initial={{ opacity: 0, height: 0 }}
-                    animate={{ opacity: 1, height: 'auto' }}
-                    exit={{ opacity: 0, height: 0 }}
-                    transition={{ duration: 0.25 }}
-                    className="pt-4 space-y-4 overflow-hidden"
-                    onClick={(e) => e.stopPropagation()}
-                  >
-                    <div className="flex items-center justify-between text-[10px] font-bold uppercase tracking-[0.18em] text-[#DFAF71]/90">
-                      <span>CARTE A TAMPONS</span>
-                      <span className="font-mono-receipt text-xs text-white/90">
-                        {currentStamps} / {stampsRequired}
+            if (cardKey === 'streak') {
+              return (
+                <motion.div
+                  key="card-streak"
+                  onClick={() => handleSelectCard('streak')}
+                  initial={{ opacity: 0, y: 36, rotate: 5, scale: 0.92 }}
+                  animate={{
+                    y: restY,
+                    scale: restScale,
+                    rotate: isFocused && swappingCard ? [2.5, 0] : restRotate,
+                    opacity: 1,
+                    filter: isFocused && swappingCard ? 'blur(2.5px)' : 'blur(0px)',
+                  }}
+                  whileTap={{ scale: restScale * 0.985 }}
+                  transition={{ type: 'spring', stiffness: 300, damping: 24, mass: 0.95 }}
+                  style={{
+                    zIndex: isFocused ? 30 : 10 + deckIdx,
+                    transformOrigin: '50% 18%',
+                    background: 'linear-gradient(145deg, #F5BE42 0%, #DFAF71 48%, #BC7E34 100%)',
+                  }}
+                  className="wallet-glint rounded-[28px] text-[#1A1612] cursor-pointer select-none shadow-[0_22px_48px_rgba(188,126,52,0.28)] border border-white/40 p-5 min-h-[405px] flex flex-col justify-between overflow-hidden"
+                >
+                  <div className="flex items-center justify-between gap-3">
+                    <div className="flex items-center gap-3 min-w-0">
+                      <div className="w-9 h-9 rounded-full bg-[#1A1612]/12 border border-[#1A1612]/15 flex items-center justify-center shrink-0">
+                        <Flame className="w-4.5 h-4.5 text-[#1A1612]" />
+                      </div>
+                      <div className="min-w-0">
+                        <h3 className="font-serif-receipt text-[22px] leading-none wallet-embossed-light truncate">
+                          {t.walletCardStreakTitle}
+                        </h3>
+                        <p className="text-[9px] uppercase tracking-[0.16em] text-[#1A1612]/70 font-bold mt-0.5 truncate">
+                          {t.walletCardStreakSub}
+                        </p>
+                      </div>
+                    </div>
+                    <div className="text-end shrink-0">
+                      <span className="block text-[9px] uppercase tracking-widest text-[#1A1612]/65 font-bold">
+                        {t.walletVisitsLabel}
+                      </span>
+                      <span className="text-xl font-extrabold leading-none">
+                        {member?.totalVisits ?? 0}
                       </span>
                     </div>
+                  </div>
 
-                    <div className="grid grid-cols-5 gap-2.5">
-                      {Array.from({ length: stampsRequired }, (_, idx) => {
-                        const isStamped = idx < currentStamps;
-                        const isNewest = justAwardedStamp && idx === currentStamps - 1;
-                        const isLastFree = idx === stampsRequired - 1;
+                  <div className="pt-4 space-y-4" onClick={(e) => e.stopPropagation()}>
+                    <div>
+                      <span className="text-[10px] uppercase tracking-[0.18em] font-bold text-[#1A1612]/65">
+                        {currentStreak} / 7
+                      </span>
+                      <h4 className="font-serif-receipt text-[34px] leading-none text-[#1A1612] wallet-embossed-light">
+                        {t.walletCardStreakTitle}
+                      </h4>
+                    </div>
 
+                    <div className="flex items-center justify-between gap-1.5">
+                      {WEEK_DAYS.map((day, idx) => {
+                        const checked = weekCheckIns[idx];
                         return (
-                          <motion.div
-                            key={idx}
-                            initial={isNewest ? { scale: 2, rotate: -22, opacity: 0 } : false}
-                            animate={
-                              isStamped
-                                ? {
-                                    scale: isNewest ? [1.2, 0.94, 1] : 1,
-                                    rotate: 0,
-                                    opacity: 1,
-                                  }
-                                : { scale: 1, opacity: 1 }
-                            }
-                            transition={SPRING_BOUNCY}
-                            className={`aspect-square rounded-full flex items-center justify-center relative ${
-                              isStamped
-                                ? 'bg-gradient-to-br from-[#F3C987] via-[#DFAF71] to-[#BC7E34] text-[#3B2114] shadow-[0_6px_16px_rgba(223,175,113,0.45)] border-2 border-[#FFF1D6]/75'
-                                : 'border border-dashed border-white/30 bg-white/[0.04] text-white/55'
-                            }`}
-                          >
-                            {isStamped ? (
-                              <div className="w-7 h-7 rounded-full border border-[#3B2114]/25 flex items-center justify-center">
-                                <Coffee className="w-4 h-4 stroke-[2.2]" />
-                              </div>
-                            ) : (
-                              <span className="text-[9px] font-extrabold uppercase tracking-wider">
-                                {isLastFree ? 'FREE' : idx + 1}
-                              </span>
-                            )}
-                          </motion.div>
+                          <div key={idx} className="flex flex-col items-center gap-1.5">
+                            <div
+                              className={`w-9.5 h-9.5 rounded-full flex items-center justify-center border-2 transition-colors ${
+                                checked
+                                  ? 'bg-[#1D1B18] border-[#1D1B18] text-[#F5BE42] shadow-md'
+                                  : 'border-[#1D1B18]/25 text-transparent bg-transparent'
+                              }`}
+                            >
+                              <Check className="w-4 h-4 stroke-[2.8]" />
+                            </div>
+                            <span className="text-[10px] font-bold text-[#1A1612]/70">{day}</span>
+                          </div>
                         );
                       })}
                     </div>
 
-                    <div className="text-xs text-white/90">
-                      {member?.freeRewardsAvailable && member.freeRewardsAvailable > 0 ? (
-                        <strong className="text-[#61CE70]">
-                          {member.freeRewardsAvailable} récompense(s) gratuite(s) disponible(s)
-                        </strong>
-                      ) : (
-                        <>
-                          Plus que{' '}
-                          <strong className="text-[#DFAF71]">
-                            {Math.max(1, stampsRequired - currentStamps)}
-                          </strong>{' '}
-                          pour : {loyaltyConfig.rewardTitle}
-                        </>
-                      )}
-                    </div>
-
-                    {/* White QR Strip with Animated Blurred Squares */}
                     <BouncyButton
                       onClick={() => (member ? setCounterModalOpen(true) : onOpenAuth())}
-                      className="w-full rounded-[20px] bg-white p-3.5 flex items-center gap-3.5 shadow-xl text-left"
+                      className="w-full rounded-[20px] bg-white p-3.5 flex items-center gap-3.5 shadow-md text-start"
                     >
                       <div className="w-20 h-20 shrink-0 rounded-lg overflow-hidden">
-                        <AnimatedQrCode value={qrPayload} size={80} animKey={`main-${qrAnimSeed}`} />
+                        <SandQrCanvas value={qrPayload} size={80} animKey={`streak-${qrAnimSeed}-${activeCard}`} />
                       </div>
                       <div className="min-w-0 flex-1 space-y-1">
                         <div>
                           <span className="block text-[9px] font-bold uppercase tracking-widest text-[#66706B]">
-                            MEMBRE
+                            {t.walletMemberBadge}
                           </span>
                           <span className="block text-sm font-extrabold text-[#121715] truncate">
-                            {member ? member.name : 'Connectez votre compte'}
+                            {member?.name || t.walletConnectPromptBtn}
                           </span>
                         </div>
-                        <div>
-                          <span className="block text-[9px] font-bold uppercase tracking-widest text-[#66706B]">
-                            CARTE N°
-                          </span>
-                          <span className="font-mono-receipt text-xs font-bold text-[#121715]">
-                            {member?.cardNumber || '0000 0000 0000'}
-                          </span>
-                        </div>
+                        <span dir="ltr" className="block font-mono-receipt text-xs font-bold text-[#121715]">
+                          {member?.cardNumber || '0000 0000 0000'}
+                        </span>
                         <span className="inline-flex items-center gap-1.5 text-[10px] font-semibold text-[#BC7E34]">
-                          <span className="w-1.5 h-1.5 rounded-full bg-[#BC7E34]" />
-                          {member ? 'Scanner au comptoir' : 'Se connecter'}
+                          <span className="w-1.5 h-1.5 rounded-full bg-[#F5BE42]" />
+                          {t.walletQrHint}
                         </span>
                       </div>
                     </BouncyButton>
-                  </motion.div>
-                )}
-              </AnimatePresence>
-            </motion.div>
-          );
-        })}
+                  </div>
+                </motion.div>
+              );
+            }
+
+            // Main Front Stamp Card (Full height, matches stacked cards seamlessly)
+            return (
+              <motion.div
+                key="card-stamp"
+                onClick={() => handleSelectCard('stamp')}
+                initial={{ opacity: 0, y: 42, rotate: -4, scale: 0.92 }}
+                animate={{
+                  y: restY,
+                  scale: restScale,
+                  rotate: isFocused && swappingCard ? [-2, 0] : restRotate,
+                  opacity: 1,
+                  filter: isFocused && swappingCard ? 'blur(2.5px)' : 'blur(0px)',
+                }}
+                whileTap={{ scale: restScale * 0.985 }}
+                transition={{ type: 'spring', stiffness: 300, damping: 24, mass: 0.95 }}
+                style={{
+                  zIndex: isFocused ? 30 : 10 + deckIdx,
+                  transformOrigin: '50% 18%',
+                  background:
+                    'linear-gradient(140deg, #003F2F 0%, #1C2D24 45%, #4A2D1E 82%, #633D29 100%)',
+                }}
+                className="wallet-glint rounded-[28px] text-[#FAF8F3] cursor-pointer select-none shadow-[0_24px_50px_rgba(0,40,30,0.34)] border border-white/20 p-5 min-h-[405px] flex flex-col justify-between overflow-hidden"
+              >
+                <div className="flex items-center justify-between gap-3">
+                  <div className="flex items-center gap-3 min-w-0">
+                    <div className="w-9 h-9 rounded-full bg-[#DFAF71]/25 border border-[#DFAF71]/40 flex items-center justify-center shrink-0">
+                      <Coffee className="w-4.5 h-4.5 text-[#DFAF71]" />
+                    </div>
+                    <div className="min-w-0">
+                      <h3 className="font-serif-receipt text-[24px] leading-none wallet-embossed-dark truncate">
+                        {loyaltyConfig.cardTitle || t.walletCardStampTitle}
+                      </h3>
+                      <p className="text-[9px] uppercase tracking-[0.16em] text-white/70 font-bold mt-0.5 truncate">
+                        {loyaltyConfig.cardSubtitle || t.walletCardStampSub}
+                      </p>
+                    </div>
+                  </div>
+                  <div className="text-end shrink-0">
+                    <span className="block text-[9px] uppercase tracking-widest text-white/65 font-bold">
+                      {t.walletPointsLabel}
+                    </span>
+                    <motion.span
+                      key={currentPoints}
+                      initial={{ scale: 1.25 }}
+                      animate={{ scale: 1 }}
+                      transition={SPRING_BOUNCY}
+                      className="text-2xl font-extrabold leading-none text-[#FAF8F3]"
+                    >
+                      {currentPoints}
+                    </motion.span>
+                  </div>
+                </div>
+
+                <div className="pt-3 space-y-3.5" onClick={(e) => e.stopPropagation()}>
+                  <div className="flex items-center justify-between text-[10px] font-bold uppercase tracking-[0.18em] text-[#DFAF71]/90">
+                    <span>{t.walletStampsLabel}</span>
+                    <span dir="ltr" className="font-mono-receipt text-xs text-white/90">
+                      {currentStamps} / {stampsRequired}
+                    </span>
+                  </div>
+
+                  <div className="grid grid-cols-5 gap-2.5">
+                    {Array.from({ length: stampsRequired }, (_, idx) => {
+                      const isStamped = idx < currentStamps;
+                      const isNewest = justAwardedStamp && idx === currentStamps - 1;
+                      const isLastFree = idx === stampsRequired - 1;
+
+                      return (
+                        <motion.div
+                          key={idx}
+                          initial={isNewest ? { scale: 2, rotate: -22, opacity: 0 } : false}
+                          animate={
+                            isStamped
+                              ? {
+                                  scale: isNewest ? [1.2, 0.94, 1] : 1,
+                                  rotate: 0,
+                                  opacity: 1,
+                                }
+                              : { scale: 1, opacity: 1 }
+                          }
+                          transition={SPRING_BOUNCY}
+                          className={`aspect-square rounded-full flex items-center justify-center relative ${
+                            isStamped
+                              ? 'bg-gradient-to-br from-[#F3C987] via-[#DFAF71] to-[#BC7E34] text-[#3B2114] shadow-[0_6px_16px_rgba(223,175,113,0.45)] border-2 border-[#FFF1D6]/75'
+                              : 'border border-dashed border-white/30 bg-white/[0.04] text-white/55'
+                          }`}
+                        >
+                          {isStamped ? (
+                            <div className="w-7 h-7 rounded-full border border-[#3B2114]/25 flex items-center justify-center">
+                              <Coffee className="w-4 h-4 stroke-[2.2]" />
+                            </div>
+                          ) : (
+                            <span className="text-[9px] font-extrabold uppercase tracking-wider">
+                              {isLastFree ? 'FREE' : idx + 1}
+                            </span>
+                          )}
+                        </motion.div>
+                      );
+                    })}
+                  </div>
+
+                  <div className="text-xs text-white/90">
+                    {loyaltyConfig.rewardTitle}
+                  </div>
+
+                  {/* White QR Strip with Candour Sand-Drop Canvas */}
+                  <BouncyButton
+                    onClick={() => (member ? setCounterModalOpen(true) : onOpenAuth())}
+                    className="w-full rounded-[20px] bg-white p-3.5 flex items-center gap-3.5 shadow-xl text-start"
+                  >
+                    <div className="w-20 h-20 shrink-0 rounded-lg overflow-hidden">
+                      <SandQrCanvas value={qrPayload} size={80} animKey={`main-${qrAnimSeed}-${activeCard}`} />
+                    </div>
+                    <div className="min-w-0 flex-1 space-y-1">
+                      <div>
+                        <span className="block text-[9px] font-bold uppercase tracking-widest text-[#66706B]">
+                          {t.walletMemberBadge}
+                        </span>
+                        <span className="block text-sm font-extrabold text-[#121715] truncate">
+                          {member ? member.name : t.walletConnectPromptBtn}
+                        </span>
+                      </div>
+                      <span dir="ltr" className="block font-mono-receipt text-xs font-bold text-[#121715]">
+                        {member?.cardNumber || '0000 0000 0000'}
+                      </span>
+                      <span className="inline-flex items-center gap-1.5 text-[10px] font-semibold text-[#BC7E34]">
+                        <span className="w-1.5 h-1.5 rounded-full bg-[#BC7E34]" />
+                        {t.walletQrHint}
+                      </span>
+                    </div>
+                  </BouncyButton>
+                </div>
+              </motion.div>
+            );
+          })}
+        </div>
       </div>
 
-      {/* Action Strip below Active Card (with real working Share!) */}
-      <div className="flex items-center gap-2.5 pt-2">
+      <p className="text-center text-[11px] font-medium text-[#66706B] -mt-1">
+        {t.walletTapToCycle}
+      </p>
+
+      {/* Action Strip below Active Card */}
+      <div className="flex items-center gap-2.5 pt-1">
         <BouncyButton
-          onClick={() => (member ? setCounterModalOpen(true) : onOpenAuth())}
+          onClick={() => {
+            if (!member) {
+              onOpenAuth();
+            } else {
+              setQrAnimSeed((s) => s + 1);
+              setCounterModalOpen(true);
+            }
+          }}
           className="flex-1 py-3.5 px-5 rounded-full bg-[#4A2D1E] text-white font-bold text-xs shadow-lg shadow-[#4A2D1E]/25 flex items-center justify-center gap-2"
         >
           <QrCode className="w-4 h-4 text-[#DFAF71]" />
-          {member ? 'Présenter au comptoir' : 'Activer ma carte'}
+          {member ? t.walletQrTitle : t.walletConnectPromptBtn}
+        </BouncyButton>
+
+        <BouncyButton
+          onClick={() => setQrAnimSeed((s) => s + 1)}
+          className="w-11 h-11 rounded-full glass-card flex items-center justify-center text-[#003F2F] border border-[#003F2F]/15"
+          aria-label={t.walletReplayQr}
+          title={t.walletReplayQr}
+        >
+          <RotateCcw className="w-4 h-4" />
         </BouncyButton>
 
         <BouncyButton
@@ -1026,51 +1050,69 @@ export const WalletView: React.FC<WalletViewProps> = ({
           className={`w-11 h-11 rounded-full glass-card flex items-center justify-center text-[#003F2F] border ${
             showBackInfo ? 'border-[#003F2F] bg-white' : 'border-[#003F2F]/15'
           }`}
-          aria-label="Informations carte"
+          aria-label="Info"
         >
           <Info className="w-4.5 h-4.5" />
         </BouncyButton>
 
         <BouncyButton
-          onClick={handleRealShare}
-          disabled={downloadingPass === 'share'}
+          onClick={handleShareCardLink}
+          disabled={busyAction === 'share'}
           className="w-11 h-11 rounded-full glass-card flex items-center justify-center text-[#003F2F] border border-[#003F2F]/15"
-          aria-label="Partager ma carte"
+          aria-label="Share"
         >
           <Share2 className="w-4.5 h-4.5" />
         </BouncyButton>
       </div>
 
-      {/* Apple Wallet & Google Wallet Pass Controls */}
-      <div className="glass-card rounded-[26px] p-4 space-y-2.5 border border-[#003F2F]/12">
+      {/* Native Apple Wallet & Google Wallet Integration (No PNG fallback downloads) */}
+      <div className="glass-card rounded-[26px] p-4 space-y-3 border border-[#003F2F]/12">
         <div className="flex items-center justify-between">
           <span className="text-[11px] font-bold uppercase tracking-wider text-[#66706B] flex items-center gap-1.5">
             <Smartphone className="w-3.5 h-3.5 text-[#003F2F]" />
-            Ajouter à votre téléphone
+            {t.walletNativeStatusTitle}
           </span>
           <span className="text-[10px] font-semibold text-[#61CE70] flex items-center gap-1">
             <ShieldCheck className="w-3 h-3" />
-            Prêt
+            PassKit / Pay
           </span>
         </div>
 
         <div className="grid grid-cols-2 gap-2.5">
           <BouncyButton
-            onClick={() => handleWalletExport('apple')}
-            disabled={downloadingPass !== null}
+            onClick={() => handleNativeWalletPass('apple')}
+            disabled={busyAction !== null}
             className="py-3 px-3 rounded-2xl bg-[#0D0F0E] text-white text-xs font-bold flex items-center justify-center gap-2 shadow-md"
           >
             <AppleLogoSvg />
-            <span>{downloadingPass === 'apple' ? '...' : 'Apple Wallet'}</span>
+            <span>{busyAction === 'apple' ? '...' : 'Apple Wallet'}</span>
           </BouncyButton>
 
           <BouncyButton
-            onClick={() => handleWalletExport('google')}
-            disabled={downloadingPass !== null}
+            onClick={() => handleNativeWalletPass('google')}
+            disabled={busyAction !== null}
             className="py-3 px-3 rounded-2xl bg-[#1F2429] text-white text-xs font-bold flex items-center justify-center gap-2 shadow-md border border-white/10"
           >
-            <Download className="w-3.5 h-3.5 text-[#61CE70]" />
-            <span>{downloadingPass === 'google' ? '...' : 'Google Wallet'}</span>
+            <CreditCard className="w-3.5 h-3.5 text-[#61CE70] shrink-0" />
+            <span>{busyAction === 'google' ? '...' : 'Google Wallet'}</span>
+          </BouncyButton>
+        </div>
+
+        {/* Closed-App Push Alerts Activation Bar */}
+        <div className="rounded-2xl bg-[#003F2F]/[0.05] p-3 flex items-center justify-between gap-2.5 border border-[#003F2F]/8">
+          <div className="min-w-0">
+            <div className="text-xs font-bold text-[#003F2F]">{t.walletPushTitle}</div>
+            <p className="text-[10px] text-[#66706B] leading-snug mt-0.5">{t.walletPushClosedHint}</p>
+          </div>
+          <BouncyButton
+            onClick={handleToggleBrowserNotifications}
+            className={`shrink-0 px-3 py-2 rounded-full text-[11px] font-extrabold ${
+              member?.notificationsEnabled
+                ? 'bg-[#61CE70]/25 text-[#003F2F]'
+                : 'bg-[#003F2F] text-[#DFAF71]'
+            }`}
+          >
+            <BellRing className="w-3.5 h-3.5" />
           </BouncyButton>
         </div>
 
@@ -1083,13 +1125,8 @@ export const WalletView: React.FC<WalletViewProps> = ({
               className="pt-2 border-t border-[#003F2F]/10 text-[11px] text-[#66706B] space-y-1.5 overflow-hidden"
             >
               <p>
-                <strong className="text-[#003F2F]">Règle points :</strong> +
-                {loyaltyConfig.pointsPerDt} points par 1 {store.currency} dépensé et +1 tampon dès{' '}
-                {loyaltyConfig.minOrderForStamp ?? 3} {store.currency} par commande.
-              </p>
-              <p>
-                <strong className="text-[#003F2F]">Anniversaire :</strong>{' '}
-                {loyaltyConfig.birthdayGiftTitle} (valable J-{loyaltyConfig.birthdayWindowDays}).
+                <strong className="text-[#003F2F]">{t.walletPointsLabel} :</strong> +
+                {loyaltyConfig.pointsPerDt} pts / 1 {store.currency}
               </p>
               {member && (
                 <div className="pt-1 flex items-center justify-between">
@@ -1100,7 +1137,7 @@ export const WalletView: React.FC<WalletViewProps> = ({
                     className="inline-flex items-center gap-1 text-[#6A1413] font-bold cursor-pointer shrink-0"
                   >
                     <LogOut className="w-3 h-3" />
-                    {t.signOut}
+                    {t.authLogout}
                   </button>
                 </div>
               )}
@@ -1109,7 +1146,7 @@ export const WalletView: React.FC<WalletViewProps> = ({
         </AnimatePresence>
       </div>
 
-      {/* Show At The Counter Sheet with Animated QR Squares */}
+      {/* Counter Sand-QR Lightbox Modal */}
       <AnimatePresence>
         {counterModalOpen && (
           <motion.div
@@ -1125,39 +1162,50 @@ export const WalletView: React.FC<WalletViewProps> = ({
               exit={{ y: '100%', scale: 0.96 }}
               transition={SPRING_SMOOTH}
               onClick={(e) => e.stopPropagation()}
-              className="w-full sm:max-w-sm rounded-t-[36px] sm:rounded-[36px] bg-white shadow-2xl p-6 pb-8 text-center space-y-5 safe-pb"
+              className="w-full sm:max-w-sm rounded-t-[36px] sm:rounded-[36px] bg-white shadow-2xl p-6 pb-8 text-center space-y-5 safe-pb relative"
             >
               <div className="w-10 h-1 rounded-full bg-[#121715]/15 mx-auto" />
 
               <div className="space-y-1">
                 <span className="text-[10px] font-extrabold uppercase tracking-[0.2em] text-[#BC7E34]">
-                  CLICK’AIROUAN · TAMPON {currentStamps} SUR {stampsRequired}
+                  {store.name} · {currentStamps} / {stampsRequired}
                 </span>
-                <h3 className="font-serif-receipt text-[36px] leading-none text-[#121715]">
-                  Show at the counter
+                <h3 className="font-serif-receipt text-[34px] leading-none text-[#121715]">
+                  {t.walletQrTitle}
                 </h3>
               </div>
 
               <div className="mx-auto w-60 h-60 rounded-[28px] border border-[#003F2F]/20 bg-white p-4 shadow-xl flex items-center justify-center overflow-hidden">
-                <AnimatedQrCode value={qrPayload} size={208} animKey={`modal-${qrAnimSeed}`} />
+                <SandQrCanvas value={qrPayload} size={208} animKey={`modal-${qrAnimSeed}`} />
               </div>
 
               <div className="space-y-1">
                 <div className="inline-flex items-center gap-2 text-xs font-bold text-[#121715]">
                   <span className="w-2 h-2 rounded-full bg-[#BC7E34] animate-pulse" />
-                  <span>Approchez du lecteur · 0:{String(counterSeconds).padStart(2, '0')}</span>
+                  <span>
+                    {t.walletQrHint} · 0:{String(counterSeconds).padStart(2, '0')}
+                  </span>
                 </div>
                 <p className="text-[11px] text-[#66706B]">
-                  {member?.name} · Carte {member?.cardNumber}
+                  {member?.name} · {member?.cardNumber}
                 </p>
               </div>
 
-              <BouncyButton
-                onClick={() => setCounterModalOpen(false)}
-                className="w-full py-3.5 rounded-full bg-[#003F2F] text-white text-xs font-bold"
-              >
-                Fermer
-              </BouncyButton>
+              <div className="flex items-center gap-2">
+                <BouncyButton
+                  onClick={() => setQrAnimSeed((k) => k + 1)}
+                  className="px-4 py-3.5 rounded-full glass-card border border-[#003F2F]/15 text-[#003F2F] text-xs font-bold flex items-center gap-1.5"
+                >
+                  <RotateCcw className="w-3.5 h-3.5" />
+                  <span>{t.walletReplayQr}</span>
+                </BouncyButton>
+                <BouncyButton
+                  onClick={() => setCounterModalOpen(false)}
+                  className="flex-1 py-3.5 rounded-full bg-[#003F2F] text-white text-xs font-bold"
+                >
+                  {t.closeLabel}
+                </BouncyButton>
+              </div>
             </motion.div>
           </motion.div>
         )}
@@ -1184,17 +1232,25 @@ export const WalletView: React.FC<WalletViewProps> = ({
               <div className="flex items-center justify-between">
                 <div>
                   <span className="text-[10px] font-bold uppercase tracking-widest text-[#BC7E34]">
-                    Click’airouan Club
+                    {store.name}
                   </span>
                   <h3 className="font-serif-receipt text-3xl text-[#003F2F]">
-                    Avantages & Offres
+                    {t.walletOffersTitle}
                   </h3>
                 </div>
                 <BouncyButton
                   onClick={() => setShowOffersModal(false)}
                   className="w-9 h-9 rounded-full bg-[#003F2F]/10 text-[#003F2F] flex items-center justify-center"
+                  aria-label={t.closeLabel}
                 >
-                  <X className="w-4 h-4" />
+                  <motion.span
+                    whileHover={{ rotate: 90 }}
+                    whileTap={{ scale: 0.85, rotate: 90 }}
+                    transition={SPRING_BOUNCY}
+                    className="flex items-center justify-center"
+                  >
+                    <X className="w-4 h-4" />
+                  </motion.span>
                 </BouncyButton>
               </div>
 
@@ -1220,7 +1276,7 @@ export const WalletView: React.FC<WalletViewProps> = ({
         )}
       </AnimatePresence>
 
-      {/* Clean Non-Overlapping Profile Edit Modal (Zero emojis, fixed field alignment) */}
+      {/* Profile Edit Modal */}
       <AnimatePresence>
         {showProfileEdit && member && (
           <motion.div
@@ -1241,22 +1297,32 @@ export const WalletView: React.FC<WalletViewProps> = ({
               <div className="flex items-center justify-between">
                 <div>
                   <span className="text-[10px] font-bold uppercase tracking-widest text-[#BC7E34]">
-                    Compte Fidélité
+                    {t.walletMemberBadge}
                   </span>
-                  <h3 className="font-serif-receipt text-3xl text-[#003F2F]">Mon Profil Club</h3>
+                  <h3 className="font-serif-receipt text-3xl text-[#003F2F]">
+                    {t.walletEditProfileBtn}
+                  </h3>
                 </div>
                 <BouncyButton
                   onClick={() => setShowProfileEdit(false)}
                   className="w-9 h-9 rounded-full bg-[#003F2F]/10 text-[#003F2F] flex items-center justify-center"
+                  aria-label={t.closeLabel}
                 >
-                  <X className="w-4 h-4" />
+                  <motion.span
+                    whileHover={{ rotate: 90 }}
+                    whileTap={{ scale: 0.85, rotate: 90 }}
+                    transition={SPRING_BOUNCY}
+                    className="flex items-center justify-center"
+                  >
+                    <X className="w-4 h-4" />
+                  </motion.span>
                 </BouncyButton>
               </div>
 
               <form onSubmit={handleSaveProfile} className="space-y-3.5">
                 <div className="space-y-1.5 min-w-0">
                   <label className="text-[11px] font-bold uppercase tracking-wider text-[#66706B]">
-                    Adresse E-mail
+                    {t.authEmail}
                   </label>
                   <input
                     type="email"
@@ -1268,7 +1334,7 @@ export const WalletView: React.FC<WalletViewProps> = ({
 
                 <div className="space-y-1.5 min-w-0">
                   <label className="text-[11px] font-bold uppercase tracking-wider text-[#66706B]">
-                    Nom complet
+                    {t.authFullName}
                   </label>
                   <input
                     type="text"
@@ -1282,7 +1348,7 @@ export const WalletView: React.FC<WalletViewProps> = ({
                 <div className="space-y-1.5 min-w-0">
                   <label className="flex items-center gap-1.5 text-[11px] font-bold uppercase tracking-wider text-[#66706B]">
                     <Cake className="w-3.5 h-3.5 text-[#BC7E34]" />
-                    Date de naissance
+                    {t.authBirthDate}
                   </label>
                   <input
                     type="date"
@@ -1294,7 +1360,7 @@ export const WalletView: React.FC<WalletViewProps> = ({
 
                 <div className="space-y-1.5 min-w-0">
                   <label className="text-[11px] font-bold uppercase tracking-wider text-[#66706B]">
-                    Téléphone
+                    {t.authPhoneOptional}
                   </label>
                   <input
                     type="tel"
@@ -1311,7 +1377,7 @@ export const WalletView: React.FC<WalletViewProps> = ({
                   className="w-full py-3.5 rounded-full bg-[#003F2F] text-white font-bold text-sm shadow-xl shadow-[#003F2F]/25 flex items-center justify-center gap-2 disabled:opacity-60"
                 >
                   <Sparkles className="w-4 h-4 text-[#DFAF71]" />
-                  {savingProfile ? 'Enregistrement...' : 'Mettre à jour mon profil'}
+                  {savingProfile ? '...' : t.confirmTable}
                 </BouncyButton>
 
                 <button
@@ -1323,7 +1389,7 @@ export const WalletView: React.FC<WalletViewProps> = ({
                   className="w-full py-2 text-xs font-bold text-[#6A1413] flex items-center justify-center gap-1.5 cursor-pointer"
                 >
                   <LogOut className="w-3.5 h-3.5" />
-                  {t.signOut}
+                  {t.authLogout}
                 </button>
               </form>
             </motion.div>

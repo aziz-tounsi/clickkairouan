@@ -669,6 +669,9 @@ export async function fetchLoyaltyAdminData(): Promise<{
   loyaltyConfig: LoyaltyConfig;
   members: LoyaltyMember[];
   notifications: LoyaltyNotification[];
+  segments?: { engagedCount: number; coldCount: number; nearRewardCount: number; vipCount: number };
+  emailStatus?: { configured: boolean; provider: string };
+  pushSubscriberCount?: number;
 }> {
   const res = await fetch('/api/loyalty/admin', { cache: 'no-store' });
   if (isJsonResponse(res)) {
@@ -676,6 +679,9 @@ export async function fetchLoyaltyAdminData(): Promise<{
       loyaltyConfig: LoyaltyConfig;
       members: LoyaltyMember[];
       notifications: LoyaltyNotification[];
+      segments?: { engagedCount: number; coldCount: number; nearRewardCount: number; vipCount: number };
+      emailStatus?: { configured: boolean; provider: string };
+      pushSubscriberCount?: number;
     };
   }
   return { loyaltyConfig: DEFAULT_LOYALTY_CONFIG, members: [], notifications: [] };
@@ -714,7 +720,13 @@ export async function sendLoyaltyNotification(payload: {
   type: LoyaltyNotification['type'];
   title: string;
   message: string;
-}): Promise<LoyaltyNotification> {
+  sendEmail?: boolean;
+}): Promise<{
+  notification: LoyaltyNotification;
+  targetedCount?: number;
+  pushSentCount?: number;
+  emailSentCount?: number;
+}> {
   const res = await fetch('/api/loyalty/notify', {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
@@ -723,7 +735,36 @@ export async function sendLoyaltyNotification(payload: {
   if (!isJsonResponse(res)) {
     throw new Error('Notification dispatch failed');
   }
-  return (await res.json()) as LoyaltyNotification;
+  return (await res.json()) as {
+    notification: LoyaltyNotification;
+    targetedCount?: number;
+    pushSentCount?: number;
+    emailSentCount?: number;
+  };
+}
+
+export async function runRetentionCampaigns(force = true): Promise<{
+  ok: boolean;
+  processed: number;
+  notificationsCreated: number;
+  pushSent: number;
+  emailsSent: number;
+}> {
+  const res = await fetch('/api/loyalty/campaigns/run', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ force }),
+  });
+  if (!isJsonResponse(res)) {
+    throw new Error('Retention campaign failed');
+  }
+  return (await res.json()) as {
+    ok: boolean;
+    processed: number;
+    notificationsCreated: number;
+    pushSent: number;
+    emailsSent: number;
+  };
 }
 
 export async function requestNativeWalletPass(
@@ -733,6 +774,7 @@ export async function requestNativeWalletPass(
   platform: 'apple' | 'google';
   configured: boolean;
   saveUrl?: string | null;
+  passUrl?: string | null;
   memberId: string;
   cardNumber: string;
   qrData: string;
@@ -744,6 +786,7 @@ export async function requestNativeWalletPass(
       platform: 'apple' | 'google';
       configured: boolean;
       saveUrl?: string | null;
+      passUrl?: string | null;
       memberId: string;
       cardNumber: string;
       qrData: string;
@@ -754,10 +797,11 @@ export async function requestNativeWalletPass(
     platform,
     configured: false,
     saveUrl: null,
+    passUrl: null,
     memberId,
     cardNumber: '',
     qrData: `CLICKAIROUAN:${memberId}`,
-    hint: 'Pass haute résolution prêt au téléchargement.',
+    hint: 'Configuration Wallet requise côté serveur.',
   };
 }
 

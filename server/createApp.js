@@ -1,10 +1,12 @@
 import crypto from 'node:crypto';
 import express from 'express';
 import * as webpush from 'web-push';
+import nodemailer from 'nodemailer';
 
 const VAPID_PUBLIC_KEY = process.env.VAPID_PUBLIC_KEY || '';
 const VAPID_PRIVATE_KEY = process.env.VAPID_PRIVATE_KEY || '';
 const VAPID_SUBJECT = process.env.VAPID_SUBJECT || 'mailto:welcome@clickairouan.com';
+const PUBLIC_APP_URL = process.env.VITE_CLIENT_URL || 'https://clickkairouan.vercel.app';
 
 if (VAPID_PUBLIC_KEY && VAPID_PRIVATE_KEY) {
   try {
@@ -124,11 +126,133 @@ function normalizeWeeklyCheckIns(member) {
 }
 
 async function sendWebPushBatch(subscriptions, payload) {
-  if (!VAPID_PUBLIC_KEY || !VAPID_PRIVATE_KEY || !subscriptions.length) return;
+  if (!VAPID_PUBLIC_KEY || !VAPID_PRIVATE_KEY || !subscriptions.length) return 0;
   const body = JSON.stringify(payload);
-  await Promise.allSettled(
+  const results = await Promise.allSettled(
     subscriptions.map((sub) => webpush.sendNotification(sub, body))
   );
+  return results.filter((r) => r.status === 'fulfilled').length;
+}
+
+function getEmailProviderInfo() {
+  if (process.env.RESEND_API_KEY) {
+    return { configured: true, provider: 'resend' };
+  }
+  if (process.env.SENDGRID_API_KEY) {
+    return { configured: true, provider: 'sendgrid' };
+  }
+  if (process.env.SMTP_USER && process.env.SMTP_PASS) {
+    return { configured: true, provider: 'smtp' };
+  }
+  return { configured: false, provider: 'none' };
+}
+
+function buildBrandedEmailHtml({ memberName, cardNumber, stamps, stampsRequired, points, title, body, ctaLabel = 'Ouvrir ma carte Fidélité' }) {
+  return `
+  <div style="margin:0;padding:24px;background:#F6F5F0;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,sans-serif;color:#121715;">
+    <div style="max-width:520px;margin:0 auto;background:#FFFFFF;border-radius:24px;overflow:hidden;border:1px solid rgba(0,63,47,0.1);box-shadow:0 12px 32px rgba(0,63,47,0.08);">
+      <div style="background:linear-gradient(135deg,#003F2F 0%,#0E5942 100%);padding:26px 28px;color:#FAF8F3;">
+        <div style="font-size:11px;letter-spacing:0.18em;text-transform:uppercase;color:#DFAF71;font-weight:700;">CLICK’AIROUAN CLUB · KAIROUAN</div>
+        <h1 style="margin:8px 0 0;font-size:24px;line-height:1.25;font-weight:700;">${title}</h1>
+      </div>
+      <div style="padding:26px 28px;">
+        <p style="margin:0 0 14px;font-size:15px;line-height:1.6;color:#27312D;">Bonjour <strong>${memberName || 'cher membre'}</strong>,</p>
+        <p style="margin:0 0 20px;font-size:15px;line-height:1.65;color:#27312D;">${body}</p>
+        <div style="background:#F8F5EE;border:1px solid rgba(188,126,52,0.28);border-radius:18px;padding:16px 18px;margin-bottom:22px;">
+          <div style="font-size:11px;text-transform:uppercase;letter-spacing:0.12em;color:#BC7E34;font-weight:700;">VOTRE CARTE FIDÉLITÉ</div>
+          <div style="margin-top:6px;font-size:17px;font-weight:800;color:#003F2F;font-family:ui-monospace,monospace;">${cardNumber || '4821'}</div>
+          <div style="margin-top:8px;font-size:13px;color:#3D5A40;font-weight:600;">${stamps || 0} / ${stampsRequired || 10} tampons · ${points || 0} points</div>
+        </div>
+        <a href="${PUBLIC_APP_URL}" style="display:inline-block;background:#003F2F;color:#DFAF71;text-decoration:none;font-weight:700;font-size:14px;padding:14px 26px;border-radius:999px;">${ctaLabel}</a>
+      </div>
+      <div style="padding:16px 28px;border-top:1px solid rgba(0,63,47,0.08);font-size:11px;color:#66706B;">
+        Rue De La Kasbah, Kairouan · Click’airouan Café & Artisanat
+      </div>
+    </div>
+  </div>`;
+}
+
+async function sendMarketingEmail({ to, subject, html, text }) {
+  const info = getEmailProviderInfo();
+  if (!info.configured || !to) return { sent: false, reason: 'not_configured' };
+  const from =
+    process.env.EMAIL_FROM ||
+    (process.env.SMTP_USER ? `Click'airouan <${process.env.SMTP_USER}>` : "Click'airouan <club@clickairouan.com>");
+
+  try {
+    if (info.provider === 'resend') {
+      const r = await fetch('https://api.resend.com/emails', {
+        method: 'POST',
+        headers: {
+          Authorization: `Bearer ${process.env.RESEND_API_KEY}`,
+          'Content-Type': 'application/json',
+        },
+        body: JSON.stringify({ from, to: [to], subject, html, text }),
+      });
+      return { sent: r.ok };
+    }
+    if (info.provider === 'sendgrid') {
+      const r = await fetch('https://api.sendgrid.com/v3/mail/send', {
+        method: 'POST',
+        headers: {
+          Authorization: `Bearer ${process.env.SENDGRID_API_KEY}`,
+          'Content-Type': 'application/json',
+        },
+        body: JSON.stringify({
+          personalizations: [{ to: [{ email: to }] }],
+          from: { email: from.match(/<([^>]+)>/)?.[1] || from, name: "Click'airouan" },
+          subject,
+          content: [
+            { type: 'text/plain', value: text || subject },
+            { type: 'text/html', value: html },
+          ],
+        }),
+      });
+      return { sent: r.ok };
+    }
+    if (info.provider === 'smtp') {
+      const user = process.env.SMTP_USER;
+      const host = process.env.SMTP_HOST || (user?.includes('gmail.com') ? 'smtp.gmail.com' : '');
+      const port = Number(process.env.SMTP_PORT || 465);
+      const transporter = nodemailer.createTransport({
+        host,
+        port,
+        secure: port === 465,
+        auth: { user, pass: process.env.SMTP_PASS },
+      });
+      await transporter.sendMail({ from, to, subject, text, html });
+      return { sent: true };
+    }
+  } catch {
+    return { sent: false, reason: 'send_error' };
+  }
+  return { sent: false };
+}
+
+function classifyMemberSegment(member, cfg) {
+  const daysSince = Math.floor(
+    (Date.now() - new Date(member.lastVisitAt || member.createdAt || Date.now()).getTime()) / 86400000
+  );
+  const stampsReq = Number(cfg?.stampsRequired || 10);
+  const isNearReward = (member.stamps || 0) >= Math.max(1, stampsReq - 2);
+  const isCold = daysSince >= 10;
+  const isVip = (member.totalVisits || 0) >= Number(cfg?.frequentVisitsThreshold || 3);
+  return { daysSince, isCold, isNearReward, isVip, isEngaged: !isCold };
+}
+
+function computeMemberSegments(members = [], cfg = DEFAULT_LOYALTY_CONFIG) {
+  let engagedCount = 0;
+  let coldCount = 0;
+  let nearRewardCount = 0;
+  let vipCount = 0;
+  for (const m of members) {
+    const s = classifyMemberSegment(m, cfg);
+    if (s.isCold) coldCount += 1;
+    else engagedCount += 1;
+    if (s.isNearReward) nearRewardCount += 1;
+    if (s.isVip) vipCount += 1;
+  }
+  return { engagedCount, coldCount, nearRewardCount, vipCount };
 }
 
 function normalizeDb(raw = {}) {
@@ -199,24 +323,6 @@ function ensureSmartAlertsForMember(db, member) {
   const alerts = db.loyaltyNotifications || [];
   const cfg = db.loyaltyConfig;
   const bday = getBirthdayStatus(member.birthday, cfg.birthdayWindowDays);
-  const yearTag = new Date().getFullYear();
-
-  if (bday.isBirthdayNear) {
-    const markerId = `notif_bday_${member.id}_${yearTag}`;
-    if (!alerts.some((n) => n.id === markerId)) {
-      alerts.unshift({
-        id: markerId,
-        memberId: member.id,
-        type: 'birthday',
-        title: bday.isBirthdayToday
-          ? `Joyeux Anniversaire ${member.name}`
-          : `Votre anniversaire approche (J-${bday.daysUntil})`,
-        message: `${cfg.birthdayGiftTitle} chez Click’airouan. Présentez votre QR fidélité au comptoir.`,
-        read: false,
-        createdAt: new Date().toISOString(),
-      });
-    }
-  }
 
   if ((member.totalVisits || 0) >= (cfg.frequentVisitsThreshold || 3)) {
     const streakMarker = `notif_streak_${member.id}_${member.totalVisits}`;
@@ -818,6 +924,24 @@ export function createApiApp({ loadDb, saveDb, handleUpload, storageMode = 'pers
     const birthdayStatus = ensureSmartAlertsForMember(db, member);
     await saveDb(db);
 
+    if (isNew && member.email && member.notificationsEnabled !== false) {
+      const cfg = db.loyaltyConfig;
+      sendMarketingEmail({
+        to: member.email,
+        subject: `Bienvenue au Club Click’airouan — Carte #${member.cardNumber}`,
+        text: `Bienvenue ${member.name} ! Votre carte ${member.cardNumber} est active avec ${member.points} points offerts.`,
+        html: buildBrandedEmailHtml({
+          memberName: member.name,
+          cardNumber: member.cardNumber,
+          stamps: member.stamps,
+          stampsRequired: cfg.stampsRequired,
+          points: member.points,
+          title: 'Bienvenue au Click’airouan Club',
+          body: `Votre carte fidélité digitale est activée avec <strong>+${member.points} points</strong> de bienvenue. À chaque commande sur place, collectez des tampons pour obtenir : <strong>${cfg.rewardTitle}</strong>.`,
+        }),
+      }).catch(() => {});
+    }
+
     const notifications = db.loyaltyNotifications.filter(
       (n) => n.memberId === member.id || n.memberId === 'all'
     );
@@ -878,12 +1002,16 @@ export function createApiApp({ loadDb, saveDb, handleUpload, storageMode = 'pers
 
   app.get('/api/loyalty/admin', async (_req, res) => {
     const db = normalizeDb(await loadDb());
+    const members = [...db.loyaltyMembers]
+      .sort((a, b) => new Date(b.lastVisitAt).getTime() - new Date(a.lastVisitAt).getTime())
+      .map(sanitizeMember);
     res.json({
       loyaltyConfig: db.loyaltyConfig,
-      members: [...db.loyaltyMembers]
-        .sort((a, b) => new Date(b.lastVisitAt).getTime() - new Date(a.lastVisitAt).getTime())
-        .map(sanitizeMember),
+      members,
       notifications: db.loyaltyNotifications,
+      segments: computeMemberSegments(db.loyaltyMembers, db.loyaltyConfig),
+      emailStatus: getEmailProviderInfo(),
+      pushSubscriberCount: (db.pushSubscriptions || []).filter((s) => s.target !== 'admin_staff').length,
     });
   });
 
@@ -957,19 +1085,55 @@ export function createApiApp({ loadDb, saveDb, handleUpload, storageMode = 'pers
     db.loyaltyMembers[idx] = member;
     ensureSmartAlertsForMember(db, member);
     await saveDb(db);
+
+    const memSubs = db.pushSubscriptions
+      .filter((s) => s.target === member.id)
+      .map((s) => s.subscription);
+    if (memSubs.length > 0 && member.notificationsEnabled !== false) {
+      await sendWebPushBatch(memSubs, {
+        title: unlockedReward ? 'Récompense prête chez Click’airouan' : '+1 Tampon ajouté',
+        body: unlockedReward
+          ? `${db.loyaltyConfig.rewardTitle} disponible au comptoir.`
+          : `${member.stamps}/${stampsReq} tampons · ${member.points} points.`,
+        url: '/',
+      });
+    }
+
     res.json({ member: sanitizeMember(member), unlockedReward });
   });
 
   app.post('/api/loyalty/notify', async (req, res) => {
     const db = normalizeDb(await loadDb());
+    const targetParam = String(req.body.memberId || 'all');
+    const sendEmail = req.body.sendEmail !== false;
+    const title = String(req.body.title || 'Offre Spéciale Click’airouan').trim();
+    const message = String(req.body.message || '').trim();
+    const type = ['birthday', 'streak', 'stamp', 'offer', 'system'].includes(req.body.type)
+      ? req.body.type
+      : 'offer';
+
+    // Segment targeting ('all' | 'engaged' | 'cold' | 'vip' | 'near_reward' or specific memberId)
+    let matchedMembers = [];
+    if (['all', 'engaged', 'cold', 'vip', 'near_reward'].includes(targetParam)) {
+      matchedMembers = db.loyaltyMembers.filter((m) => {
+        if (m.notificationsEnabled === false) return false;
+        const seg = classifyMemberSegment(m, db.loyaltyConfig);
+        if (targetParam === 'engaged') return seg.isEngaged;
+        if (targetParam === 'cold') return seg.isCold;
+        if (targetParam === 'vip') return seg.isVip;
+        if (targetParam === 'near_reward') return seg.isNearReward;
+        return true;
+      });
+    } else {
+      matchedMembers = db.loyaltyMembers.filter((m) => m.id === targetParam);
+    }
+
     const notification = {
       id: `notif_msg_${Date.now()}`,
-      memberId: String(req.body.memberId || 'all'),
-      type: ['birthday', 'streak', 'stamp', 'offer', 'system'].includes(req.body.type)
-        ? req.body.type
-        : 'offer',
-      title: String(req.body.title || 'Offre Spéciale Click’airouan').trim(),
-      message: String(req.body.message || '').trim(),
+      memberId: targetParam === 'all' ? 'all' : matchedMembers.length === 1 ? matchedMembers[0].id : 'all',
+      type,
+      title,
+      message,
       read: false,
       createdAt: new Date().toISOString(),
     };
@@ -977,20 +1141,157 @@ export function createApiApp({ loadDb, saveDb, handleUpload, storageMode = 'pers
     db.loyaltyNotifications = db.loyaltyNotifications.slice(0, 200);
     await saveDb(db);
 
+    const matchedIds = new Set(matchedMembers.map((m) => m.id));
     const targetSubs = db.pushSubscriptions
       .filter((s) =>
-        notification.memberId === 'all'
-          ? s.target !== 'admin_staff'
-          : s.target === notification.memberId
+        targetParam === 'all' ? s.target !== 'admin_staff' : matchedIds.has(s.target)
       )
       .map((s) => s.subscription);
-    await sendWebPushBatch(targetSubs, {
-      title: notification.title,
-      body: notification.message,
+    const pushSentCount = await sendWebPushBatch(targetSubs, {
+      title,
+      body: message,
       url: '/',
     });
 
-    res.status(201).json(notification);
+    let emailSentCount = 0;
+    const emailStatus = getEmailProviderInfo();
+    if (sendEmail && emailStatus.configured) {
+      const results = await Promise.allSettled(
+        matchedMembers
+          .filter((m) => m.email && m.notificationsEnabled !== false)
+          .map((m) =>
+            sendMarketingEmail({
+              to: m.email,
+              subject: `${title} — Click’airouan Club`,
+              text: message,
+              html: buildBrandedEmailHtml({
+                memberName: m.name,
+                cardNumber: m.cardNumber,
+                stamps: m.stamps,
+                stampsRequired: db.loyaltyConfig.stampsRequired,
+                points: m.points,
+                title,
+                body: message,
+              }),
+            })
+          )
+      );
+      emailSentCount = results.filter((r) => r.status === 'fulfilled' && r.value?.sent).length;
+    }
+
+    res.status(201).json({
+      notification,
+      targetedCount: matchedMembers.length,
+      pushSentCount,
+      emailSentCount,
+      emailStatus,
+    });
+  });
+
+  // Automated Email Marketing & Push Retention Flow (Cron + Manual Admin trigger)
+  const executeRetentionFlows = async ({ force = false } = {}) => {
+    const db = normalizeDb(await loadDb());
+    const cfg = db.loyaltyConfig;
+    const stampsReq = Number(cfg.stampsRequired || 10);
+    const now = Date.now();
+    let processed = 0;
+    let pushSent = 0;
+    let emailsSent = 0;
+    let notificationsCreated = 0;
+
+    for (let i = 0; i < db.loyaltyMembers.length; i += 1) {
+      const m = { ...db.loyaltyMembers[i] };
+      if (m.notificationsEnabled === false) continue;
+
+      const lastCampaignMs = m.lastAutoCampaignAt ? new Date(m.lastAutoCampaignAt).getTime() : 0;
+      const daysSinceAuto = lastCampaignMs ? (now - lastCampaignMs) / 86400000 : 999;
+      if (!force && daysSinceAuto < 5) continue;
+
+      const seg = classifyMemberSegment(m, cfg);
+
+      let flowTitle = '';
+      let flowBody = '';
+      let flowType = 'offer';
+
+      if (seg.isNearReward && (m.stamps || 0) < stampsReq) {
+        const left = stampsReq - (m.stamps || 0);
+        flowType = 'streak';
+        flowTitle = `Plus que ${left} tampon${left > 1 ? 's' : ''} pour votre boisson offerte`;
+        flowBody = `Vous êtes tout près de débloquer : ${cfg.rewardTitle}. Passez prendre un café ou une crêpe cette semaine !`;
+      } else if (seg.isCold) {
+        flowType = 'offer';
+        flowTitle = `On vous attend chez Click’airouan`;
+        flowBody = `Cela fait ${seg.daysSince} jours depuis votre dernière visite. Vos ${m.points || 0} points et ${m.stamps || 0}/${stampsReq} tampons vous attendent toujours !`;
+      } else if (daysSinceAuto >= 7) {
+        flowType = 'offer';
+        flowTitle = `Nouvelle sélection barista & crêpes cette semaine`;
+        flowBody = `Continuez votre série fidélité (${m.stamps || 0}/${stampsReq} tampons) et cumulez vos points à chaque pause.`;
+      }
+
+      if (!flowTitle) continue;
+      processed += 1;
+      m.lastAutoCampaignAt = new Date().toISOString();
+      db.loyaltyMembers[i] = m;
+
+      db.loyaltyNotifications.unshift({
+        id: `notif_auto_${Date.now()}_${i}`,
+        memberId: m.id,
+        type: flowType,
+        title: flowTitle,
+        message: flowBody,
+        read: false,
+        createdAt: new Date().toISOString(),
+      });
+      notificationsCreated += 1;
+
+      const subs = db.pushSubscriptions
+        .filter((s) => s.target === m.id)
+        .map((s) => s.subscription);
+      if (subs.length > 0) {
+        pushSent += await sendWebPushBatch(subs, { title: flowTitle, body: flowBody, url: '/' });
+      }
+
+      if (m.email) {
+        const er = await sendMarketingEmail({
+          to: m.email,
+          subject: `${flowTitle} — Click’airouan`,
+          text: flowBody,
+          html: buildBrandedEmailHtml({
+            memberName: m.name,
+            cardNumber: m.cardNumber,
+            stamps: m.stamps,
+            stampsRequired: stampsReq,
+            points: m.points,
+            title: flowTitle,
+            body: flowBody,
+          }),
+        });
+        if (er.sent) emailsSent += 1;
+      }
+    }
+
+    db.loyaltyNotifications = db.loyaltyNotifications.slice(0, 200);
+    await saveDb(db);
+    return {
+      ok: true,
+      processed,
+      notificationsCreated,
+      pushSent,
+      emailsSent,
+      emailStatus: getEmailProviderInfo(),
+      segments: computeMemberSegments(db.loyaltyMembers, db.loyaltyConfig),
+    };
+  };
+
+  app.get('/api/cron/retention', async (_req, res) => {
+    const summary = await executeRetentionFlows({ force: false });
+    res.json(summary);
+  });
+
+  app.post('/api/loyalty/campaigns/run', async (req, res) => {
+    const force = Boolean(req.body?.force ?? true);
+    const summary = await executeRetentionFlows({ force });
+    res.json(summary);
   });
 
   app.get('/api/wallet/apple/:memberId', async (req, res) => {
@@ -1003,12 +1304,13 @@ export function createApiApp({ loadDb, saveDb, handleUpload, storageMode = 'pers
     res.json({
       platform: 'apple',
       configured,
+      passUrl: configured ? `/api/wallet/apple/${encodeURIComponent(member.id)}.pkpass` : null,
       memberId: member.id,
       cardNumber: member.cardNumber,
       qrData: `CLICKAIROUAN:${member.id}:${member.cardNumber}`,
       hint: configured
         ? 'Certificat Apple Pass Type ID configuré.'
-        : 'Pass Apple Wallet haute résolution prêt (ajoutez APPLE_PASS_CERT pour .pkpass natif).',
+        : 'Nécessite un certificat Apple Pass Type ID (APPLE_PASS_CERT / compte Apple Developer) pour ajout direct dans Apple Cartes sans app.',
     });
   });
 
@@ -1027,7 +1329,7 @@ export function createApiApp({ loadDb, saveDb, handleUpload, storageMode = 'pers
       qrData: `CLICKAIROUAN:${member.id}:${member.cardNumber}`,
       hint: configured
         ? 'Lien officiel Google Wallet généré.'
-        : 'Pass Google Wallet haute résolution prêt (ajoutez GOOGLE_WALLET_ISSUER_ID pour ajout natif).',
+        : 'Ajoutez GOOGLE_WALLET_ISSUER_ID et GOOGLE_WALLET_SA_JSON (gratuit sur Google Wallet Console) pour ouverture directe dans Google Wallet.',
     });
   });
 

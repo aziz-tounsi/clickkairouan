@@ -170,14 +170,6 @@ export function App() {
       if (Array.isArray(res.member.favorites)) {
         setFavorites(new Set(res.member.favorites));
       }
-      if (res.birthdayStatus.isBirthdayNear) {
-        setToast(
-          res.birthdayStatus.isBirthdayToday
-            ? `Joyeux Anniversaire ${res.member.name} ! Cadeau prêt dans Wallet.`
-            : `Anniversaire proche : ${res.loyaltyConfig.birthdayGiftTitle}`
-        );
-        setTimeout(() => setToast(null), 4500);
-      }
     });
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [loyaltyMember?.id]);
@@ -405,7 +397,6 @@ export function App() {
               favorites={favorites}
               loyaltyMember={loyaltyMember}
               activeOrder={latestOrder}
-              onChangeLang={setLang}
               onToggleFavorite={toggleFavorite}
               onSelectItem={setSelectedItem}
               onQuickAdd={quickAdd}
@@ -417,7 +408,6 @@ export function App() {
               onOpenTablePicker={() => setTablePickerOpen(true)}
               onOpenDrawer={() => setDrawerOpen(true)}
               onOpenAuth={() => navigateTo('auth')}
-              onOpenWallet={() => navigateTo('wallet')}
               onOpenTracking={() => navigateTo('tracking')}
             />
           ))}
@@ -448,6 +438,7 @@ export function App() {
         {view === 'cart' && (
           <CartView
             store={store}
+            lang={lang}
             cart={cart}
             tableNumber={tableNumber}
             serviceMode={serviceMode}
@@ -468,6 +459,7 @@ export function App() {
           <ReceiptScreen
             order={latestOrder}
             store={store}
+            lang={lang}
             pointsEarned={lastEarnedPoints}
             onTrackOrder={() => navigateTo('tracking')}
             onNewOrder={() => {
@@ -482,6 +474,7 @@ export function App() {
           <OrderTrackingView
             order={latestOrder}
             store={store}
+            lang={lang}
             member={loyaltyMember}
             pointsEarned={lastEarnedPoints}
             onOrderUpdated={setLatestOrder}
@@ -500,6 +493,14 @@ export function App() {
             store={store}
             lang={lang}
             localFavorites={Array.from(favorites)}
+            member={loyaltyMember}
+            onOpenWallet={() => navigateTo('wallet')}
+            onLogout={() => {
+              api.saveLocalLoyaltyMember(null);
+              setLoyaltyMember(null);
+              setLoyaltyNotifications([]);
+              setBirthdayStatus(null);
+            }}
             onAuthSuccess={(payload) => {
               setLoyaltyMember(payload.member);
               setLoyaltyConfig(payload.loyaltyConfig);
@@ -578,6 +579,7 @@ export function App() {
       <ItemDetailSheet
         item={selectedItem}
         store={store}
+        lang={lang}
         categories={categories}
         extraItems={extraItems}
         isFavorite={selectedItem ? favorites.has(selectedItem.id) : false}
@@ -615,17 +617,20 @@ export function App() {
         onClose={() => setTablePickerOpen(false)}
       />
 
-      <WifiModal open={wifiModalOpen} store={store} onClose={() => setWifiModalOpen(false)} />
+      <WifiModal open={wifiModalOpen} store={store} lang={lang} onClose={() => setWifiModalOpen(false)} />
 
       <WaiterCallModal
         open={waiterModalOpen}
         store={store}
+        lang={lang}
         tableNumber={tableNumber}
         onChangeTable={setTableNumber}
         onClose={() => setWaiterModalOpen(false)}
         onCalledSuccess={(reason) =>
           showToast(
-            unreadNotifications >= 0 ? `Serveur appelé : ${reason}` : `Serveur appelé : ${reason}`
+            unreadNotifications >= 0
+              ? `${reason} (${tableNumber})`
+              : `${reason} (${tableNumber})`
           )
         }
       />

@@ -1,8 +1,8 @@
-import React from 'react';
+import React, { useState } from 'react';
 import { AnimatePresence, motion } from 'framer-motion';
 import {
+  ArrowUpRight,
   BellRing,
-  Clock,
   CreditCard,
   Globe,
   Languages,
@@ -10,15 +10,19 @@ import {
   MapPin,
   Phone,
   Sparkles,
-  User,
+  Star,
   UtensilsCrossed,
   Wifi,
   X,
 } from 'lucide-react';
 import type { AppLang, LoyaltyMember, StoreConfig } from '../types';
-import { BouncyButton, SPRING_SMOOTH } from './Bouncy';
-import { WorkingHoursCard } from './WorkingHoursCard';
+import { BouncyButton, SPRING_BOUNCY, SPRING_SMOOTH } from './Bouncy';
 import { useT } from '../i18n';
+
+const GOOGLE_MAPS_URL =
+  "https://www.google.com/maps/search/click'airouan+store/data=!4m2!3m1!1s0x12fdc5d99c364b59:0xc9bd9d897b495674";
+const GOOGLE_REVIEW_URL =
+  'https://search.google.com/local/writereview?placeid=ChIJWUs2nNnF_RIRdFZJe4mdvck';
 
 const InstagramIcon = () => (
   <svg viewBox="0 0 24 24" className="w-4.5 h-4.5 fill-none stroke-current" strokeWidth="2">
@@ -68,9 +72,12 @@ export const SideDrawer: React.FC<SideDrawerProps> = ({
   onGoBrowse,
 }) => {
   const t = useT(lang);
+  const [translateOpen, setTranslateOpen] = useState(false);
+
   const fbUrl = store.facebookUrl || 'https://www.facebook.com/profile.php?id=61553492957028';
   const igUrl = store.instagramUrl || 'https://www.instagram.com/clickairouanstore/';
   const webUrl = store.websiteUrl || 'https://clickairouan.com';
+  const cleanPhoneHref = `tel:${(store.phone || '+21600000000').replace(/[^\d+]/g, '')}`;
 
   return (
     <AnimatePresence>
@@ -91,49 +98,85 @@ export const SideDrawer: React.FC<SideDrawerProps> = ({
             className="w-full max-w-[345px] h-full glass-panel bg-[#F8F6F0]/95 shadow-2xl border-s border-white/80 p-5 flex flex-col justify-between overflow-y-auto"
           >
             <div className="space-y-4">
-              {/* Brand Top */}
-              <div className="flex items-center justify-between">
+              {/* Brand Top + Animated Translate Orb & Close Orb */}
+              <div className="flex items-center justify-between gap-2">
                 <img
                   src={store.logoUrl || '/images/brand/clickairouan-logo-horizontal.png'}
                   alt={store.name}
                   className="h-9 object-contain"
                 />
-                <BouncyButton
-                  onClick={onClose}
-                  className="w-9 h-9 rounded-full glass-card flex items-center justify-center text-[#003F2F]"
-                  aria-label="Fermer"
-                >
-                  <X className="w-4.5 h-4.5" />
-                </BouncyButton>
-              </div>
-
-              {/* Language Switcher (FR default / EN / AR) */}
-              <div className="glass-card rounded-2xl p-2 flex items-center justify-between gap-2">
-                <span className="flex items-center gap-1.5 text-[11px] font-bold text-[#66706B] ps-1">
-                  <Languages className="w-3.5 h-3.5 text-[#BC7E34]" />
-                </span>
-                <div className="grid grid-cols-3 gap-1 flex-1">
-                  {(
-                    [
-                      ['fr', 'FR'],
-                      ['en', 'EN'],
-                      ['ar', 'العربية'],
-                    ] as [AppLang, string][]
-                  ).map(([code, label]) => (
-                    <BouncyButton
-                      key={code}
-                      onClick={() => onChangeLang(code)}
-                      className={`py-1.5 rounded-xl text-[11px] font-bold transition-colors ${
-                        lang === code
-                          ? 'bg-[#003F2F] text-[#DFAF71] shadow-xs'
-                          : 'text-[#003F2F]/75 hover:bg-white'
-                      }`}
+                <div className="flex items-center gap-2">
+                  <BouncyButton
+                    onClick={() => setTranslateOpen((prev) => !prev)}
+                    className={`w-9 h-9 rounded-full flex items-center justify-center transition-colors shadow-xs ${
+                      translateOpen
+                        ? 'bg-[#003F2F] text-[#DFAF71]'
+                        : 'glass-card text-[#003F2F]'
+                    }`}
+                    aria-label={t.languageLabel}
+                    aria-expanded={translateOpen}
+                  >
+                    <motion.span
+                      animate={{ rotate: translateOpen ? 180 : 0 }}
+                      transition={SPRING_BOUNCY}
+                      className="flex items-center justify-center"
                     >
-                      {label}
-                    </BouncyButton>
-                  ))}
+                      <Languages className="w-4 h-4" />
+                    </motion.span>
+                  </BouncyButton>
+
+                  <BouncyButton
+                    onClick={onClose}
+                    className="w-9 h-9 rounded-full glass-card flex items-center justify-center text-[#003F2F]"
+                    aria-label={t.closeLabel}
+                  >
+                    <motion.span
+                      whileHover={{ rotate: 90 }}
+                      whileTap={{ scale: 0.85, rotate: 90 }}
+                      transition={SPRING_BOUNCY}
+                      className="flex items-center justify-center"
+                    >
+                      <X className="w-4.5 h-4.5" />
+                    </motion.span>
+                  </BouncyButton>
                 </div>
               </div>
+
+              {/* Animated Popover Language Selector triggered by Translate Icon */}
+              <AnimatePresence>
+                {translateOpen && (
+                  <motion.div
+                    initial={{ opacity: 0, y: -8, scale: 0.94, filter: 'blur(6px)' }}
+                    animate={{ opacity: 1, y: 0, scale: 1, filter: 'blur(0px)' }}
+                    exit={{ opacity: 0, y: -6, scale: 0.95, filter: 'blur(6px)' }}
+                    transition={{ duration: 0.24, ease: [0.22, 1, 0.36, 1] }}
+                    className="glass-card rounded-2xl p-2 grid grid-cols-3 gap-1.5 border border-[#003F2F]/12 shadow-md"
+                  >
+                    {(
+                      [
+                        ['fr', 'FR'],
+                        ['en', 'EN'],
+                        ['ar', 'العربية'],
+                      ] as [AppLang, string][]
+                    ).map(([code, label]) => (
+                      <BouncyButton
+                        key={code}
+                        onClick={() => {
+                          onChangeLang(code);
+                          setTranslateOpen(false);
+                        }}
+                        className={`py-2 rounded-xl text-xs font-bold transition-colors ${
+                          lang === code
+                            ? 'bg-[#003F2F] text-[#DFAF71] shadow-xs'
+                            : 'text-[#003F2F]/80 hover:bg-white'
+                        }`}
+                      >
+                        {label}
+                      </BouncyButton>
+                    ))}
+                  </motion.div>
+                )}
+              </AnimatePresence>
 
               {/* Current Table Banner */}
               <div className="rounded-[24px] bg-[#003F2F] text-white p-4 space-y-2.5 shadow-xl shadow-[#003F2F]/20">
@@ -159,7 +202,7 @@ export const SideDrawer: React.FC<SideDrawerProps> = ({
                 </BouncyButton>
               </div>
 
-              {/* Client Club / Login & In-Cafe Utilities (No "Accueil & Sélections") */}
+              {/* Client Club / Login & In-Cafe Utilities */}
               <nav className="space-y-2">
                 {loyaltyMember ? (
                   <BouncyButton
@@ -167,7 +210,7 @@ export const SideDrawer: React.FC<SideDrawerProps> = ({
                       onClose();
                       onOpenWallet();
                     }}
-                    className="w-full px-4 py-3.5 rounded-2xl bg-gradient-to-r from-[#4A2D1E] to-[#003F2F] text-white text-left flex items-center justify-between shadow-md"
+                    className="w-full px-4 py-3.5 rounded-2xl bg-gradient-to-r from-[#4A2D1E] to-[#003F2F] text-white text-start flex items-center justify-between shadow-md"
                   >
                     <div className="flex items-center gap-3 min-w-0">
                       <CreditCard className="w-4.5 h-4.5 text-[#DFAF71] shrink-0" />
@@ -176,7 +219,7 @@ export const SideDrawer: React.FC<SideDrawerProps> = ({
                           {loyaltyMember.name}
                         </span>
                         <span className="block text-[10px] text-white/75">
-                          {loyaltyMember.stamps}/10 tampons · {loyaltyMember.points} pts
+                          {loyaltyMember.stamps}/10 · {loyaltyMember.points} pts
                         </span>
                       </div>
                     </div>
@@ -242,24 +285,76 @@ export const SideDrawer: React.FC<SideDrawerProps> = ({
                 </BouncyButton>
               </nav>
 
-              {/* Opening Hours Schedule Card matching Reference Screenshot */}
-              <WorkingHoursCard store={store} lang={lang} compact />
+              {/* Clickable Google Maps Location & Direct Call Card */}
+              <div className="glass-card rounded-[24px] p-3.5 space-y-2.5 border border-[#003F2F]/10">
+                <a
+                  href={GOOGLE_MAPS_URL}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="flex items-center justify-between gap-2.5 p-2.5 rounded-2xl bg-white/80 hover:bg-white transition-colors group"
+                >
+                  <div className="flex items-center gap-2.5 min-w-0">
+                    <span className="w-8 h-8 rounded-full bg-[#003F2F] text-[#DFAF71] flex items-center justify-center shrink-0">
+                      <MapPin className="w-4 h-4" />
+                    </span>
+                    <div className="min-w-0">
+                      <div className="text-[10px] font-bold uppercase tracking-wider text-[#BC7E34]">
+                        {t.mapDirectionsBtn}
+                      </div>
+                      <div className="text-xs font-semibold text-[#003F2F] truncate">
+                        {store.address}
+                      </div>
+                    </div>
+                  </div>
+                  <ArrowUpRight className="w-4 h-4 text-[#003F2F]/60 group-hover:text-[#003F2F] shrink-0" />
+                </a>
 
-              {/* Store Address & Phone */}
-              <div className="glass-card rounded-[22px] p-4 space-y-2 text-xs text-[#66706B]">
-                <div className="flex items-center gap-2 text-[#003F2F] font-semibold">
-                  <Clock className="w-3.5 h-3.5 text-[#BC7E34] shrink-0" />
-                  <span>{store.hours}</span>
-                </div>
-                <div className="flex items-center gap-2">
-                  <MapPin className="w-3.5 h-3.5 text-[#BC7E34] shrink-0" />
-                  <span>{store.address}</span>
-                </div>
-                <div className="flex items-center gap-2">
-                  <Phone className="w-3.5 h-3.5 text-[#BC7E34] shrink-0" />
-                  <span dir="ltr">{store.phone}</span>
-                </div>
+                <a
+                  href={cleanPhoneHref}
+                  className="flex items-center justify-between gap-2.5 p-2.5 rounded-2xl bg-white/80 hover:bg-white transition-colors group"
+                >
+                  <div className="flex items-center gap-2.5 min-w-0">
+                    <span className="w-8 h-8 rounded-full bg-[#DFAF71]/25 text-[#003F2F] flex items-center justify-center shrink-0">
+                      <Phone className="w-4 h-4 text-[#003F2F]" />
+                    </span>
+                    <div className="min-w-0">
+                      <div className="text-[10px] font-bold uppercase tracking-wider text-[#BC7E34]">
+                        {t.callUsBtn}
+                      </div>
+                      <div dir="ltr" className="text-xs font-bold text-[#003F2F]">
+                        {store.phone}
+                      </div>
+                    </div>
+                  </div>
+                  <ArrowUpRight className="w-4 h-4 text-[#003F2F]/60 group-hover:text-[#003F2F] shrink-0" />
+                </a>
               </div>
+
+              {/* Designed Google Review Card */}
+              <a
+                href={GOOGLE_REVIEW_URL}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="block rounded-[24px] p-4 bg-gradient-to-br from-[#003F2F] via-[#0B513E] to-[#163127] text-white shadow-lg shadow-[#003F2F]/18 border border-[#DFAF71]/25 hover:scale-[1.01] active:scale-[0.99] transition-transform"
+              >
+                <div className="flex items-center justify-between gap-2 mb-1.5">
+                  <div className="flex items-center gap-1">
+                    {Array.from({ length: 5 }, (_, i) => (
+                      <Star key={i} className="w-3.5 h-3.5 fill-[#DFAF71] text-[#DFAF71]" />
+                    ))}
+                  </div>
+                  <ArrowUpRight className="w-4 h-4 text-[#DFAF71]" />
+                </div>
+                <div className="text-sm font-extrabold text-white leading-tight">
+                  {t.googleReviewTitle}
+                </div>
+                <p className="text-[11px] text-white/75 mt-0.5 leading-snug">
+                  {t.googleReviewSubtitle}
+                </p>
+                <span className="inline-flex items-center gap-1.5 mt-2.5 px-3 py-1.5 rounded-full bg-[#DFAF71] text-[#003F2F] text-[11px] font-extrabold">
+                  {t.googleReviewCta}
+                </span>
+              </a>
 
               {/* Icon-Only Social Buttons */}
               <div className="flex items-center justify-center gap-3 pt-1">
@@ -366,9 +461,16 @@ export const TablePickerModal: React.FC<TablePickerModalProps> = ({
               <BouncyButton
                 onClick={onClose}
                 className="w-9 h-9 rounded-full bg-[#003F2F]/8 text-[#003F2F] flex items-center justify-center"
-                aria-label="Fermer"
+                aria-label={t.closeLabel}
               >
-                <X className="w-4 h-4" />
+                <motion.span
+                  whileHover={{ rotate: 90 }}
+                  whileTap={{ scale: 0.85, rotate: 90 }}
+                  transition={SPRING_BOUNCY}
+                  className="flex items-center justify-center"
+                >
+                  <X className="w-4 h-4" />
+                </motion.span>
               </BouncyButton>
             </div>
 

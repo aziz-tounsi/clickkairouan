@@ -13,17 +13,20 @@ import {
   Wifi,
   X,
 } from 'lucide-react';
-import type { StoreConfig } from '../types';
+import type { AppLang, StoreConfig } from '../types';
 import { BouncyButton, SPRING_BOUNCY, SPRING_SMOOTH } from './Bouncy';
 import { createWaiterCall } from '../services/menuApi';
+import { useT } from '../i18n';
 
 interface WifiModalProps {
   open: boolean;
   store: StoreConfig;
+  lang?: AppLang;
   onClose: () => void;
 }
 
-export const WifiModal: React.FC<WifiModalProps> = ({ open, store, onClose }) => {
+export const WifiModal: React.FC<WifiModalProps> = ({ open, store, lang = 'fr', onClose }) => {
+  const t = useT(lang);
   const [revealed, setRevealed] = useState(false);
   const [copied, setCopied] = useState(false);
   const [qrDataUrl, setQrDataUrl] = useState('');
@@ -88,11 +91,11 @@ export const WifiModal: React.FC<WifiModalProps> = ({ open, store, onClose }) =>
                   className="w-12 h-12 rounded-2xl bg-[#003F2F] text-[#DFAF71] flex items-center justify-center shadow-lg shadow-[#003F2F]/20 relative"
                 >
                   <Wifi className="w-6 h-6" />
-                  <span className="absolute -top-1 -right-1 w-3 h-3 rounded-full bg-[#61CE70] border-2 border-white animate-pulse" />
+                  <span className="absolute -top-1 -end-1 w-3 h-3 rounded-full bg-[#61CE70] border-2 border-white animate-pulse" />
                 </motion.div>
                 <div>
                   <span className="text-[10px] font-bold uppercase tracking-widest text-[#BC7E34]">
-                    Wi-Fi Haut Débit Gratuit
+                    {t.wifiTitle}
                   </span>
                   <h3 className="font-serif-receipt text-3xl text-[#003F2F] leading-none mt-0.5">
                     {ssid}
@@ -102,24 +105,31 @@ export const WifiModal: React.FC<WifiModalProps> = ({ open, store, onClose }) =>
               <BouncyButton
                 onClick={onClose}
                 className="w-9 h-9 rounded-full bg-[#003F2F]/8 text-[#003F2F] flex items-center justify-center"
-                aria-label="Fermer"
+                aria-label={t.closeLabel}
               >
-                <X className="w-4 h-4" />
+                <motion.span
+                  whileHover={{ rotate: 90 }}
+                  whileTap={{ scale: 0.85, rotate: 90 }}
+                  transition={SPRING_BOUNCY}
+                  className="flex items-center justify-center"
+                >
+                  <X className="w-4 h-4" />
+                </motion.span>
               </BouncyButton>
             </div>
 
-            {/* Frosted Password Box with Animated Blur Unhide */}
             <div className="glass-card rounded-[24px] p-4 space-y-3 border border-[#003F2F]/10 relative overflow-hidden">
               <div className="flex items-center justify-between text-[11px] font-bold uppercase tracking-wider text-[#66706B]">
-                <span>Mot de passe réseau</span>
+                <span>{t.wifiPasswordLabel}</span>
                 <span className="inline-flex items-center gap-1 text-[#003F2F]">
                   <Sparkles className="w-3 h-3 text-[#BC7E34]" />
-                  {revealed ? 'Dévoilé' : 'Protégé'}
+                  {t.wifiNetworkLabel}
                 </span>
               </div>
 
               <div className="relative rounded-2xl bg-[#003F2F]/[0.05] px-4 py-3.5 flex items-center justify-between gap-2 overflow-hidden">
                 <motion.span
+                  dir="ltr"
                   animate={{
                     filter: revealed ? 'blur(0px)' : 'blur(10px)',
                     scale: revealed ? [0.95, 1.04, 1] : 0.98,
@@ -140,7 +150,7 @@ export const WifiModal: React.FC<WifiModalProps> = ({ open, store, onClose }) =>
                   }`}
                 >
                   {revealed ? <EyeOff className="w-3.5 h-3.5" /> : <Eye className="w-3.5 h-3.5" />}
-                  {revealed ? 'Masquer' : 'Afficher'}
+                  {revealed ? t.wifiHideBtn : t.wifiRevealBtn}
                 </BouncyButton>
               </div>
 
@@ -150,7 +160,7 @@ export const WifiModal: React.FC<WifiModalProps> = ({ open, store, onClose }) =>
                   className="py-2.5 px-3 rounded-2xl bg-[#DFAF71]/25 text-[#003F2F] text-xs font-bold flex items-center justify-center gap-1.5"
                 >
                   <Wifi className="w-3.5 h-3.5" />
-                  Révéler en clair
+                  {t.wifiRevealBtn}
                 </BouncyButton>
                 <BouncyButton
                   onClick={handleCopy}
@@ -159,12 +169,11 @@ export const WifiModal: React.FC<WifiModalProps> = ({ open, store, onClose }) =>
                   }`}
                 >
                   {copied ? <Check className="w-3.5 h-3.5" /> : <Copy className="w-3.5 h-3.5" />}
-                  {copied ? 'Mot de passe copié !' : 'Copier le code'}
+                  {copied ? t.wifiCopiedBtn : t.wifiCopyBtn}
                 </BouncyButton>
               </div>
             </div>
 
-            {/* Scannable Wi-Fi QR Code with Blur-Reveal */}
             {qrDataUrl && (
               <div className="glass-card rounded-[24px] p-4 flex items-center gap-4 border border-[#003F2F]/8">
                 <motion.div
@@ -181,13 +190,9 @@ export const WifiModal: React.FC<WifiModalProps> = ({ open, store, onClose }) =>
                 <div className="space-y-1 flex-1 min-w-0">
                   <div className="flex items-center gap-1.5 text-xs font-bold text-[#003F2F]">
                     <QrCode className="w-4 h-4 text-[#BC7E34]" />
-                    Connexion instantanée
+                    {t.wifiTitle}
                   </div>
-                  <p className="text-[11px] text-[#66706B] leading-relaxed">
-                    {revealed
-                      ? 'Scannez ce QR Code avec l’appareil photo de votre téléphone pour vous connecter automatiquement.'
-                      : 'Touchez « Afficher » pour dévoiler le mot de passe et le QR Code de connexion directe.'}
-                  </p>
+                  <p className="text-[11px] text-[#66706B] leading-relaxed">{t.wifiSubtitle}</p>
                 </div>
               </div>
             )}
@@ -201,32 +206,38 @@ export const WifiModal: React.FC<WifiModalProps> = ({ open, store, onClose }) =>
 interface WaiterCallModalProps {
   open: boolean;
   store: StoreConfig;
+  lang?: AppLang;
   tableNumber: string;
   onChangeTable: (table: string) => void;
   onClose: () => void;
   onCalledSuccess?: (reason: string) => void;
 }
 
-const WAITER_REASONS = [
-  'Besoin d’un serveur',
-  'Addition / Paiement',
-  'Eau & Serviettes',
-  'Narguilé / Charbon',
-  'Nettoyer la table',
-];
-
 export const WaiterCallModal: React.FC<WaiterCallModalProps> = ({
   open,
   store,
+  lang = 'fr',
   tableNumber,
   onChangeTable,
   onClose,
   onCalledSuccess,
 }) => {
-  const [selectedReason, setSelectedReason] = useState(WAITER_REASONS[0]);
+  const t = useT(lang);
+  const reasons = [
+    t.waiterReasonHelp,
+    t.waiterReasonBill,
+    t.waiterReasonWater,
+    t.waiterReasonClean,
+  ];
+  const [selectedReason, setSelectedReason] = useState(reasons[0]);
   const [note, setNote] = useState('');
   const [sending, setSending] = useState(false);
   const [sent, setSent] = useState(false);
+
+  useEffect(() => {
+    setSelectedReason(reasons[0]);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [lang]);
 
   const tableCount = store.tableCount || 20;
 
@@ -287,19 +298,26 @@ export const WaiterCallModal: React.FC<WaiterCallModalProps> = ({
                 </motion.div>
                 <div>
                   <span className="text-[10px] font-bold uppercase tracking-widest text-[#BC7E34]">
-                    Service en salle · Table {tableNumber}
+                    {t.tableService} · {t.table} {tableNumber}
                   </span>
                   <h3 className="font-serif-receipt text-3xl text-[#003F2F] leading-none mt-0.5">
-                    Appeler un serveur
+                    {t.waiterTitle}
                   </h3>
                 </div>
               </div>
               <BouncyButton
                 onClick={onClose}
                 className="w-9 h-9 rounded-full bg-[#003F2F]/8 text-[#003F2F] flex items-center justify-center"
-                aria-label="Fermer"
+                aria-label={t.closeLabel}
               >
-                <X className="w-4 h-4" />
+                <motion.span
+                  whileHover={{ rotate: 90 }}
+                  whileTap={{ scale: 0.85, rotate: 90 }}
+                  transition={SPRING_BOUNCY}
+                  className="flex items-center justify-center"
+                >
+                  <X className="w-4 h-4" />
+                </motion.span>
               </BouncyButton>
             </div>
 
@@ -313,18 +331,20 @@ export const WaiterCallModal: React.FC<WaiterCallModalProps> = ({
                 <div className="w-14 h-14 mx-auto rounded-full bg-[#61CE70]/25 text-[#003F2F] flex items-center justify-center">
                   <CheckCircle2 className="w-8 h-8 text-[#003F2F]" />
                 </div>
-                <h4 className="font-serif-receipt text-3xl text-[#003F2F]">Serveur alerté !</h4>
+                <h4 className="font-serif-receipt text-3xl text-[#003F2F]">{t.waiterSentTitle}</h4>
                 <p className="text-xs text-[#66706B]">
-                  Un membre de l’équipe arrive à la{' '}
-                  <strong className="text-[#003F2F]">Table {tableNumber}</strong> ({selectedReason}
-                  ).
+                  {t.waiterSentDesc} ·{' '}
+                  <strong className="text-[#003F2F]">
+                    {t.table} {tableNumber}
+                  </strong>{' '}
+                  ({selectedReason})
                 </p>
               </motion.div>
             ) : (
               <>
                 <div className="space-y-2">
                   <label className="text-[11px] font-bold uppercase tracking-wider text-[#66706B]">
-                    Confirmer votre table
+                    {t.table}
                   </label>
                   <div className="flex gap-1.5 overflow-x-auto no-scrollbar pb-1">
                     {Array.from({ length: Math.min(20, tableCount) }, (_, idx) => {
@@ -349,10 +369,10 @@ export const WaiterCallModal: React.FC<WaiterCallModalProps> = ({
 
                 <div className="space-y-2">
                   <label className="text-[11px] font-bold uppercase tracking-wider text-[#66706B]">
-                    Motif de l’appel
+                    {t.waiterSubtitle}
                   </label>
                   <div className="flex flex-wrap gap-2">
-                    {WAITER_REASONS.map((reason) => {
+                    {reasons.map((reason) => {
                       const active = selectedReason === reason;
                       return (
                         <BouncyButton
@@ -372,14 +392,11 @@ export const WaiterCallModal: React.FC<WaiterCallModalProps> = ({
                 </div>
 
                 <div className="space-y-1.5">
-                  <label className="text-[11px] font-bold uppercase tracking-wider text-[#66706B]">
-                    Précision (optionnel)
-                  </label>
                   <input
                     type="text"
                     value={note}
                     onChange={(e) => setNote(e.target.value)}
-                    placeholder="Ex: Paiement par carte, 2 verres d'eau..."
+                    placeholder={t.waiterNotePlaceholder}
                     className="w-full rounded-2xl bg-white/90 border border-[#003F2F]/22 px-4 py-3 text-sm text-[#003F2F] placeholder:text-[#66706B]/60 focus:outline-none focus:border-[#003F2F]/60"
                   />
                 </div>
@@ -390,7 +407,7 @@ export const WaiterCallModal: React.FC<WaiterCallModalProps> = ({
                   className="w-full py-4 rounded-full bg-[#6A1413] text-white font-bold text-sm shadow-xl shadow-[#6A1413]/25 flex items-center justify-center gap-2 disabled:opacity-60"
                 >
                   <BellRing className="w-4 h-4 text-[#DFAF71]" />
-                  {sending ? 'Envoi en cours...' : `Appeler à la Table ${tableNumber}`}
+                  {sending ? t.checkoutSending : `${t.waiterSendBtn} · ${t.table} ${tableNumber}`}
                 </BouncyButton>
               </>
             )}

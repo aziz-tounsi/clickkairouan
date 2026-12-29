@@ -1,6 +1,7 @@
-import React from 'react';
+import React, { useState } from 'react';
 import { motion } from 'framer-motion';
 import {
+  ArrowUpRight,
   ChevronRight,
   Clock,
   Heart,
@@ -21,10 +22,19 @@ import type {
   OrderRecord,
   StoreConfig,
 } from '../types';
-import { BouncyButton, SPRING_BOUNCY, formatDT, prettifyCategoryName } from './Bouncy';
+import { BouncyButton, SPRING_BOUNCY, formatDT } from './Bouncy';
 import { ShimmerImage } from './Skeletons';
 import { WorkingHoursCard } from './WorkingHoursCard';
-import { useT } from '../i18n';
+import {
+  localizeCategoryName,
+  localizeCurrency,
+  localizeItemSubtitle,
+  localizeStoreCopy,
+  useT,
+} from '../i18n';
+
+const GOOGLE_REVIEW_URL =
+  'https://search.google.com/local/writereview?placeid=ChIJWUs2nNnF_RIRdFZJe4mdvck';
 
 interface HomeViewProps {
   store: StoreConfig;
@@ -37,7 +47,6 @@ interface HomeViewProps {
   favorites: Set<string>;
   loyaltyMember?: LoyaltyMember | null;
   activeOrder?: OrderRecord | null;
-  onChangeLang: (lang: AppLang) => void;
   onToggleFavorite: (id: string) => void;
   onSelectItem: (item: MenuItem) => void;
   onQuickAdd: (item: MenuItem) => void;
@@ -45,7 +54,6 @@ interface HomeViewProps {
   onOpenTablePicker: () => void;
   onOpenDrawer: () => void;
   onOpenAuth: () => void;
-  onOpenWallet: () => void;
   onOpenTracking?: () => void;
 }
 
@@ -60,7 +68,6 @@ export const HomeView: React.FC<HomeViewProps> = ({
   favorites,
   loyaltyMember,
   activeOrder,
-  onChangeLang,
   onToggleFavorite,
   onSelectItem,
   onQuickAdd,
@@ -68,10 +75,13 @@ export const HomeView: React.FC<HomeViewProps> = ({
   onOpenTablePicker,
   onOpenDrawer,
   onOpenAuth,
-  onOpenWallet,
   onOpenTracking,
 }) => {
   const t = useT(lang);
+  const copy = localizeStoreCopy(store, lang);
+  const displayCurrency = localizeCurrency(store.currency, lang);
+  const [drawerTapped, setDrawerTapped] = useState(false);
+
   const visibleCategories = categories.filter((c) => c.visible);
   const availableItems = items.filter((i) => i.available);
 
@@ -92,15 +102,15 @@ export const HomeView: React.FC<HomeViewProps> = ({
       animate={{ opacity: 1, y: 0 }}
       exit={{ opacity: 0, y: -12 }}
       transition={{ duration: 0.28, ease: [0.22, 1, 0.36, 1] }}
-      className="pb-32"
+      className="pb-28"
     >
-      {/* Clean Top Frosted Header (No Social Buttons) */}
+      {/* Clean Uniform Header (No FR/EN/AR pills, uniform compact circular action orbs) */}
       <header className="sticky top-0 z-30 glass-panel border-b border-[#003F2F]/6 px-4 sm:px-6 lg:px-10 py-3">
         <div className="max-w-7xl mx-auto flex items-center justify-between gap-2">
           <div className="flex items-center gap-2.5 min-w-0">
             <BouncyButton
               onClick={() => onGoToBrowse('ALL')}
-              className="flex items-center gap-2 text-left shrink-0"
+              className="flex items-center gap-2 text-start shrink-0"
               aria-label="Click'airouan"
             >
               <img
@@ -111,68 +121,63 @@ export const HomeView: React.FC<HomeViewProps> = ({
             </BouncyButton>
             <span className="hidden md:inline-flex items-center gap-1.5 rounded-full bg-[#003F2F]/8 px-3 py-1 text-xs font-medium text-[#003F2F]">
               <Clock className="w-3.5 h-3.5 text-[#BC7E34]" />
-              {store.hours} · {t.tableService}
+              {copy.hours} · {t.tableService}
             </span>
           </div>
 
-          <div className="flex items-center gap-1.5 sm:gap-2 shrink-0">
-            {/* Compact Language Pill (FR default / EN / AR) */}
-            <div className="flex items-center rounded-full glass-card p-0.5 border border-[#003F2F]/10">
-              {(['fr', 'en', 'ar'] as AppLang[]).map((l) => (
-                <button
-                  key={l}
-                  type="button"
-                  onClick={() => onChangeLang(l)}
-                  className={`px-2 py-1 rounded-full text-[10px] font-extrabold uppercase transition-colors ${
-                    lang === l
-                      ? 'bg-[#003F2F] text-[#DFAF71]'
-                      : 'text-[#66706B] hover:text-[#003F2F]'
-                  }`}
-                >
-                  {l === 'ar' ? 'AR' : l.toUpperCase()}
-                </button>
-              ))}
-            </div>
-
-            {/* Client Account / Wallet Trigger */}
+          <div className="flex items-center gap-2 shrink-0">
+            {/* Uniform Profile / Login Icon -> Always opens Auth/Account view */}
             <BouncyButton
-              onClick={loyaltyMember ? onOpenWallet : onOpenAuth}
-              className={`h-9 sm:h-10 rounded-full flex items-center justify-center transition-colors ${
-                loyaltyMember
-                  ? 'px-3 gap-1.5 bg-[#003F2F] text-[#DFAF71] text-xs font-bold shadow-sm'
-                  : 'w-9 sm:w-10 glass-card text-[#003F2F] hover:bg-white'
-              }`}
-              aria-label={loyaltyMember ? t.walletTitle : t.loginTitle}
-              title={loyaltyMember ? loyaltyMember.name : t.loginTitle}
+              onClick={onOpenAuth}
+              className="relative w-9 h-9 rounded-full glass-card flex items-center justify-center text-[#003F2F] hover:bg-white transition-colors"
+              aria-label={t.accountLabel}
+              title={loyaltyMember ? loyaltyMember.name : t.signInShort}
             >
-              <User className="w-4 h-4 shrink-0" />
+              <User className="w-4 h-4" />
               {loyaltyMember && (
-                <span className="hidden sm:inline max-w-[78px] truncate">
-                  {loyaltyMember.name.split(' ')[0]}
-                </span>
+                <span className="absolute top-0 right-0 w-2.5 h-2.5 rounded-full bg-[#61CE70] border-2 border-white shadow-xs" />
               )}
             </BouncyButton>
 
+            {/* Uniform Animated Search Icon */}
             <BouncyButton
               onClick={() => onGoToBrowse('ALL', true)}
-              className="w-9 h-9 sm:w-10 sm:h-10 rounded-full glass-card flex items-center justify-center text-[#003F2F] hover:bg-white transition-colors"
-              aria-label={t.searchPlaceholder}
+              className="w-9 h-9 rounded-full glass-card flex items-center justify-center text-[#003F2F] hover:bg-white transition-colors"
+              aria-label={t.searchLabel}
             >
-              <Search className="w-4 h-4 sm:w-4.5 sm:h-4.5" />
+              <motion.span
+                whileTap={{ scale: 0.82, rotate: -15 }}
+                transition={SPRING_BOUNCY}
+                className="flex items-center justify-center"
+              >
+                <Search className="w-4 h-4" />
+              </motion.span>
             </BouncyButton>
+
+            {/* Uniform Animated SideDrawer Menu Icon */}
             <BouncyButton
-              onClick={onOpenDrawer}
-              className="w-9 h-9 sm:w-10 sm:h-10 rounded-full glass-card flex items-center justify-center text-[#003F2F] hover:bg-white transition-colors"
-              aria-label="Menu"
+              onClick={() => {
+                setDrawerTapped(true);
+                setTimeout(() => setDrawerTapped(false), 320);
+                onOpenDrawer();
+              }}
+              className="w-9 h-9 rounded-full glass-card flex items-center justify-center text-[#003F2F] hover:bg-white transition-colors"
+              aria-label={t.openDrawerLabel}
             >
-              <Menu className="w-4 h-4 sm:w-4.5 sm:h-4.5" />
+              <motion.span
+                animate={{ rotate: drawerTapped ? 90 : 0 }}
+                transition={SPRING_BOUNCY}
+                className="flex items-center justify-center"
+              >
+                <Menu className="w-4 h-4" />
+              </motion.span>
             </BouncyButton>
           </div>
         </div>
       </header>
 
       <main className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-10 pt-4 sm:pt-5 space-y-6 sm:space-y-7">
-        {/* Live Active Order Tracker Banner if customer placed an order */}
+        {/* Live Active Order Tracker Banner */}
         {activeOrder && onOpenTracking && (
           <motion.div
             initial={{ opacity: 0, y: -10 }}
@@ -189,36 +194,35 @@ export const HomeView: React.FC<HomeViewProps> = ({
                   <div className="text-xs font-extrabold text-[#DFAF71] truncate">
                     #{activeOrder.orderNumber} ·{' '}
                     {activeOrder.status === 'served'
-                      ? t.trackingReady
+                      ? t.trackingStepServed
                       : activeOrder.status === 'preparing'
-                      ? t.trackingPreparing
-                      : t.trackingPending}
+                      ? t.trackingStepPreparing
+                      : t.trackingStepPending}
                   </div>
-                  <div className="text-[11px] text-white/80">
-                    {t.trackShort}
-                  </div>
+                  <div className="text-[11px] text-white/80">{t.trackingSubtitle}</div>
                 </div>
               </div>
-              <ChevronRight className="w-4.5 h-4.5 text-[#DFAF71] shrink-0" />
+              <ChevronRight className="w-4.5 h-4.5 text-[#DFAF71] shrink-0 rtl:rotate-180" />
             </BouncyButton>
           </motion.div>
         )}
 
-        {/* Hero Greeting + Stat Row (Clone of Screenshot 2 top hero) */}
+        {/* Hero Greeting + Stat Row */}
         <section className="space-y-5">
           <div className="flex flex-col sm:flex-row sm:items-end sm:justify-between gap-4">
             <div className="space-y-1">
               <div className="inline-flex items-center gap-1.5 text-xs font-semibold uppercase tracking-wider text-[#AD6B42]">
                 <Sparkles className="w-3.5 h-3.5 text-[#DFAF71]" />
-                {store.tagline}
+                {copy.tagline}
               </div>
-              <h1 className="text-[28px] sm:text-4xl font-bold tracking-tight text-[#003F2F] leading-[1.12]">
-                {store.heroTitle}
-                <span className="block font-normal text-[#3D5A40]/85">{store.heroSubtitle}</span>
+              <h1 className="text-[28px] sm:text-4xl font-bold tracking-tight text-[#003F2F] leading-[1.16]">
+                {copy.heroTitle}
+                <span className="block font-normal text-[#3D5A40]/85 text-[18px] sm:text-2xl mt-0.5">
+                  {copy.heroSubtitle}
+                </span>
               </h1>
             </div>
 
-            {/* Desktop subtle quick action */}
             <div className="hidden md:flex items-center gap-2.5">
               <BouncyButton
                 onClick={onOpenTablePicker}
@@ -232,14 +236,12 @@ export const HomeView: React.FC<HomeViewProps> = ({
                 className="px-5 py-2.5 rounded-full bg-[#003F2F] text-[#DFAF71] text-sm font-semibold shadow-lg shadow-[#003F2F]/20 flex items-center gap-1.5"
               >
                 {t.allMenuBtn} ({availableItems.length})
-                <ChevronRight className="w-4 h-4" />
+                <ChevronRight className="w-4 h-4 rtl:rotate-180" />
               </BouncyButton>
             </div>
           </div>
 
-          {/* Exact Screenshot 2 Metric + Overlapping Category Stack Bar */}
           <div className="flex items-center justify-between gap-4 pt-1">
-            {/* Left: Large Display Table / Service Stat + Vertical Gold Pill */}
             <BouncyButton
               onClick={onOpenTablePicker}
               className="flex items-center gap-2.5 group text-start rounded-2xl pe-3 py-1 transition-colors"
@@ -263,15 +265,14 @@ export const HomeView: React.FC<HomeViewProps> = ({
               </div>
             </BouncyButton>
 
-            {/* Right: Overlapping Circular Category Avatars */}
             <BouncyButton
               onClick={() => onGoToBrowse('ALL')}
               className="flex flex-col items-end gap-1.5"
             >
               <span className="text-[11px] font-medium text-[#66706B]">
-                {t.exploreMenu}
+                {t.exploreMenuCta}
               </span>
-              <div className="flex items-center -space-x-2.5">
+              <div className="flex items-center -space-x-2.5 rtl:space-x-reverse">
                 {quickCircleCats.map((cat, idx) => (
                   <div
                     key={cat.id}
@@ -281,13 +282,13 @@ export const HomeView: React.FC<HomeViewProps> = ({
                     {cat.image ? (
                       <ShimmerImage
                         src={cat.image}
-                        alt={cat.name}
+                        alt={localizeCategoryName(cat, lang)}
                         wrapperClassName="w-full h-full"
                         className="w-full h-full object-cover"
                       />
                     ) : (
                       <div className="w-full h-full flex items-center justify-center text-xs font-bold text-[#003F2F]">
-                        {cat.name.slice(0, 2)}
+                        {localizeCategoryName(cat, lang).slice(0, 2)}
                       </div>
                     )}
                   </div>
@@ -302,23 +303,23 @@ export const HomeView: React.FC<HomeViewProps> = ({
           </div>
         </section>
 
-        {/* Tonight's Picks / Sélection du moment Horizontal Carousel (Screenshot 2 exact card layout) */}
+        {/* Featured Picks Carousel */}
         <section className="space-y-3.5">
           <div className="flex items-center justify-between">
-            <h2 className="text-lg sm:text-xl font-bold text-[#003F2F]">{t.tonightPicks}</h2>
+            <h2 className="text-lg sm:text-xl font-bold text-[#003F2F]">{t.featuredTitle}</h2>
             <BouncyButton
               onClick={() => onGoToBrowse('ALL')}
               className="text-xs sm:text-sm font-medium text-[#66706B] hover:text-[#003F2F] flex items-center gap-0.5"
             >
-              {t.viewAll}
-              <ChevronRight className="w-4 h-4" />
+              {t.exploreMenuCta}
+              <ChevronRight className="w-4 h-4 rtl:rotate-180" />
             </BouncyButton>
           </div>
 
           <div className="flex gap-3.5 overflow-x-auto no-scrollbar pb-3 -mx-4 px-4 sm:mx-0 sm:px-0 snap-x snap-mandatory">
             {picks.map((item) => {
               const qty = getCartQty(item.id);
-              const subtitle = item.ingredient || item.description || t.tableService;
+              const subtitle = localizeItemSubtitle(item, lang) || t.tableService;
               return (
                 <motion.div
                   key={item.id}
@@ -327,7 +328,6 @@ export const HomeView: React.FC<HomeViewProps> = ({
                   onClick={() => onSelectItem(item)}
                   className="snap-start shrink-0 w-[268px] sm:w-[295px] glass-card rounded-[26px] p-3.5 flex items-stretch justify-between gap-2.5 cursor-pointer relative overflow-hidden group"
                 >
-                  {/* Left Info Column */}
                   <div className="flex flex-col justify-between flex-1 min-w-0 py-0.5">
                     <div className="space-y-1.5">
                       <span
@@ -337,7 +337,7 @@ export const HomeView: React.FC<HomeViewProps> = ({
                             : 'bg-[#61CE70]/25 text-[#003F2F]'
                         }`}
                       >
-                        {item.isBestseller ? t.bestseller : t.newBadge}
+                        {item.isBestseller ? t.bestsellerBadge : t.newBadge}
                       </span>
                       <h3 className="text-[17px] font-bold text-[#003F2F] leading-tight line-clamp-2">
                         {item.name}
@@ -352,13 +352,12 @@ export const HomeView: React.FC<HomeViewProps> = ({
                         <Star className="w-3 h-3 fill-[#DFAF71] text-[#DFAF71]" />
                         <span>{item.rating.toFixed(1)}</span>
                       </div>
-                      <div className="text-[15px] font-extrabold text-[#003F2F]">
-                        {formatDT(item.price, store.currency)}
+                      <div dir="ltr" className="text-[15px] font-extrabold text-[#003F2F] inline-block">
+                        {formatDT(item.price, displayCurrency)}
                       </div>
                     </div>
                   </div>
 
-                  {/* Right Image + Floating + Button */}
                   <div className="relative w-[112px] sm:w-[122px] shrink-0 flex items-center justify-center">
                     <div className="w-full h-[132px] rounded-[20px] overflow-hidden bg-[#EFECE4] shadow-inner">
                       {item.image && (
@@ -375,8 +374,8 @@ export const HomeView: React.FC<HomeViewProps> = ({
                         e.stopPropagation();
                         onQuickAdd(item);
                       }}
-                      className="absolute -bottom-1 -right-1 w-10 h-10 rounded-full bg-[#003F2F] text-[#DFAF71] shadow-lg shadow-[#003F2F]/30 flex items-center justify-center border-2 border-white"
-                      aria-label={`Ajouter ${item.name}`}
+                      className="absolute -bottom-1 -end-1 w-10 h-10 rounded-full bg-[#003F2F] text-[#DFAF71] shadow-lg shadow-[#003F2F]/30 flex items-center justify-center border-2 border-white"
+                      aria-label={item.name}
                     >
                       {qty > 0 ? (
                         <span className="text-xs font-extrabold text-white">{qty}</span>
@@ -394,40 +393,43 @@ export const HomeView: React.FC<HomeViewProps> = ({
         {/* Categories Horizontal Visual Strip */}
         <section className="space-y-3">
           <div className="flex items-center justify-between">
-            <h2 className="text-lg sm:text-xl font-bold text-[#003F2F]">{t.categories}</h2>
+            <h2 className="text-lg sm:text-xl font-bold text-[#003F2F]">{t.quickFiltersTitle}</h2>
             <span className="text-xs font-medium text-[#66706B]">
-              {visibleCategories.length} {t.universes}
+              {visibleCategories.length} {t.exploreCategories}
             </span>
           </div>
 
           <div className="flex gap-3 overflow-x-auto no-scrollbar pb-2 -mx-4 px-4 sm:mx-0 sm:px-0">
             {visibleCategories.map((cat) => {
               const count = availableItems.filter((i) => i.categoryId === cat.id).length;
+              const catLabel = localizeCategoryName(cat, lang);
               return (
                 <BouncyButton
                   key={cat.id}
                   onClick={() => onGoToBrowse(cat.id)}
-                  className="shrink-0 glass-card rounded-[22px] p-2 pr-3.5 flex items-center gap-2.5 text-left hover:border-[#003F2F]/20"
+                  className="shrink-0 glass-card rounded-[22px] p-2 pe-3.5 flex items-center gap-2.5 text-start hover:border-[#003F2F]/20"
                 >
                   <div className="w-11 h-11 rounded-[15px] overflow-hidden bg-[#ECE8DD] shrink-0">
                     {cat.image ? (
                       <ShimmerImage
                         src={cat.image}
-                        alt={cat.name}
+                        alt={catLabel}
                         wrapperClassName="w-full h-full"
                         className="w-full h-full object-cover"
                       />
                     ) : (
                       <div className="w-full h-full flex items-center justify-center text-xs font-bold text-[#003F2F]">
-                        {cat.name.slice(0, 2)}
+                        {catLabel.slice(0, 2)}
                       </div>
                     )}
                   </div>
                   <div>
                     <div className="text-xs font-bold text-[#003F2F] whitespace-nowrap">
-                      {prettifyCategoryName(cat.name)}
+                      {catLabel}
                     </div>
-                    <div className="text-[11px] text-[#66706B]">{count} choix</div>
+                    <div className="text-[11px] text-[#66706B]">
+                      {count}
+                    </div>
                   </div>
                 </BouncyButton>
               );
@@ -435,7 +437,7 @@ export const HomeView: React.FC<HomeViewProps> = ({
           </div>
         </section>
 
-        {/* Popular Preview Grid (Leads smoothly into BrowseView) */}
+        {/* Popular Preview Grid */}
         <section className="space-y-3.5">
           <div className="flex items-center justify-between">
             <h2 className="text-lg sm:text-xl font-bold text-[#003F2F]">{t.popularTitle}</h2>
@@ -444,7 +446,7 @@ export const HomeView: React.FC<HomeViewProps> = ({
               className="text-xs sm:text-sm font-semibold text-[#003F2F] flex items-center gap-1"
             >
               {t.allMenuBtn}
-              <ChevronRight className="w-4 h-4" />
+              <ChevronRight className="w-4 h-4 rtl:rotate-180" />
             </BouncyButton>
           </div>
 
@@ -474,8 +476,8 @@ export const HomeView: React.FC<HomeViewProps> = ({
                         e.stopPropagation();
                         onToggleFavorite(item.id);
                       }}
-                      className="absolute top-2 right-2 w-7 h-7 rounded-full glass-panel flex items-center justify-center shadow-sm"
-                      aria-label={t.favoritesCount}
+                      className="absolute top-2 end-2 w-7 h-7 rounded-full glass-panel flex items-center justify-center shadow-sm"
+                      aria-label={item.name}
                     >
                       <Heart
                         className={`w-3.5 h-3.5 transition-colors ${
@@ -491,13 +493,13 @@ export const HomeView: React.FC<HomeViewProps> = ({
                         {item.name}
                       </h3>
                       <p className="text-[11px] text-[#66706B] line-clamp-1">
-                        {item.ingredient || item.description || 'Click’airouan'}
+                        {localizeItemSubtitle(item, lang) || 'Click’airouan'}
                       </p>
                     </div>
 
                     <div className="flex items-center justify-between pt-0.5">
-                      <span className="text-[14px] font-extrabold text-[#003F2F]">
-                        {formatDT(item.price, store.currency)}
+                      <span dir="ltr" className="text-[14px] font-extrabold text-[#003F2F]">
+                        {formatDT(item.price, displayCurrency)}
                       </span>
                       <BouncyButton
                         onClick={(e) => {
@@ -525,18 +527,43 @@ export const HomeView: React.FC<HomeViewProps> = ({
               onClick={() => onGoToBrowse('ALL')}
               className="w-full sm:w-auto px-8 py-4 rounded-full bg-[#003F2F] text-white font-semibold text-sm shadow-xl shadow-[#003F2F]/20 flex items-center justify-center gap-2"
             >
-              <span>
-                {t.discoverMenuPrefix} {availableItems.length} {t.discoverMenuSuffix}
-              </span>
+              <span>{t.availableCount(availableItems.length)}</span>
               <span className="w-6 h-6 rounded-full bg-[#DFAF71] text-[#003F2F] flex items-center justify-center">
-                <ChevronRight className="w-4 h-4 stroke-[2.5]" />
+                <ChevronRight className="w-4 h-4 stroke-[2.5] rtl:rotate-180" />
               </span>
             </BouncyButton>
           </div>
         </section>
 
-        {/* Working Hours Schedule Card */}
-        <WorkingHoursCard store={store} lang={lang} />
+        {/* Minimal Single-Row Collapsible Working Hours + Google Review Card */}
+        <section className="grid grid-cols-1 md:grid-cols-2 gap-3.5 items-start">
+          <WorkingHoursCard store={store} lang={lang} />
+
+          <a
+            href={GOOGLE_REVIEW_URL}
+            target="_blank"
+            rel="noopener noreferrer"
+            className="block rounded-[24px] p-4 bg-gradient-to-r from-[#003F2F] via-[#0B533F] to-[#173329] text-white border border-[#DFAF71]/25 shadow-[0_12px_32px_rgba(0,63,47,0.16)] hover:scale-[1.01] active:scale-[0.99] transition-transform"
+          >
+            <div className="flex items-center justify-between gap-3">
+              <div className="space-y-1 min-w-0">
+                <div className="flex items-center gap-1">
+                  {Array.from({ length: 5 }, (_, i) => (
+                    <Star key={i} className="w-3.5 h-3.5 fill-[#DFAF71] text-[#DFAF71]" />
+                  ))}
+                </div>
+                <div className="text-sm font-extrabold text-white truncate">
+                  {t.googleReviewTitle}
+                </div>
+                <p className="text-[11px] text-white/75 line-clamp-1">{t.googleReviewSubtitle}</p>
+              </div>
+              <span className="shrink-0 inline-flex items-center gap-1 px-3 py-2 rounded-full bg-[#DFAF71] text-[#003F2F] text-[11px] font-extrabold shadow-sm">
+                <span>{t.googleReviewCta}</span>
+                <ArrowUpRight className="w-3.5 h-3.5" />
+              </span>
+            </div>
+          </a>
+        </section>
 
         {/* Clean Developer Footer Credit */}
         <footer className="pt-2 pb-2 flex flex-col items-center gap-1 text-center">
@@ -556,4 +583,3 @@ export const HomeView: React.FC<HomeViewProps> = ({
     </motion.div>
   );
 };
-
