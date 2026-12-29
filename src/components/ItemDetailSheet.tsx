@@ -207,6 +207,7 @@ export const ItemDetailSheet: React.FC<ItemDetailSheetProps> = ({
                 <img
                   src={activeItem.image}
                   alt={activeItem.name}
+                  draggable={false}
                   className="w-full h-full object-cover"
                 />
               )}

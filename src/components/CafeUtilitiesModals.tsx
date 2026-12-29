@@ -196,7 +196,7 @@ interface WaiterCallModalProps {
   store: StoreConfig;
   lang?: AppLang;
   tableNumber: string;
-  onChangeTable: (table: string) => void;
+  onChangeTable?: (table: string) => void;
   onClose: () => void;
   onCalledSuccess?: (reason: string) => void;
 }
@@ -206,7 +206,6 @@ export const WaiterCallModal: React.FC<WaiterCallModalProps> = ({
   store,
   lang = 'fr',
   tableNumber,
-  onChangeTable,
   onClose,
   onCalledSuccess,
 }) => {
@@ -221,6 +220,7 @@ export const WaiterCallModal: React.FC<WaiterCallModalProps> = ({
   const [note, setNote] = useState('');
   const [sending, setSending] = useState(false);
   const [sent, setSent] = useState(false);
+  const [checkingPending, setCheckingPending] = useState(false);
   const [activePendingCall, setActivePendingCall] = useState<WaiterCall | null>(null);
 
   useEffect(() => {
@@ -234,14 +234,21 @@ export const WaiterCallModal: React.FC<WaiterCallModalProps> = ({
     if (!open) {
       setSent(false);
       setNote('');
+      setCheckingPending(false);
       setActivePendingCall(null);
       return;
     }
     let cancelled = false;
+    let firstRun = true;
+    setCheckingPending(true);
     const syncPending = async () => {
       const res = await fetchPendingWaiterCall(tableNumber);
       if (!cancelled) {
         setActivePendingCall(res.hasPending ? res.activeCall : null);
+        if (firstRun) {
+          firstRun = false;
+          setCheckingPending(false);
+        }
       }
     };
     void syncPending();
@@ -253,7 +260,7 @@ export const WaiterCallModal: React.FC<WaiterCallModalProps> = ({
   }, [open, tableNumber]);
 
   const handleCall = async () => {
-    if (sending || activePendingCall) return;
+    if (sending || checkingPending || activePendingCall) return;
     setSending(true);
     try {
       const created = await createWaiterCall({
@@ -288,9 +295,10 @@ export const WaiterCallModal: React.FC<WaiterCallModalProps> = ({
     <BouncyBottomSheet
       open={open}
       onClose={onClose}
+      testId="waiter-call-sheet"
       zIndexClass="z-50"
       maxWidthClass="sm:max-w-md"
-      panelClassName="glass-panel bg-[#F8F6F0]/95 border border-white/85"
+      panelClassName="bg-[#FAF9F5] border border-[#003F2F]/12 shadow-none"
       bodyClassName="flex-1 overflow-y-auto no-scrollbar overscroll-contain touch-pan-y px-6 pb-6 space-y-5 safe-pb"
       header={
         <div className="flex items-start justify-between gap-3 pt-1">
@@ -298,7 +306,7 @@ export const WaiterCallModal: React.FC<WaiterCallModalProps> = ({
             <motion.div
               animate={sent ? { rotate: [0, -15, 15, -10, 10, 0] } : {}}
               transition={{ duration: 0.6 }}
-              className="w-12 h-12 rounded-2xl bg-[#6A1413] text-[#DFAF71] flex items-center justify-center shadow-lg shadow-[#6A1413]/25"
+              className="w-12 h-12 rounded-2xl bg-[#6A1413] text-[#DFAF71] flex items-center justify-center"
             >
               <BellRing className="w-6 h-6" />
             </motion.div>
@@ -333,7 +341,7 @@ export const WaiterCallModal: React.FC<WaiterCallModalProps> = ({
           initial={{ opacity: 0, scale: 0.9 }}
           animate={{ opacity: 1, scale: 1 }}
           transition={SPRING_BOUNCY}
-          className="glass-card rounded-[26px] p-6 text-center space-y-3"
+          className="rounded-[26px] bg-white border border-[#003F2F]/12 p-6 text-center space-y-3"
         >
           <div className="w-14 h-14 mx-auto rounded-full bg-[#61CE70]/25 text-[#003F2F] flex items-center justify-center">
             <CheckCircle2 className="w-8 h-8 text-[#003F2F]" />
@@ -350,38 +358,52 @@ export const WaiterCallModal: React.FC<WaiterCallModalProps> = ({
       ) : (
         <>
           <div className="space-y-2">
-            <label className="text-[11px] font-bold uppercase tracking-wider text-[#66706B]">
-              {t.table}
-            </label>
-            <div className="flex gap-1.5 overflow-x-auto no-scrollbar pb-1 touch-pan-x">
+            <div className="flex items-center justify-between gap-2">
+              <label className="text-[11px] font-bold uppercase tracking-wider text-[#66706B]">
+                {t.table}
+              </label>
+              <span className="text-[10px] font-semibold text-[#66706B]">
+                {t.waiterTableLockedHint}
+              </span>
+            </div>
+            <div
+              data-horizontal-scroll=""
+              className="flex gap-1.5 overflow-x-auto no-scrollbar pb-1 touch-pan-x"
+            >
               {Array.from({ length: Math.min(20, tableCount) }, (_, idx) => {
                 const num = String(idx + 1).padStart(2, '0');
                 const active = tableNumber === num;
                 return (
-                  <BouncyButton
+                  <span
                     key={num}
-                    onClick={() => onChangeTable(num)}
-                    className={`shrink-0 px-3 py-1.5 rounded-full text-xs font-extrabold transition-colors ${
+                    aria-disabled="true"
+                    data-waiter-table-chip={num}
+                    className={`shrink-0 px-3 py-1.5 rounded-full text-xs font-extrabold select-none ${
                       active
-                        ? 'bg-[#003F2F] text-[#DFAF71] shadow-sm'
-                        : 'bg-white text-[#003F2F] border border-[#003F2F]/10'
+                        ? 'bg-[#003F2F] text-[#DFAF71]'
+                        : 'bg-white/65 text-[#003F2F]/40 border border-[#003F2F]/10 cursor-not-allowed'
                     }`}
                   >
                     T·{num}
-                  </BouncyButton>
+                  </span>
                 );
               })}
             </div>
           </div>
 
-          {activePendingCall ? (
+          {checkingPending ? (
+            <div className="rounded-[24px] bg-white border border-[#003F2F]/10 p-6 flex items-center justify-center">
+              <span className="w-6 h-6 rounded-full border-2 border-[#003F2F]/20 border-t-[#003F2F] animate-spin" />
+            </div>
+          ) : activePendingCall ? (
             <motion.div
               initial={{ opacity: 0, y: 8 }}
               animate={{ opacity: 1, y: 0 }}
               transition={SPRING_SMOOTH}
+              data-testid="waiter-pending-lock-card"
               className="rounded-[24px] bg-[#DFAF71]/16 border border-[#BC7E34]/35 p-5 text-center space-y-3"
             >
-              <div className="w-12 h-12 mx-auto rounded-full bg-[#003F2F] text-[#DFAF71] flex items-center justify-center shadow-md">
+              <div className="w-12 h-12 mx-auto rounded-full bg-[#003F2F] text-[#DFAF71] flex items-center justify-center">
                 <Clock className="w-5 h-5" />
               </div>
               <div className="space-y-1">
@@ -395,7 +417,7 @@ export const WaiterCallModal: React.FC<WaiterCallModalProps> = ({
                   {t.waiterAlreadyPendingDesc}
                 </p>
               </div>
-              <div className="text-[11px] font-bold text-[#6A1413] bg-white/80 rounded-full px-3 py-1.5 inline-block border border-[#6A1413]/15">
+              <div className="text-[11px] font-bold text-[#6A1413] bg-white rounded-full px-3 py-1.5 inline-block border border-[#6A1413]/15">
                 {activePendingCall.reason}
               </div>
             </motion.div>
@@ -412,10 +434,10 @@ export const WaiterCallModal: React.FC<WaiterCallModalProps> = ({
                       <BouncyButton
                         key={reason}
                         onClick={() => setSelectedReason(reason)}
-                        className={`px-3.5 py-2 rounded-full text-xs font-bold transition-all ${
+                        className={`px-3.5 py-2 rounded-full text-xs font-bold transition-colors ${
                           active
-                            ? 'bg-[#003F2F] text-white shadow-md shadow-[#003F2F]/20'
-                            : 'bg-white/90 text-[#003F2F] border border-[#003F2F]/10'
+                            ? 'bg-[#003F2F] text-white'
+                            : 'bg-white text-[#003F2F] border border-[#003F2F]/10'
                         }`}
                       >
                         {reason}
@@ -431,14 +453,15 @@ export const WaiterCallModal: React.FC<WaiterCallModalProps> = ({
                   value={note}
                   onChange={(e) => setNote(e.target.value)}
                   placeholder={t.waiterNotePlaceholder}
-                  className="w-full rounded-2xl bg-white/90 border border-[#003F2F]/22 px-4 py-3 text-sm text-[#003F2F] placeholder:text-[#66706B]/60 focus:outline-none focus:border-[#003F2F]/60"
+                  className="w-full rounded-2xl bg-white border border-[#003F2F]/22 px-4 py-3 text-sm text-[#003F2F] placeholder:text-[#66706B]/60 focus:outline-none focus:border-[#003F2F]/60"
                 />
               </div>
 
               <BouncyButton
                 onClick={handleCall}
                 disabled={sending}
-                className="w-full py-4 rounded-full bg-[#6A1413] text-white font-bold text-sm shadow-xl shadow-[#6A1413]/25 flex items-center justify-center gap-2 disabled:opacity-60"
+                data-testid="waiter-send-btn"
+                className="w-full py-4 rounded-full bg-[#6A1413] text-white font-bold text-sm flex items-center justify-center gap-2 disabled:opacity-60"
               >
                 <BellRing className="w-4 h-4 text-[#DFAF71]" />
                 {sending ? t.checkoutSending : `${t.waiterSendBtn} · ${t.table} ${tableNumber}`}

@@ -536,7 +536,7 @@ export async function fetchPendingWaiterCall(tableNumber: string): Promise<{
 }> {
   try {
     const res = await fetch(
-      `/api/waiter-calls/table/${encodeURIComponent(tableNumber.trim() || '04')}`,
+      `/api/waiter-calls/table/${encodeURIComponent(tableNumber.trim() || '04')}?_t=${Date.now()}`,
       { cache: 'no-store' }
     );
     if (isJsonResponse(res) && res.ok) {

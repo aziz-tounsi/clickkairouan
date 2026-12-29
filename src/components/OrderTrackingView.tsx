@@ -278,7 +278,8 @@ export const OrderTrackingView: React.FC<OrderTrackingViewProps> = ({
         <div className="grid grid-cols-2 gap-2.5 pt-2">
           <BouncyButton
             onClick={onOpenWaiterCall}
-            className="py-3 px-3 rounded-full bg-[#6A1413] text-white text-[11px] sm:text-xs font-bold flex items-center justify-center gap-1.5 shadow-lg shadow-[#6A1413]/25 whitespace-nowrap"
+            data-testid="waiting-waiter-btn"
+            className="py-3 px-3 rounded-full bg-[#6A1413] text-white text-[11px] sm:text-xs font-bold flex items-center justify-center gap-1.5 whitespace-nowrap"
           >
             <BellRing className="w-3.5 h-3.5 text-[#DFAF71] shrink-0" />
             {t.waiterBtn}

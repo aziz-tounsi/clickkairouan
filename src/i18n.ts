@@ -167,6 +167,7 @@ export interface Translations {
   waiterAlreadyPendingTitle: string;
   waiterAlreadyPendingDesc: string;
   waiterWaitingBadge: string;
+  waiterTableLockedHint: string;
 
   // Loyalty & Wallet View
   walletHeaderSubtitle: string;
@@ -373,6 +374,7 @@ export const TRANSLATIONS: Record<AppLang, Translations> = {
     waiterAlreadyPendingTitle: 'Appel déjà envoyé',
     waiterAlreadyPendingDesc: 'Votre serveur a déjà été notifié pour cette table. Vous pourrez renvoyer un appel dès qu’il aura répondu.',
     waiterWaitingBadge: 'En attente de réponse',
+    waiterTableLockedHint: 'Changer de table depuis le menu',
 
     walletHeaderSubtitle: 'Pass Fidélité & Privilèges',
     walletMemberBadge: 'Membre Click’airouan',
@@ -577,6 +579,7 @@ export const TRANSLATIONS: Record<AppLang, Translations> = {
     waiterAlreadyPendingTitle: 'Waiter already called',
     waiterAlreadyPendingDesc: 'Your waiter has already been notified for this table. You can send another request once they respond.',
     waiterWaitingBadge: 'Awaiting waiter response',
+    waiterTableLockedHint: 'Change table from the main menu',
 
     walletHeaderSubtitle: 'Loyalty Pass & Perks',
     walletMemberBadge: 'Click’airouan Member',
@@ -781,6 +784,7 @@ export const TRANSLATIONS: Record<AppLang, Translations> = {
     waiterAlreadyPendingTitle: 'تم إرسال النداء مسبقاً',
     waiterAlreadyPendingDesc: 'تم تنبيه النادل لهذه الطاولة بالفعل. يمكنك إرسال نداء جديد فور استجابته.',
     waiterWaitingBadge: 'بانتظار استجابة النادل',
+    waiterTableLockedHint: 'غيّر الطاولة من القائمة الرئيسية',
 
     walletHeaderSubtitle: 'بطاقة الوفاء والمزايا',
     walletMemberBadge: 'عضو Click’airouan',

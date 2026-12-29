@@ -1873,7 +1873,10 @@ export function createApiApp({ loadDb, saveDb, handleUpload, storageMode = 'pers
   );
 
   // --- Waiter Calls ---
-  const normalizeWaiterTable = (val) => String(val || '04').trim().toUpperCase();
+  const normalizeWaiterTable = (val) => {
+    const clean = String(val || '04').trim().toUpperCase();
+    return /^\d+$/.test(clean) ? String(Number(clean)).padStart(2, '0') : clean;
+  };
 
   app.get('/api/waiter-calls', async (_req, res) => {
     const { db } = await loadDbWithDailyReset();
@@ -1892,6 +1895,7 @@ export function createApiApp({ loadDb, saveDb, handleUpload, storageMode = 'pers
         .sort((a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime())
         .find((c) => c.status === 'pending' && normalizeWaiterTable(c.tableNumber) === targetTable) ||
       null;
+    res.setHeader('Cache-Control', 'no-store, no-cache, must-revalidate, proxy-revalidate');
     res.json({
       tableNumber: String(req.params.tableNumber || '').trim(),
       hasPending: Boolean(activeCall),
