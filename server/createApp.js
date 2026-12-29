@@ -15,18 +15,34 @@ export function createApiApp({ loadDb, saveDb, handleUpload, storageMode = 'pers
 
   app.get('/api/menu', async (_req, res) => {
     const db = await loadDb();
+    const { adminPin: _hiddenPin, ...publicStore } = db.store || {};
     res.json({
-      store: db.store,
+      store: publicStore,
       categories: [...db.categories].sort((a, b) => a.order - b.order),
       items: [...db.items].sort((a, b) => a.order - b.order),
     });
   });
 
+  app.post('/api/admin/login', async (req, res) => {
+    const db = await loadDb();
+    const expected = String(db.store?.adminPin || '1234').trim();
+    const provided = String(req.body?.pin || '').trim();
+    if (provided && provided === expected) {
+      return res.json({ ok: true });
+    }
+    return res.status(401).json({ ok: false, error: 'Invalid PIN' });
+  });
+
   app.put('/api/store', async (req, res) => {
     const db = await loadDb();
-    db.store = { ...db.store, ...req.body };
+    const patch = { ...req.body };
+    if (!patch.adminPin) {
+      delete patch.adminPin;
+    }
+    db.store = { ...db.store, ...patch };
     await saveDb(db);
-    res.json(db.store);
+    const { adminPin: _hiddenPin, ...publicStore } = db.store;
+    res.json(publicStore);
   });
 
   app.post('/api/categories', async (req, res) => {

@@ -26,10 +26,12 @@ const LS_CART_KEY = 'clickairouan_cart_v1';
 const LS_FAVS_KEY = 'clickairouan_favs_v1';
 const LS_TABLE_KEY = 'clickairouan_table_v1';
 
+const APP_MODE: 'client' | 'admin' =
+  import.meta.env.VITE_APP_MODE === 'admin' ? 'admin' : 'client';
+const CLIENT_URL = import.meta.env.VITE_CLIENT_URL || 'https://clickkairouan.vercel.app';
+
 function readInitialView(): AppView {
-  const path = window.location.pathname.toLowerCase();
-  const hash = window.location.hash.toLowerCase();
-  if (path.endsWith('/admin') || hash.includes('admin')) return 'admin';
+  if (APP_MODE === 'admin') return 'admin';
   return 'home';
 }
 
@@ -92,19 +94,6 @@ export function App() {
   useEffect(() => {
     refreshMenu();
   }, [refreshMenu]);
-
-  useEffect(() => {
-    const onHashOrPop = () => {
-      const next = readInitialView();
-      setView(next);
-    };
-    window.addEventListener('hashchange', onHashOrPop);
-    window.addEventListener('popstate', onHashOrPop);
-    return () => {
-      window.removeEventListener('hashchange', onHashOrPop);
-      window.removeEventListener('popstate', onHashOrPop);
-    };
-  }, []);
 
   useEffect(() => {
     try {
@@ -258,12 +247,8 @@ export function App() {
   };
 
   const navigateTo = (nextView: AppView) => {
+    if (APP_MODE === 'client' && nextView === 'admin') return;
     setView(nextView);
-    if (nextView === 'admin') {
-      window.history.replaceState(null, '', '#admin');
-    } else if (window.location.hash === '#admin') {
-      window.history.replaceState(null, '', window.location.pathname + window.location.search);
-    }
     window.scrollTo({ top: 0, behavior: 'smooth' });
   };
 
@@ -353,20 +338,20 @@ export function App() {
             store={store}
             onNewOrder={() => {
               setLatestOrder(null);
-              navigateTo('browse');
+              navigateTo(APP_MODE === 'admin' ? 'admin' : 'browse');
             }}
-            onBackToMenu={() => navigateTo('home')}
+            onBackToMenu={() => navigateTo(APP_MODE === 'admin' ? 'admin' : 'home')}
           />
         )}
 
-        {view === 'admin' && (
+        {APP_MODE === 'admin' && view === 'admin' && (
           <AdminDashboard
             store={store}
             categories={categories}
             items={items}
             onRefreshMenu={refreshMenu}
             onUpdateStoreLocal={setStore}
-            onExitAdmin={() => navigateTo('home')}
+            onExitAdmin={() => window.open(CLIENT_URL, '_blank', 'noopener,noreferrer')}
             onViewOrderReceipt={(ord) => {
               setLatestOrder(ord);
               navigateTo('receipt');
@@ -409,7 +394,6 @@ export function App() {
         serviceMode={serviceMode}
         onClose={() => setDrawerOpen(false)}
         onOpenTablePicker={() => setTablePickerOpen(true)}
-        onOpenAdmin={() => navigateTo('admin')}
         onGoBrowse={() => navigateTo('browse')}
       />
 

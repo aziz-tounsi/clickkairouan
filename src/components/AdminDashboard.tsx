@@ -116,9 +116,9 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
     }
   }, [unlocked, tab]);
 
-  const tryUnlock = (code: string) => {
-    const expected = store.adminPin || '1234';
-    if (code.trim() === expected) {
+  const tryUnlock = async (code: string) => {
+    const ok = await api.verifyAdminPin(code);
+    if (ok) {
       setUnlocked(true);
       setPinError(false);
       try {
@@ -357,7 +357,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
               inputMode="numeric"
               value={pinInput}
               onChange={(e) => setPinInput(e.target.value)}
-              placeholder="Code PIN (défaut: 1234)"
+              placeholder="Code PIN"
               autoFocus
               className={`w-full text-center tracking-[0.4em] text-lg font-bold py-3.5 px-4 rounded-2xl glass-panel border focus:outline-none focus:ring-2 ${
                 pinError
@@ -367,7 +367,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
             />
             {pinError && (
               <p className="text-xs font-semibold text-[#6A1413]">
-                Code PIN incorrect. Par défaut : {store.adminPin || '1234'}
+                Code PIN incorrect. Veuillez réessayer.
               </p>
             )}
 
@@ -378,14 +378,6 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
               <Unlock className="w-4 h-4" />
               Déverrouiller l’administration
             </BouncyButton>
-
-            <button
-              type="button"
-              onClick={() => tryUnlock(store.adminPin || '1234')}
-              className="text-[11px] font-medium text-[#66706B] hover:text-[#003F2F] underline underline-offset-4 cursor-pointer"
-            >
-              Accès rapide (PIN : {store.adminPin || '1234'})
-            </button>
           </form>
         </div>
       </motion.div>
@@ -1042,12 +1034,14 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
 
                 <label className="space-y-1 text-xs font-semibold text-[#003F2F] flex flex-col">
                   <span className="flex items-center gap-1">
-                    <KeyRound className="w-3.5 h-3.5 text-[#BC7E34]" /> Code PIN Admin
+                    <KeyRound className="w-3.5 h-3.5 text-[#BC7E34]" /> Nouveau Code PIN Admin
                   </span>
                   <input
-                    type="text"
-                    value={storeDraft.adminPin}
+                    type="password"
+                    inputMode="numeric"
+                    value={storeDraft.adminPin || ''}
                     onChange={(e) => setStoreDraft({ ...storeDraft, adminPin: e.target.value })}
+                    placeholder="Laisser vide = inchangé"
                     className="w-full px-3.5 py-2.5 rounded-2xl glass-panel border border-[#003F2F]/12 text-sm"
                   />
                 </label>

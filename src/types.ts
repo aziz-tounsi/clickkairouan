@@ -12,7 +12,7 @@ export interface StoreConfig {
   receiptFooterNote: string;
   logoUrl: string;
   iconUrl: string;
-  adminPin: string;
+  adminPin?: string;
 }
 
 export interface Category {

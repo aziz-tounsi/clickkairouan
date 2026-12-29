@@ -12,6 +12,7 @@
     "preview": "vite preview --host"
   },
   "dependencies": {
+    "@vercel/blob": "^3.0.1",
     "express": "^4.21.2",
     "framer-motion": "^12.4.7",
     "lucide-react": "^0.475.0",

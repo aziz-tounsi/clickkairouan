@@ -5,7 +5,6 @@ import {
   Coffee,
   MapPin,
   Phone,
-  ShieldCheck,
   UtensilsCrossed,
   X,
 } from 'lucide-react';
@@ -19,7 +18,6 @@ interface SideDrawerProps {
   serviceMode: 'table' | 'counter';
   onClose: () => void;
   onOpenTablePicker: () => void;
-  onOpenAdmin: () => void;
   onGoBrowse: () => void;
 }
 
@@ -30,7 +28,6 @@ export const SideDrawer: React.FC<SideDrawerProps> = ({
   serviceMode,
   onClose,
   onOpenTablePicker,
-  onOpenAdmin,
   onGoBrowse,
 }) => {
   return (
@@ -92,26 +89,10 @@ export const SideDrawer: React.FC<SideDrawerProps> = ({
                     onClose();
                     onGoBrowse();
                   }}
-                  className="w-full py-3.5 px-4 rounded-[20px] glass-card text-sm font-bold text-[#003F2F] flex items-center gap-3"
+                  className="w-full py-3.5 px-4 rounded-[20px] bg-[#003F2F] text-[#DFAF71] text-sm font-bold flex items-center gap-3 shadow-lg shadow-[#003F2F]/20"
                 >
-                  <Coffee className="w-4.5 h-4.5 text-[#BC7E34]" />
+                  <Coffee className="w-4.5 h-4.5" />
                   Parcourir toute la carte
-                </BouncyButton>
-
-                <BouncyButton
-                  onClick={() => {
-                    onClose();
-                    onOpenAdmin();
-                  }}
-                  className="w-full py-3.5 px-4 rounded-[20px] bg-[#003F2F] text-[#DFAF71] text-sm font-bold flex items-center justify-between shadow-lg shadow-[#003F2F]/20"
-                >
-                  <span className="flex items-center gap-3">
-                    <ShieldCheck className="w-4.5 h-4.5" />
-                    Espace Admin Mobile
-                  </span>
-                  <span className="text-[10px] px-2 py-0.5 rounded-full bg-[#DFAF71]/20 text-[#DFAF71]">
-                    Modifier
-                  </span>
                 </BouncyButton>
               </div>
 

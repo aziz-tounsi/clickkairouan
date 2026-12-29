@@ -70,6 +70,25 @@ export async function fetchMenu(): Promise<MenuPayload> {
   return local || getSeedMenu();
 }
 
+export async function verifyAdminPin(pin: string): Promise<boolean> {
+  try {
+    const res = await fetch('/api/admin/login', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ pin }),
+    });
+    if (res.status === 401) return false;
+    if (isJsonResponse(res)) {
+      const data = await res.json();
+      return Boolean(data?.ok);
+    }
+  } catch {
+    // fallback
+  }
+  const local = getLocalMenu() || getSeedMenu();
+  return pin.trim() === String(local.store.adminPin || '1234').trim();
+}
+
 export async function updateStoreConfig(patch: Partial<StoreConfig>): Promise<StoreConfig> {
   const local = getLocalMenu() || getSeedMenu();
   const nextStore = { ...local.store, ...patch };
