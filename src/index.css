@@ -52,6 +52,12 @@
       var(--ck-bg);
     overflow-x: hidden;
   }
+
+  input:focus,
+  textarea:focus,
+  select:focus {
+    outline: none;
+  }
 }
 
 .font-serif-receipt {

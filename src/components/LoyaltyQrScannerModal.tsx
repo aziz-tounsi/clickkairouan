@@ -232,7 +232,7 @@ export const LoyaltyQrScannerModal: React.FC<LoyaltyQrScannerModalProps> = ({
             transition={SPRING_SHEET}
             onClick={(e) => e.stopPropagation()}
             data-testid="loyalty-scanner-modal"
-            className="w-full max-w-md rounded-t-[32px] sm:rounded-[32px] bg-[#FAF9F5] border border-[#003F2F]/15 shadow-2xl p-5 space-y-4 max-h-[92dvh] overflow-y-auto no-scrollbar"
+            className="w-full max-w-md rounded-t-[32px] sm:rounded-[32px] bg-[#FAF9F5] border border-[#003F2F]/10 shadow-[0_20px_50px_rgba(18,23,21,0.22)] p-5 space-y-4 max-h-[92dvh] overflow-y-auto no-scrollbar"
           >
             {/* Header */}
             <div className="flex items-center justify-between gap-3">
@@ -262,41 +262,34 @@ export const LoyaltyQrScannerModal: React.FC<LoyaltyQrScannerModalProps> = ({
               </motion.button>
             </div>
 
-            {/* Mode Selector: Instant +1 Stamp vs Preview */}
-            <div className="grid grid-cols-2 gap-1.5 bg-[#003F2F]/7 p-1 rounded-full relative">
+            {/* Smooth Single-Track Mode Selector (No video remount / no layout thrash) */}
+            <div className="relative bg-[#003F2F]/8 p-1 rounded-full grid grid-cols-2">
+              <motion.span
+                aria-hidden="true"
+                initial={false}
+                animate={{ x: autoStampOnScan ? '0%' : '100%' }}
+                transition={{ type: 'spring', stiffness: 460, damping: 36 }}
+                className="absolute top-1 bottom-1 left-1 w-[calc(50%-4px)] rounded-full bg-[#003F2F] shadow-sm pointer-events-none"
+              />
               {[
                 { key: 'auto', active: autoStampOnScan, label: 'Tampon auto (+1)', value: true },
                 { key: 'preview', active: !autoStampOnScan, label: 'Aperçu fiche seul', value: false },
               ].map((tab) => (
-                <motion.button
+                <button
                   key={tab.key}
                   type="button"
-                  whileTap={{ scale: 0.97 }}
                   onClick={() => setAutoStampOnScan(tab.value)}
-                  className={`relative py-2 px-3 rounded-full text-[11px] font-bold transition-colors z-10 ${
+                  className={`relative z-10 py-2 px-3 rounded-full text-[11px] font-bold transition-colors duration-150 cursor-pointer active:scale-97 ${
                     tab.active ? 'text-[#DFAF71]' : 'text-[#66706B] hover:text-[#003F2F]'
                   }`}
                 >
-                  {tab.active && (
-                    <motion.span
-                      layoutId="scannerModePill"
-                      transition={{ type: 'spring', stiffness: 460, damping: 34 }}
-                      className="absolute inset-0 rounded-full bg-[#003F2F] shadow-xs -z-10"
-                    />
-                  )}
-                  <span className="relative z-10">{tab.label}</span>
-                </motion.button>
+                  {tab.label}
+                </button>
               ))}
             </div>
 
-            {/* Camera Viewfinder */}
-            <motion.div
-              key={autoStampOnScan ? 'mode-auto' : 'mode-preview'}
-              initial={{ opacity: 0.84, filter: 'blur(4px)' }}
-              animate={{ opacity: 1, filter: 'blur(0px)' }}
-              transition={{ duration: 0.2 }}
-              className="relative rounded-[24px] overflow-hidden bg-[#0E1814] aspect-[4/3] flex items-center justify-center border border-[#003F2F]/20"
-            >
+            {/* Static Viewfinder Wrapper (never remounts or blurs video on mode toggle) */}
+            <div className="relative rounded-[24px] overflow-hidden bg-[#0E1814] aspect-[4/3] flex items-center justify-center border border-[#003F2F]/12">
               <video
                 ref={videoRef}
                 playsInline
@@ -329,7 +322,7 @@ export const LoyaltyQrScannerModal: React.FC<LoyaltyQrScannerModalProps> = ({
                   </p>
                 </div>
               )}
-            </motion.div>
+            </div>
 
             {/* Manual / Hardware Barcode Input */}
             <form
@@ -344,7 +337,7 @@ export const LoyaltyQrScannerModal: React.FC<LoyaltyQrScannerModalProps> = ({
                 value={manualCode}
                 onChange={(e) => setManualCode(e.target.value)}
                 placeholder="Code QR (CLICKAIROUAN:...) ou N° carte..."
-                className="flex-1 min-w-0 h-11 px-4 rounded-full glass-panel border border-[#003F2F]/22 text-xs text-[#003F2F] font-mono-receipt focus:outline-none focus:border-[#003F2F]"
+                className="flex-1 min-w-0 h-11 px-4 rounded-full glass-panel border border-[#003F2F]/18 text-xs text-[#003F2F] font-mono-receipt focus:outline-none focus:border-[#003F2F]/45"
               />
               <BouncyButton
                 type="submit"
@@ -354,14 +347,14 @@ export const LoyaltyQrScannerModal: React.FC<LoyaltyQrScannerModalProps> = ({
                 {busy ? (
                   <RefreshCw className="w-3.5 h-3.5 animate-spin" />
                 ) : (
-                  <Check className="w-3.5 h-3.5" />
+                  <Check className="w-3.5 h-3.5 text-white" />
                 )}
                 <span>{autoStampOnScan ? 'Tamponner' : 'Vérifier'}</span>
               </BouncyButton>
             </form>
 
             {errorMsg && (
-              <div className="rounded-2xl bg-[#6A1413]/12 border border-[#6A1413]/25 px-3.5 py-2.5 text-xs font-bold text-[#6A1413]">
+              <div className="rounded-2xl bg-[#6A1413]/10 border border-[#6A1413]/15 px-3.5 py-2.5 text-xs font-bold text-[#6A1413]">
                 {errorMsg}
               </div>
             )}
@@ -373,11 +366,7 @@ export const LoyaltyQrScannerModal: React.FC<LoyaltyQrScannerModalProps> = ({
                 animate={{ opacity: 1, y: 0 }}
                 transition={SPRING_BOUNCY}
                 data-testid="scanned-member-result"
-                className={`rounded-[24px] p-4 border space-y-3 ${
-                  unlockedBanner
-                    ? 'bg-[#61CE70]/18 border-[#61CE70]'
-                    : 'bg-white border-[#003F2F]/15 shadow-sm'
-                }`}
+                className="rounded-[24px] p-4 border border-[#003F2F]/12 bg-white shadow-sm space-y-3"
               >
                 {lastResultBadge && (
                   <div className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-[#003F2F] text-[#DFAF71] text-[11px] font-extrabold">
@@ -389,7 +378,7 @@ export const LoyaltyQrScannerModal: React.FC<LoyaltyQrScannerModalProps> = ({
                 <div className="flex items-start justify-between gap-2">
                   <div className="min-w-0">
                     <div className="flex items-center gap-1.5 text-sm font-extrabold text-[#003F2F]">
-                      <UserCheck className="w-4 h-4 text-[#61CE70] shrink-0" />
+                      <UserCheck className="w-4 h-4 text-[#003F2F] shrink-0" />
                       <span className="truncate">{scannedMember.name}</span>
                     </div>
                     <p className="text-[11px] text-[#66706B] truncate">{scannedMember.email}</p>

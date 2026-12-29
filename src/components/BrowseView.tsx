@@ -219,7 +219,7 @@ export const BrowseView: React.FC<BrowseViewProps> = ({
                 onBlur={() => setSearchFocused(false)}
                 onChange={(e) => setSearch(e.target.value)}
                 placeholder={t.searchPlaceholder}
-                className="w-full h-11 ps-11 pe-10 rounded-full glass-card text-sm text-[#003F2F] placeholder:text-[#66706B]/75 border border-[#003F2F]/15 focus:outline-none focus:ring-2 focus:ring-[#003F2F]/25"
+                className="w-full h-11 ps-11 pe-10 rounded-full glass-card text-sm text-[#003F2F] placeholder:text-[#66706B]/75 border border-[#003F2F]/15 focus:outline-none"
               />
               {search && (
                 <button

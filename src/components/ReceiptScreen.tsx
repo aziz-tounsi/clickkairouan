@@ -47,8 +47,24 @@ export const ReceiptScreen: React.FC<ReceiptScreenProps> = ({
 
   React.useEffect(() => {
     setPrinting(true);
+    try {
+      if (typeof navigator !== 'undefined' && typeof navigator.vibrate === 'function') {
+        navigator.vibrate([14, 70, 12, 70, 14, 75, 12, 75, 22]);
+      }
+    } catch {
+      // ignore unsupported vibration APIs
+    }
     const timer = setTimeout(() => setPrinting(false), 950);
-    return () => clearTimeout(timer);
+    return () => {
+      clearTimeout(timer);
+      try {
+        if (typeof navigator !== 'undefined' && typeof navigator.vibrate === 'function') {
+          navigator.vibrate(0);
+        }
+      } catch {
+        // ignore unsupported vibration APIs
+      }
+    };
   }, [reprintKey]);
 
   const dragY = useMotionValue(0);
@@ -391,9 +407,9 @@ export const ReceiptScreen: React.FC<ReceiptScreenProps> = ({
                 initial={{ opacity: 0, scale: 0.9, y: 20, filter: 'blur(6px)' }}
                 animate={{ opacity: 1, scale: 1, y: 0, filter: 'blur(0px)' }}
                 transition={SPRING_BOUNCY}
-                className="w-full rounded-[28px] bg-white/8 backdrop-blur-2xl border border-white/15 pt-6 px-5 pb-5 text-center space-y-5 mt-8"
+                className="w-full rounded-[28px] bg-white/8 backdrop-blur-2xl border border-white/15 pt-7 px-5 pb-5 text-center mt-6 min-h-[340px] flex flex-col justify-between gap-6"
               >
-                <div className="space-y-3">
+                <div className="flex-1 flex flex-col items-center justify-center space-y-3">
                   <div className="w-14 h-14 mx-auto rounded-full bg-[#61CE70]/20 text-[#61CE70] flex items-center justify-center">
                     <CheckCircle2 className="w-8 h-8" />
                   </div>
@@ -420,7 +436,7 @@ export const ReceiptScreen: React.FC<ReceiptScreenProps> = ({
                   </div>
                 </div>
 
-                <div className="grid grid-cols-3 gap-2 pt-4 border-t border-white/10">
+                <div className="grid grid-cols-3 gap-2 pt-4 mt-auto border-t border-white/10 w-full">
                   <BouncyButton
                     onClick={onTrackOrder}
                     className="py-2.5 px-2 rounded-full bg-[#61CE70] text-[#003F2F] text-[11px] font-extrabold flex items-center justify-center gap-1 shadow-md min-w-0 overflow-hidden"
@@ -451,14 +467,13 @@ export const ReceiptScreen: React.FC<ReceiptScreenProps> = ({
         </div>
       </div>
 
-      {/* Bottom Interactive Pull Hint (Buttons hidden until user slides/detaches paper) */}
-      <div className="relative z-10 w-full max-w-[360px] flex flex-col items-center gap-3 pb-2 min-h-[56px] justify-center">
+      {/* Bottom Pull Hint (swipe paper ticket downward to detach; non-clickable instruction) */}
+      <div className="relative z-10 w-full max-w-[360px] flex flex-col items-center gap-3 pb-2 min-h-[56px] justify-center pointer-events-none select-none">
         <AnimatePresence mode="wait">
           {!torn && (
-            <motion.button
+            <motion.div
               key="pull-hint-only"
-              type="button"
-              onClick={handleTearOff}
+              aria-hidden="true"
               initial={{ opacity: 0, y: 6 }}
               animate={{ opacity: 1, y: [0, 6, 0] }}
               exit={{ opacity: 0, y: 8, filter: 'blur(6px)' }}
@@ -466,13 +481,13 @@ export const ReceiptScreen: React.FC<ReceiptScreenProps> = ({
                 y: { repeat: Infinity, duration: 1.7, ease: 'easeInOut' },
                 opacity: { duration: 0.25 },
               }}
-              className="flex flex-col items-center gap-1.5 text-[#C8C2B8] hover:text-[#DFAF71] transition-colors cursor-pointer"
+              className="flex flex-col items-center gap-1.5 text-[#C8C2B8]"
             >
               <ChevronDown className="w-5 h-5 text-[#DFAF71]" />
               <span className="text-xs font-semibold tracking-wide">
                 {t.receiptSlideHint}
               </span>
-            </motion.button>
+            </motion.div>
           )}
         </AnimatePresence>
       </div>

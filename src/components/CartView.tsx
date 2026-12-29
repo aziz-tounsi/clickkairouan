@@ -1,5 +1,5 @@
-import React, { useRef, useState } from 'react';
-import { AnimatePresence, motion, useMotionValue, useTransform } from 'framer-motion';
+import React, { useEffect, useRef, useState } from 'react';
+import { animate, AnimatePresence, motion, useMotionValue, useTransform } from 'framer-motion';
 import {
   ArrowLeft,
   Coffee,
@@ -58,6 +58,28 @@ export const CartView: React.FC<CartViewProps> = ({
   const trackRef = useRef<HTMLDivElement>(null);
   const slideX = useMotionValue(0);
   const [maxSlide, setMaxSlide] = useState(210);
+  const hapticStepRef = useRef(0);
+
+  useEffect(() => {
+    const syncMaxSlide = () => {
+      if (trackRef.current) {
+        setMaxSlide(Math.max(140, trackRef.current.offsetWidth - 66));
+      }
+    };
+    syncMaxSlide();
+    window.addEventListener('resize', syncMaxSlide);
+    return () => window.removeEventListener('resize', syncMaxSlide);
+  }, [cart.length]);
+
+  const triggerHaptic = (pattern: number | number[]) => {
+    try {
+      if (typeof navigator !== 'undefined' && typeof navigator.vibrate === 'function') {
+        navigator.vibrate(pattern);
+      }
+    } catch {
+      // ignore unsupported vibration environments
+    }
+  };
 
   const totalCount = cart.reduce((sum, c) => sum + c.quantity, 0);
   const subtotal = cart.reduce((sum, c) => {
@@ -83,7 +105,20 @@ export const CartView: React.FC<CartViewProps> = ({
     } finally {
       setSubmitting(false);
       setTimeout(() => setScratchBounce(false), 450);
+      animate(slideX, 0, { type: 'spring', stiffness: 360, damping: 28 });
     }
+  };
+
+  const completeSlideAndSubmit = async () => {
+    if (submitting || cart.length === 0) return;
+    const width = trackRef.current ? Math.max(140, trackRef.current.offsetWidth - 66) : maxSlide;
+    setMaxSlide(width);
+    triggerHaptic([16, 26, 22]);
+    await animate(slideX, -width, {
+      duration: 0.22,
+      ease: [0.22, 1, 0.36, 1],
+    }).finished;
+    await triggerOrder();
   };
 
   const handleSlideEnd = (
@@ -93,13 +128,15 @@ export const CartView: React.FC<CartViewProps> = ({
     setTimeout(() => {
       draggingRef.current = false;
     }, 60);
+    hapticStepRef.current = 0;
     const current = slideX.get();
-    const width = trackRef.current ? Math.max(120, trackRef.current.offsetWidth - 66) : maxSlide;
+    const width = trackRef.current ? Math.max(140, trackRef.current.offsetWidth - 66) : maxSlide;
     const offsetX = info?.offset?.x ?? current;
     const velocityX = info?.velocity?.x ?? 0;
-    if (current <= -Math.min(width * 0.3, 86) || offsetX <= -72 || velocityX <= -220) {
-      slideX.set(-width);
-      void triggerOrder();
+    if (current <= -Math.min(width * 0.28, 82) || offsetX <= -64 || velocityX <= -200) {
+      void completeSlideAndSubmit();
+    } else {
+      animate(slideX, 0, { type: 'spring', stiffness: 420, damping: 28 });
     }
   };
 
@@ -379,7 +416,7 @@ export const CartView: React.FC<CartViewProps> = ({
                 <motion.button
                   type="button"
                   onClick={() => {
-                    if (!draggingRef.current) void triggerOrder();
+                    if (!draggingRef.current) void completeSlideAndSubmit();
                   }}
                   style={{ opacity: textOpacity }}
                   className="relative z-10 flex-1 text-start ps-5 pe-4 text-white font-bold text-sm sm:text-base flex items-center gap-2 cursor-pointer"
@@ -396,26 +433,32 @@ export const CartView: React.FC<CartViewProps> = ({
 
                 <motion.div
                   drag="x"
+                  dragDirectionLock
                   dragConstraints={{ left: -maxSlide, right: 0 }}
-                  dragElastic={0.16}
-                  dragTransition={{ bounceStiffness: 420, bounceDamping: 26 }}
-                  dragSnapToOrigin
-                  style={{ x: slideX }}
+                  dragElastic={0.08}
+                  style={{ x: slideX, touchAction: 'pan-y' }}
                   onDragStart={() => {
+                    hapticStepRef.current = 0;
                     if (trackRef.current) {
                       setMaxSlide(Math.max(140, trackRef.current.offsetWidth - 66));
                     }
                   }}
                   onDrag={() => {
-                    if (Math.abs(slideX.get()) > 4) {
+                    const absX = Math.abs(slideX.get());
+                    if (absX > 4) {
                       draggingRef.current = true;
+                    }
+                    const step = Math.floor(absX / 44);
+                    if (step > hapticStepRef.current) {
+                      hapticStepRef.current = step;
+                      triggerHaptic(8);
                     }
                   }}
                   onDragEnd={handleSlideEnd}
                   whileTap={{ scale: 0.94 }}
                   whileDrag={{ scale: 1.08, rotate: -6 }}
                   onClick={() => {
-                    if (!draggingRef.current) void triggerOrder();
+                    if (!draggingRef.current) void completeSlideAndSubmit();
                   }}
                   className="relative z-20 ms-auto w-12 h-12 rounded-full bg-[#DFAF71] text-[#003F2F] flex items-center justify-center shadow-lg cursor-grab active:cursor-grabbing shrink-0 ring-4 ring-white/25"
                   title={t.checkoutBtn}

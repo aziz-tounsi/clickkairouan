@@ -212,7 +212,7 @@ const AdminSelect: React.FC<{
                         transition={SPRING_BOUNCY}
                         className="shrink-0"
                       >
-                        <Check className="w-3.5 h-3.5 text-[#61CE70]" />
+                        <Check className="w-3.5 h-3.5 text-white" />
                       </motion.span>
                     )}
                   </BouncyButton>
@@ -380,7 +380,7 @@ const RowSelectCheckbox: React.FC<{
     }}
     className={`w-6 h-6 rounded-lg border-2 flex items-center justify-center shrink-0 transition-all cursor-pointer active:scale-90 ${
       checked
-        ? 'bg-[#003F2F] border-[#003F2F] text-[#DFAF71] shadow-xs'
+        ? 'bg-[#003F2F] border-[#003F2F] text-white shadow-xs'
         : 'bg-white/90 border-[#003F2F]/25 text-transparent hover:border-[#003F2F]/50'
     }`}
   >
@@ -409,81 +409,74 @@ const BulkSelectionBar: React.FC<{
 }) => {
   if (totalCount === 0) return null;
   return (
-    <div
-      data-testid={testId}
-      className="glass-card rounded-full px-3.5 py-2 border border-[#003F2F]/14 flex items-center justify-between gap-2 flex-wrap"
-    >
-      <button
-        type="button"
-        onClick={onToggleAll}
-        className="flex items-center gap-2.5 text-xs font-bold text-[#003F2F] cursor-pointer py-0.5"
-        aria-label={`Tout cocher ${entityPlural}`}
-      >
-        <span
-          className={`w-5.5 h-5.5 rounded-lg border-2 flex items-center justify-center transition-colors ${
-            allSelected
-              ? 'bg-[#003F2F] border-[#003F2F] text-[#DFAF71]'
-              : selectedCount > 0
-              ? 'bg-[#003F2F]/15 border-[#003F2F] text-[#003F2F]'
-              : 'bg-white border-[#003F2F]/28 text-transparent'
-          }`}
+    <AnimatePresence initial={false}>
+      {selectedCount > 0 && (
+        <motion.div
+          key={testId || 'bulk-bar'}
+          data-testid={testId}
+          initial={{ opacity: 0, height: 0, scale: 0.96, filter: 'blur(6px)' }}
+          animate={{ opacity: 1, height: 'auto', scale: 1, filter: 'blur(0px)' }}
+          exit={{
+            opacity: 0,
+            height: 0,
+            scale: 0.96,
+            filter: 'blur(6px)',
+            transition: { duration: 0.16 },
+          }}
+          transition={{ duration: 0.22, ease: [0.22, 1, 0.36, 1] }}
+          className="overflow-hidden"
         >
-          <Check className="w-3 h-3 stroke-[3]" />
-        </span>
-        <span>
-          {allSelected
-            ? `Tout décocher (${totalCount})`
-            : `Tout cocher (${totalCount})`}
-        </span>
-      </button>
-
-      <AnimatePresence mode="wait" initial={false}>
-        {selectedCount > 0 ? (
-          <motion.div
-            key="bulk-actions-active"
-            initial={{ opacity: 0, scale: 0.92, filter: 'blur(5px)' }}
-            animate={{ opacity: 1, scale: 1, filter: 'blur(0px)' }}
-            exit={{ opacity: 0, scale: 0.92, filter: 'blur(5px)', transition: { duration: 0.09 } }}
-            transition={{ duration: 0.16, ease: [0.22, 1, 0.36, 1] }}
-            className="flex items-center gap-1.5 shrink-0"
-          >
+          <div className="glass-card rounded-full px-3.5 py-2 border border-[#003F2F]/14 flex items-center justify-between gap-2 flex-wrap">
             <button
               type="button"
-              onClick={onClear}
-              className="px-2.5 py-1.5 rounded-full bg-[#003F2F]/8 text-[#003F2F] text-[11px] font-bold hover:bg-[#003F2F]/14 cursor-pointer"
+              onClick={onToggleAll}
+              className="flex items-center gap-2.5 text-xs font-bold text-[#003F2F] cursor-pointer py-0.5"
+              aria-label={`Tout cocher ${entityPlural}`}
             >
-              Annuler
-            </button>
-            <BouncyButton
-              type="button"
-              onClick={onDeleteSelected}
-              className="px-3.5 py-1.5 rounded-full bg-[#6A1413] text-white text-[11px] font-extrabold flex items-center gap-1.5 shadow-sm group"
-            >
-              <motion.span
-                initial={{ rotate: -14, scale: 0.8 }}
-                animate={{ rotate: [0, -12, 10, 0], scale: [0.9, 1.15, 1] }}
-                transition={{ duration: 0.36 }}
-                className="inline-flex"
+              <span
+                className={`w-5.5 h-5.5 rounded-lg border-2 flex items-center justify-center transition-colors ${
+                  allSelected
+                    ? 'bg-[#003F2F] border-[#003F2F] text-white'
+                    : 'bg-[#003F2F]/80 border-[#003F2F] text-white'
+                }`}
               >
-                <Trash2 className="w-3.5 h-3.5" />
-              </motion.span>
-              <span>Supprimer ({selectedCount})</span>
-            </BouncyButton>
-          </motion.div>
-        ) : (
-          <motion.span
-            key="bulk-actions-idle"
-            initial={{ opacity: 0, filter: 'blur(4px)' }}
-            animate={{ opacity: 1, filter: 'blur(0px)' }}
-            exit={{ opacity: 0, filter: 'blur(4px)', transition: { duration: 0.08 } }}
-            transition={{ duration: 0.14 }}
-            className="text-[11px] text-[#66706B] font-medium"
-          >
-            Cochez pour supprimer plusieurs
-          </motion.span>
-        )}
-      </AnimatePresence>
-    </div>
+                <Check className="w-3 h-3 stroke-[3]" />
+              </span>
+              <span>
+                {allSelected
+                  ? `Tout décocher (${totalCount})`
+                  : `Tout cocher (${totalCount})`}
+              </span>
+            </button>
+
+            <div className="flex items-center gap-1.5 shrink-0">
+              <button
+                type="button"
+                onClick={onClear}
+                className="px-2.5 py-1.5 rounded-full bg-[#003F2F]/8 text-[#003F2F] text-[11px] font-bold hover:bg-[#003F2F]/14 cursor-pointer"
+              >
+                Annuler
+              </button>
+              <BouncyButton
+                type="button"
+                onClick={onDeleteSelected}
+                className="px-3.5 py-1.5 rounded-full bg-[#6A1413] text-white text-[11px] font-extrabold flex items-center gap-1.5 shadow-sm group"
+              >
+                <motion.span
+                  initial={{ rotate: -14, scale: 0.8 }}
+                  animate={{ rotate: [0, -12, 10, 0], scale: [0.9, 1.15, 1] }}
+                  transition={{ duration: 0.36 }}
+                  className="inline-flex"
+                >
+                  <Trash2 className="w-3.5 h-3.5" />
+                </motion.span>
+                <span>Supprimer ({selectedCount})</span>
+              </BouncyButton>
+            </div>
+          </div>
+        </motion.div>
+      )}
+    </AnimatePresence>
   );
 };
 
@@ -494,7 +487,7 @@ const AnimatedTrashIcon: React.FC<{ active?: boolean; className?: string }> = ({
   <motion.span
     animate={
       active
-        ? { rotate: [-14, 14, -8, 0], scale: [1, 1.24, 1.06] }
+        ? { rotate: [-14, 14, -8, 4, 0], scale: [1, 1.2, 1.05] }
         : { rotate: 0, scale: 1 }
     }
     whileHover={{ rotate: [-10, 12, -6, 0], scale: 1.15 }}
@@ -529,9 +522,13 @@ const SwipeLeftDeleteSurface: React.FC<{
       exit={{ opacity: 0, scale: 0.92, filter: 'blur(8px)', transition: { duration: 0.2 } }}
       transition={{ duration: 0.22 }}
       data-testid={testId}
-      className={`relative ${roundedClass} overflow-hidden select-none bg-[#6A1413]`}
+      className={`relative ${roundedClass} overflow-hidden select-none`}
     >
-      <div className="absolute inset-0 flex items-center justify-end px-6 text-white pointer-events-none">
+      <div
+        className={`absolute inset-0 bg-[#6A1413] flex items-center justify-end px-6 text-white pointer-events-none transition-opacity duration-150 ${
+          swiping ? 'opacity-100' : 'opacity-0'
+        }`}
+      >
         <div className="flex items-center gap-2 text-xs font-extrabold tracking-wide uppercase">
           <AnimatedTrashIcon active={swiping} className="w-4 h-4 text-[#DFAF71]" />
           <span>Supprimer</span>
@@ -628,10 +625,14 @@ const ArticleSwipeSurface: React.FC<
   return (
     <div
       data-testid="article-swipe-card"
-      className="relative rounded-[24px] overflow-hidden select-none bg-[#6A1413]"
+      className="relative rounded-[24px] overflow-hidden select-none"
     >
       {/* Revealed Delete Layer underneath slide-left gesture */}
-      <div className="absolute inset-0 flex items-center justify-end px-6 text-white pointer-events-none">
+      <div
+        className={`absolute inset-0 bg-[#6A1413] flex items-center justify-end px-6 text-white pointer-events-none transition-opacity duration-150 ${
+          swiping ? 'opacity-100' : 'opacity-0'
+        }`}
+      >
         <div className="flex items-center gap-2 text-xs font-extrabold tracking-wide uppercase">
           <AnimatedTrashIcon active={swiping} className="w-4 h-4 text-[#DFAF71]" />
           <span>Supprimer</span>
@@ -1352,6 +1353,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
   const [verifyingPin, setVerifyingPin] = useState(false);
 
   const [tab, setTab] = useState<AdminTab>('items');
+  const [tabAnimTick, setTabAnimTick] = useState(0);
   const [toast, setToast] = useState<string | null>(null);
   const [errorAlert, setErrorAlert] = useState<string | null>(null);
   const [syncCount, setSyncCount] = useState(0);
@@ -1404,6 +1406,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
   // Articles filter & sort & unified slide-to-delete confirmation modal
   const [search, setSearch] = useState('');
   const [articleSearchExpanded, setArticleSearchExpanded] = useState(false);
+  const articleSearchInputRef = useRef<HTMLInputElement>(null);
   const [filterCat, setFilterCat] = useState('ALL');
   const [stockFilter, setStockFilter] = useState<'all' | 'unavailable' | 'bestsellers'>('all');
   const [itemSort, setItemSort] = useState<ItemSortMode>('manual');
@@ -2541,12 +2544,12 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
               disabled={verifyingPin}
               placeholder="Code PIN"
               autoFocus
-              className={`w-full text-center tracking-[0.28em] text-lg font-bold py-3.5 px-4 rounded-2xl glass-panel border focus:outline-none focus:ring-2 transition-opacity ${
+              className={`w-full text-center tracking-[0.28em] text-lg font-bold py-3.5 px-4 rounded-2xl glass-panel border focus:outline-none transition-opacity ${
                 verifyingPin ? 'opacity-65' : ''
               } ${
                 pinError
-                  ? 'border-[#6A1413] ring-[#6A1413]/30'
-                  : 'border-[#003F2F]/15 focus:ring-[#003F2F]/25'
+                  ? 'border-[#6A1413]/70'
+                  : 'border-[#003F2F]/15 focus:border-[#003F2F]/45'
               }`}
             />
             {pinError && (
@@ -2611,7 +2614,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
             exit={{ opacity: 0, y: -20, scale: 0.92, transition: { duration: 0.12 } }}
             className="fixed top-4 left-1/2 -translate-x-1/2 z-[90] px-4 py-2.5 rounded-full bg-[#003F2F] text-[#DFAF71] text-xs font-bold shadow-2xl flex items-center gap-2 max-w-[92vw]"
           >
-            <Check className="w-4 h-4 text-[#61CE70] shrink-0" />
+            <Check className="w-4 h-4 text-white shrink-0" />
             <span className="truncate">{toast}</span>
           </motion.div>
         )}
@@ -2742,8 +2745,8 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
             </div>
           </div>
 
-          {/* 5 Mobile-First Segmented Navigation Tabs (Full Pill Track & Active Pills) */}
-          <div className="grid grid-cols-5 gap-1 bg-[#003F2F]/7 p-1.5 rounded-full">
+          {/* 5 Mobile-First Segmented Navigation Tabs (Light Pill Track, Bold Bottom Shadow & Icon Click Motion) */}
+          <div className="grid grid-cols-5 gap-1 bg-white/95 border border-[#003F2F]/10 p-1.5 rounded-full shadow-[0_8px_18px_-4px_rgba(18,23,21,0.18)]">
             {(
               [
                 ['items', 'Articles', Layers],
@@ -2758,29 +2761,31 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
               const pendingAlerts = key === 'orders' ? pendingWaiterCalls.length + pendingOrders : 0;
               const activeAnim =
                 key === 'items'
-                  ? { y: [0, -2.5, 0], scale: [1, 1.18, 1] }
+                  ? { y: [0, -3, 0], rotate: [-14, 6, 0], scale: [0.85, 1.2, 1] }
                   : key === 'categories'
-                  ? { rotate: [0, -12, 8, 0], scale: [1, 1.16, 1] }
+                  ? { rotate: [-18, 10, 0], scale: [0.85, 1.2, 1] }
                   : key === 'orders'
-                  ? pendingAlerts > 0
-                    ? { rotate: [-8, 8, -5, 0], y: [0, -2, 0] }
-                    : { y: [0, -2, 0], scale: [1, 1.15, 1] }
+                  ? { rotate: [-12, 12, -5, 0], y: [0, -2.5, 0], scale: [0.88, 1.2, 1] }
                   : key === 'loyalty'
-                  ? { rotate: [0, -8, 6, 0], scale: [1, 1.18, 1] }
-                  : { rotate: 60, scale: [1, 1.15, 1] };
+                  ? { rotate: [16, -8, 0], scale: [0.85, 1.2, 1] }
+                  : { rotate: [-90, 0], scale: [0.85, 1.2, 1] };
 
               return (
                 <BouncyButton
                   key={key}
-                  onClick={() => setTab(key)}
+                  onClick={() => {
+                    setTab(key);
+                    setTabAnimTick((c) => c + 1);
+                  }}
                   className={`relative py-2 px-1 rounded-full text-[10px] sm:text-xs font-bold flex flex-col sm:flex-row items-center justify-center gap-0.5 sm:gap-1.5 transition-all ${
                     active
-                      ? 'bg-[#003F2F] text-[#DFAF71] shadow-md'
+                      ? 'bg-[#003F2F] text-[#DFAF71] shadow-sm'
                       : 'text-[#003F2F]/70 hover:text-[#003F2F]'
                   }`}
                 >
                   <motion.span
-                    key={`${key}-${active ? 'active' : 'idle'}`}
+                    key={active ? `${key}-tick-${tabAnimTick}` : key}
+                    initial={active ? { scale: 0.76, rotate: key === 'settings' ? -90 : -18 } : false}
                     animate={active ? activeAnim : { scale: 1, rotate: 0, y: 0 }}
                     whileTap={{ scale: 0.8 }}
                     transition={SPRING_BOUNCY}
@@ -2819,56 +2824,21 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
           {/* TAB 1: ARTICLES (SORTING + HOLD & MOVE DRAG + SLIDE TO DELETE) */}
           {tab === 'items' && (
             <div className="space-y-3.5 max-w-3xl mx-auto">
-              {/* Same-row ~80% Ajouter Article + Circular Search Toggle (expands 100% on tap) */}
-              <div className="min-h-[44px]">
-                <AnimatePresence mode="wait" initial={false}>
-                  {articleSearchExpanded || search.trim() ? (
+              {/* Synchronized Morphing Row: Ajouter un article (z-10) + Expanding Search Bar (z-20) */}
+              {(() => {
+                const isSearchOpen = articleSearchExpanded || Boolean(search.trim());
+                return (
+                  <div className="relative h-11 w-full rounded-full overflow-hidden">
                     <motion.div
-                      key="articles-search-expanded"
-                      initial={{ opacity: 0, scale: 0.96, filter: 'blur(5px)' }}
-                      animate={{ opacity: 1, scale: 1, filter: 'blur(0px)' }}
-                      exit={{ opacity: 0, scale: 0.96, filter: 'blur(5px)', transition: { duration: 0.13 } }}
-                      transition={{ duration: 0.2, ease: [0.22, 1, 0.36, 1] }}
-                      className="relative flex items-center w-full"
-                    >
-                      <motion.span
-                        initial={{ rotate: -22, scale: 0.8 }}
-                        animate={{ rotate: 0, scale: 1 }}
-                        transition={SPRING_BOUNCY}
-                        className="absolute left-4 pointer-events-none flex items-center justify-center text-[#003F2F]"
-                      >
-                        <Search className="w-4 h-4" />
-                      </motion.span>
-                      <input
-                        type="text"
-                        value={search}
-                        onChange={(e) => setSearch(e.target.value)}
-                        autoFocus
-                        placeholder="Rechercher article, prix, ingrédient..."
-                        className="w-full h-11 pl-10 pr-11 rounded-full glass-card border border-[#003F2F]/28 text-sm text-[#003F2F] focus:outline-none focus:border-[#003F2F]/60 shadow-sm"
-                      />
-                      <BouncyButton
-                        type="button"
-                        onClick={() => {
-                          setSearch('');
-                          setArticleSearchExpanded(false);
-                        }}
-                        className="absolute right-2.5 w-7 h-7 rounded-full bg-[#003F2F]/8 hover:bg-[#003F2F]/14 flex items-center justify-center text-[#003F2F]"
-                        aria-label="Fermer recherche"
-                      >
-                        <motion.span whileTap={{ rotate: 90 }} transition={SPRING_BOUNCY} className="flex">
-                          <X className="w-3.5 h-3.5" />
-                        </motion.span>
-                      </BouncyButton>
-                    </motion.div>
-                  ) : (
-                    <motion.div
-                      key="articles-add-search-row"
-                      initial={{ opacity: 0, scale: 0.97, filter: 'blur(4px)' }}
-                      animate={{ opacity: 1, scale: 1, filter: 'blur(0px)' }}
-                      exit={{ opacity: 0, scale: 0.97, filter: 'blur(4px)', transition: { duration: 0.12 } }}
-                      transition={{ duration: 0.18, ease: [0.22, 1, 0.36, 1] }}
-                      className="flex items-center gap-2"
+                      initial={false}
+                      animate={
+                        isSearchOpen
+                          ? { opacity: 0, scale: 0.84, x: 46, filter: 'blur(7px)' }
+                          : { opacity: 1, scale: 1, x: 0, filter: 'blur(0px)' }
+                      }
+                      transition={{ duration: 0.44, ease: [0.22, 1, 0.36, 1] }}
+                      style={{ pointerEvents: isSearchOpen ? 'none' : 'auto' }}
+                      className="absolute inset-y-0 left-0 right-[52px] z-10 flex"
                     >
                       <BouncyButton
                         onClick={() => {
@@ -2887,31 +2857,81 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                             variants: [],
                           });
                         }}
-                        className="flex-1 h-11 px-5 rounded-full bg-[#003F2F] text-[#DFAF71] text-xs sm:text-sm font-bold flex items-center justify-center gap-2 shadow-lg shadow-[#003F2F]/20 min-w-0"
+                        className="w-full h-11 px-5 rounded-full bg-[#003F2F] text-[#DFAF71] text-xs sm:text-sm font-bold flex items-center justify-center gap-2 shadow-lg shadow-[#003F2F]/20 min-w-0"
                       >
                         <Plus className="w-4 h-4 stroke-[2.5] shrink-0" />
                         <span className="truncate">Ajouter un article</span>
                       </BouncyButton>
-
-                      <BouncyButton
-                        type="button"
-                        onClick={() => setArticleSearchExpanded(true)}
-                        aria-label="Rechercher un article"
-                        className="w-11 h-11 rounded-full glass-card border border-[#003F2F]/22 text-[#003F2F] flex items-center justify-center shadow-sm shrink-0 hover:border-[#003F2F]/45"
-                      >
-                        <motion.span
-                          whileHover={{ scale: 1.16, rotate: -10 }}
-                          whileTap={{ scale: 0.85, rotate: 14 }}
-                          transition={SPRING_BOUNCY}
-                          className="flex items-center justify-center"
-                        >
-                          <Search className="w-4.5 h-4.5" />
-                        </motion.span>
-                      </BouncyButton>
                     </motion.div>
-                  )}
-                </AnimatePresence>
-              </div>
+
+                    <motion.div
+                      initial={false}
+                      animate={{ width: isSearchOpen ? '100%' : '44px' }}
+                      transition={{ duration: 0.46, ease: [0.22, 1, 0.36, 1] }}
+                      className="absolute right-0 top-0 h-11 z-20 rounded-full bg-[#FAF9F5] border border-[#003F2F]/20 shadow-sm overflow-hidden flex items-center"
+                    >
+                      {isSearchOpen ? (
+                        <motion.div
+                          key="articles-search-expanded"
+                          initial={{ opacity: 0 }}
+                          animate={{ opacity: 1 }}
+                          transition={{ duration: 0.22, delay: 0.08 }}
+                          className="relative flex items-center w-full h-full"
+                        >
+                          <motion.span
+                            initial={{ rotate: -22, scale: 0.8 }}
+                            animate={{ rotate: 0, scale: 1 }}
+                            transition={SPRING_BOUNCY}
+                            className="absolute left-4 pointer-events-none flex items-center justify-center text-[#003F2F]"
+                          >
+                            <Search className="w-4 h-4" />
+                          </motion.span>
+                          <input
+                            ref={articleSearchInputRef}
+                            type="text"
+                            value={search}
+                            onChange={(e) => setSearch(e.target.value)}
+                            placeholder="Rechercher article, prix, ingrédient..."
+                            className="w-full h-full bg-transparent pl-10 pr-11 text-sm text-[#003F2F] focus:outline-none"
+                          />
+                          <BouncyButton
+                            type="button"
+                            onClick={() => {
+                              setSearch('');
+                              setArticleSearchExpanded(false);
+                            }}
+                            className="absolute right-2 w-7 h-7 rounded-full bg-[#003F2F]/8 hover:bg-[#003F2F]/14 flex items-center justify-center text-[#003F2F]"
+                            aria-label="Fermer recherche"
+                          >
+                            <motion.span whileTap={{ rotate: 90 }} transition={SPRING_BOUNCY} className="flex">
+                              <X className="w-3.5 h-3.5" />
+                            </motion.span>
+                          </BouncyButton>
+                        </motion.div>
+                      ) : (
+                        <BouncyButton
+                          type="button"
+                          onClick={() => {
+                            setArticleSearchExpanded(true);
+                            setTimeout(() => articleSearchInputRef.current?.focus(), 60);
+                          }}
+                          aria-label="Rechercher un article"
+                          className="w-11 h-11 rounded-full text-[#003F2F] flex items-center justify-center shrink-0"
+                        >
+                          <motion.span
+                            whileHover={{ scale: 1.16, rotate: -10 }}
+                            whileTap={{ scale: 0.85, rotate: 14 }}
+                            transition={SPRING_BOUNCY}
+                            className="flex items-center justify-center"
+                          >
+                            <Search className="w-4.5 h-4.5" />
+                          </motion.span>
+                        </BouncyButton>
+                      )}
+                    </motion.div>
+                  </div>
+                );
+              })()}
 
               {/* Compact Structured Tri & Filtres Toggle Button */}
               <div className="space-y-2">
@@ -3486,12 +3506,12 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                         key={call.id}
                         roundedClass="rounded-2xl"
                         onSwipeDelete={() => handleDeleteWaiterCall(call)}
-                        surfaceClass={`p-3 border flex items-start justify-between gap-2 ${
+                        surfaceClass={`p-3 border flex items-start justify-between gap-2 shadow-xs ${
                           call.status === 'pending'
-                            ? 'bg-[#FDF4F4] border-[#6A1413]/35'
+                            ? 'bg-white border-[#6A1413]/22'
                             : call.status === 'acknowledged'
-                            ? 'bg-[#FBF3E4] border-[#BC7E34]/35'
-                            : 'bg-[#F8F8F4] border-[#003F2F]/10 opacity-85'
+                            ? 'bg-[#FFFDF9] border-[#BC7E34]/25'
+                            : 'bg-[#FAF9F5] border-[#003F2F]/12'
                         }`}
                       >
                         <div className="space-y-0.5 min-w-0">
@@ -3518,9 +3538,9 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                           {call.status !== 'resolved' && (
                             <BouncyButton
                               onClick={() => handleWaiterStatus(call, 'resolved')}
-                              className="px-2.5 py-1 rounded-full bg-[#61CE70] text-[#003F2F] text-[10px] font-bold flex items-center gap-1"
+                              className="px-2.5 py-1 rounded-full bg-[#003F2F] text-white text-[10px] font-bold flex items-center gap-1"
                             >
-                              <Check className="w-3 h-3" />
+                              <Check className="w-3 h-3 text-white" />
                               Traité
                             </BouncyButton>
                           )}
@@ -3538,7 +3558,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                     return (
                       <>
                         {activeCalls.length > 0 && (
-                          <div className="glass-card rounded-[26px] p-4 space-y-3 border border-[#6A1413]/20">
+                          <div className="glass-card rounded-[26px] p-4 space-y-3 border border-[#003F2F]/12">
                             <div className="flex items-center gap-2 text-sm font-extrabold text-[#6A1413]">
                               <BellRing className="w-4 h-4 animate-bounce" />
                               Appels en Salle Actifs ({activeCalls.length})
@@ -5102,7 +5122,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                 unlockAudioEngine({ skipElPrime: true });
                 void fireSonarNow();
               }}
-              className="w-full max-w-sm rounded-[32px] bg-[#FAF9F5] border-2 border-[#6A1413] shadow-[0_24px_60px_rgba(106,20,19,0.5)] p-6 space-y-4 text-center"
+              className="w-full max-w-sm rounded-[32px] bg-[#FAF9F5] border border-[#003F2F]/12 shadow-[0_20px_50px_rgba(18,23,21,0.24)] p-6 space-y-4 text-center"
             >
               {/* Animated Concentric Sonar Pulse */}
               <div className="relative w-20 h-20 mx-auto flex items-center justify-center">
@@ -5125,7 +5145,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                 {pendingWaiterCalls.map((call) => (
                   <div
                     key={call.id}
-                    className="rounded-2xl bg-white border border-[#6A1413]/25 p-3.5 space-y-2.5 shadow-sm"
+                    className="rounded-2xl bg-white border border-[#003F2F]/12 p-3.5 space-y-2.5 shadow-sm"
                   >
                     <div className="flex items-start justify-between gap-2">
                       <div>
@@ -5190,7 +5210,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
               transition={SPRING_BOUNCY}
               onClick={(e) => e.stopPropagation()}
               data-testid="single-delete-confirm-modal"
-              className="w-full max-w-sm rounded-[28px] bg-[#FAF9F5] border border-[#6A1413]/25 p-5 shadow-2xl space-y-4"
+              className="w-full max-w-sm rounded-[28px] bg-[#FAF9F5] border border-[#003F2F]/12 p-5 shadow-[0_20px_50px_rgba(18,23,21,0.22)] space-y-4"
             >
               <div className="flex items-center gap-3">
                 <div className="w-14 h-14 rounded-2xl overflow-hidden bg-[#EFECE4] shrink-0">
@@ -5284,7 +5304,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
               transition={SPRING_BOUNCY}
               onClick={(e) => e.stopPropagation()}
               data-testid="bulk-delete-confirm-modal"
-              className="w-full max-w-sm rounded-[28px] bg-[#FAF9F5] border border-[#6A1413]/25 p-5 shadow-2xl space-y-4"
+              className="w-full max-w-sm rounded-[28px] bg-[#FAF9F5] border border-[#003F2F]/12 p-5 shadow-[0_20px_50px_rgba(18,23,21,0.22)] space-y-4"
             >
               <div className="flex items-center gap-3">
                 <div className="w-12 h-12 rounded-2xl bg-[#6A1413]/12 text-[#6A1413] flex items-center justify-center shrink-0">
@@ -5608,7 +5628,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                             active ? 'bg-[#003F2F] text-[#DFAF71]' : 'glass-card text-[#66706B]'
                           }`}
                         >
-                          {active && <Check className="w-3.5 h-3.5 text-[#61CE70]" />}
+                          {active && <Check className="w-3.5 h-3.5 text-white" />}
                           {label}
                         </BouncyButton>
                       );

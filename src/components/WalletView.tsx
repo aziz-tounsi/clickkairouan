@@ -464,6 +464,11 @@ export const WalletView: React.FC<WalletViewProps> = ({
 
   const [activeCard, setActiveCard] = useState<'stamp' | 'streak' | 'birthday'>('stamp');
   const [swappingCard, setSwappingCard] = useState(false);
+  const [leavingSwipe, setLeavingSwipe] = useState<{
+    key: 'stamp' | 'streak' | 'birthday';
+    dir: -1 | 1;
+  } | null>(null);
+  const cardSwipingRef = useRef(false);
   const [counterModalOpen, setCounterModalOpen] = useState(false);
   const [counterSeconds, setCounterSeconds] = useState(30);
   const [qrAnimSeed, setQrAnimSeed] = useState(1);
@@ -548,11 +553,36 @@ export const WalletView: React.FC<WalletViewProps> = ({
   );
   const unreadCount = visibleNotifications.filter((n) => !n.read).length;
 
+  const DECK_ORDER: Array<'stamp' | 'streak' | 'birthday'> = ['stamp', 'streak', 'birthday'];
+
   const handleSelectCard = (cardKey: 'birthday' | 'streak' | 'stamp') => {
-    if (cardKey === activeCard) return;
+    if (cardSwipingRef.current || cardKey === activeCard) return;
     setSwappingCard(true);
     setActiveCard(cardKey);
-    setTimeout(() => setSwappingCard(false), 300);
+    setTimeout(() => setSwappingCard(false), 320);
+  };
+
+  const handleSwipeCardNext = (cardKey: 'birthday' | 'streak' | 'stamp', dir: -1 | 1) => {
+    const idx = DECK_ORDER.indexOf(cardKey);
+    const nextKey = DECK_ORDER[(idx + 1) % DECK_ORDER.length];
+    cardSwipingRef.current = true;
+    try {
+      if (typeof navigator !== 'undefined' && typeof navigator.vibrate === 'function') {
+        navigator.vibrate(14);
+      }
+    } catch {
+      // ignore unsupported vibration APIs
+    }
+    setLeavingSwipe({ key: cardKey, dir });
+    setSwappingCard(true);
+    setActiveCard(nextKey);
+    setTimeout(() => {
+      setLeavingSwipe(null);
+    }, 150);
+    setTimeout(() => {
+      setSwappingCard(false);
+      cardSwipingRef.current = false;
+    }, 340);
   };
 
   // Direct Native Apple / Google Wallet — navigates directly or opens visible Phone Pass Sheet
@@ -866,29 +896,81 @@ export const WalletView: React.FC<WalletViewProps> = ({
         <div className="grid grid-cols-1 [&>*]:col-start-1 [&>*]:row-start-1 items-start relative">
           {orderedCards.map((cardKey, deckIdx) => {
             const isFocused = cardKey === activeCard;
+            const isLeaving = leavingSwipe?.key === cardKey;
+            const leaveDir = leavingSwipe?.key === cardKey ? leavingSwipe.dir : 0;
             const depth = orderedCards.length - 1 - deckIdx; // 0 = front active, 1 = middle, 2 = back
             const restY = -depth * 30;
             const restScale = 1 - depth * 0.045;
             const restRotate = isFocused ? 0 : depth === 1 ? -1.4 : 1.5;
+            const storeLogoSrc = store.iconUrl || '/images/brand/clickairouan-icon.png';
+
+            const storeLogoBadge = (
+              <div className="w-11 h-11 rounded-full bg-[#FAF8F3]/95 p-1 shadow-[0_4px_12px_rgba(0,0,0,0.34)] border border-[#DFAF71]/45 flex items-center justify-center shrink-0">
+                <img
+                  src={storeLogoSrc}
+                  alt={store.name}
+                  className="w-full h-full object-contain rounded-full"
+                />
+              </div>
+            );
+
+            const sharedCardMotionProps = {
+              drag: isFocused ? ('x' as const) : false,
+              dragDirectionLock: true,
+              dragConstraints: { left: 0, right: 0 },
+              dragElastic: 0.46,
+              dragSnapToOrigin: !isLeaving,
+              onClick: () => handleSelectCard(cardKey),
+              onDrag: (_e: MouseEvent | TouchEvent | PointerEvent, info: { offset: { x: number } }) => {
+                if (isFocused && Math.abs(info.offset.x) > 8) {
+                  cardSwipingRef.current = true;
+                }
+              },
+              onDragEnd: (
+                _e: MouseEvent | TouchEvent | PointerEvent,
+                info: { offset: { x: number }; velocity: { x: number } }
+              ) => {
+                if (!isFocused) return;
+                if (Math.abs(info.offset.x) > 54 || Math.abs(info.velocity.x) > 300) {
+                  handleSwipeCardNext(cardKey, info.offset.x < 0 ? -1 : 1);
+                } else {
+                  setTimeout(() => {
+                    cardSwipingRef.current = false;
+                  }, 80);
+                }
+              },
+              animate: isLeaving
+                ? {
+                    x: leaveDir * 92,
+                    y: restY + 12,
+                    scale: restScale * 0.86,
+                    rotate: leaveDir * 13,
+                    opacity: 0.72,
+                    filter: 'blur(5px)',
+                  }
+                : {
+                    x: 0,
+                    y: restY,
+                    scale: restScale,
+                    rotate: isFocused && swappingCard ? [restRotate - 2, 0] : restRotate,
+                    opacity: 1,
+                    filter: isFocused && swappingCard ? 'blur(2.5px)' : 'blur(0px)',
+                  },
+              whileDrag: { scale: restScale * 0.97, rotate: 0 },
+              whileTap: { scale: restScale * 0.985 },
+              transition: { type: 'spring' as const, stiffness: 300, damping: 24, mass: 0.95 },
+            };
 
             if (cardKey === 'birthday') {
               return (
                 <motion.div
                   key="card-birthday"
-                  onClick={() => handleSelectCard('birthday')}
+                  {...sharedCardMotionProps}
                   initial={{ opacity: 0, y: 36, rotate: -6, scale: 0.92 }}
-                  animate={{
-                    y: restY,
-                    scale: restScale,
-                    rotate: isFocused && swappingCard ? [-2.5, 0] : restRotate,
-                    opacity: 1,
-                    filter: isFocused && swappingCard ? 'blur(2.5px)' : 'blur(0px)',
-                  }}
-                  whileTap={{ scale: restScale * 0.985 }}
-                  transition={{ type: 'spring', stiffness: 300, damping: 24, mass: 0.95 }}
                   style={{
                     zIndex: isFocused ? 30 : 10 + deckIdx,
                     transformOrigin: '50% 18%',
+                    touchAction: 'pan-y',
                     background: 'linear-gradient(135deg, #560F0E 0%, #7B1918 52%, #B5752C 100%)',
                   }}
                   className="wallet-glint wallet-texture-noise wallet-card-bezel rounded-[28px] text-white cursor-pointer select-none shadow-[0_22px_48px_rgba(106,20,19,0.34)] border border-[#DFAF71]/35 p-5 min-h-[405px] flex flex-col justify-between overflow-hidden"
@@ -899,12 +981,7 @@ export const WalletView: React.FC<WalletViewProps> = ({
                   />
                   <div className="relative z-10 flex items-center justify-between gap-3">
                     <div className="flex items-center gap-3 min-w-0">
-                      <img
-                        src="/images/wallet/crest-crimson.png"
-                        alt=""
-                        aria-hidden="true"
-                        className="w-11 h-11 object-contain shrink-0 drop-shadow-[0_4px_10px_rgba(0,0,0,0.45)]"
-                      />
+                      {storeLogoBadge}
                       <div className="min-w-0">
                         <h3 className="font-serif-receipt text-[22px] leading-none wallet-embossed-dark truncate">
                           {t.walletCardBirthdayTitle}
@@ -983,20 +1060,12 @@ export const WalletView: React.FC<WalletViewProps> = ({
               return (
                 <motion.div
                   key="card-streak"
-                  onClick={() => handleSelectCard('streak')}
+                  {...sharedCardMotionProps}
                   initial={{ opacity: 0, y: 36, rotate: 5, scale: 0.92 }}
-                  animate={{
-                    y: restY,
-                    scale: restScale,
-                    rotate: isFocused && swappingCard ? [2.5, 0] : restRotate,
-                    opacity: 1,
-                    filter: isFocused && swappingCard ? 'blur(2.5px)' : 'blur(0px)',
-                  }}
-                  whileTap={{ scale: restScale * 0.985 }}
-                  transition={{ type: 'spring', stiffness: 300, damping: 24, mass: 0.95 }}
                   style={{
                     zIndex: isFocused ? 30 : 10 + deckIdx,
                     transformOrigin: '50% 18%',
+                    touchAction: 'pan-y',
                     background: 'linear-gradient(145deg, #F6C54D 0%, #DFAF71 50%, #B7772C 100%)',
                   }}
                   className="wallet-glint wallet-texture-noise wallet-card-bezel rounded-[28px] text-[#1A1612] cursor-pointer select-none shadow-[0_22px_48px_rgba(188,126,52,0.34)] border border-white/45 p-5 min-h-[405px] flex flex-col justify-between overflow-hidden"
@@ -1007,12 +1076,7 @@ export const WalletView: React.FC<WalletViewProps> = ({
                   />
                   <div className="relative z-10 flex items-center justify-between gap-3">
                     <div className="flex items-center gap-3 min-w-0">
-                      <img
-                        src="/images/wallet/crest-amber.png"
-                        alt=""
-                        aria-hidden="true"
-                        className="w-11 h-11 object-contain shrink-0 drop-shadow-[0_4px_10px_rgba(0,0,0,0.3)]"
-                      />
+                      {storeLogoBadge}
                       <div className="min-w-0">
                         <h3 className="font-serif-receipt text-[22px] leading-none wallet-embossed-light truncate">
                           {t.walletCardStreakTitle}
@@ -1109,20 +1173,12 @@ export const WalletView: React.FC<WalletViewProps> = ({
             return (
               <motion.div
                 key="card-stamp"
-                onClick={() => handleSelectCard('stamp')}
+                {...sharedCardMotionProps}
                 initial={{ opacity: 0, y: 42, rotate: -4, scale: 0.92 }}
-                animate={{
-                  y: restY,
-                  scale: restScale,
-                  rotate: isFocused && swappingCard ? [-2, 0] : restRotate,
-                  opacity: 1,
-                  filter: isFocused && swappingCard ? 'blur(2.5px)' : 'blur(0px)',
-                }}
-                whileTap={{ scale: restScale * 0.985 }}
-                transition={{ type: 'spring', stiffness: 300, damping: 24, mass: 0.95 }}
                 style={{
                   zIndex: isFocused ? 30 : 10 + deckIdx,
                   transformOrigin: '50% 18%',
+                  touchAction: 'pan-y',
                   background:
                     'linear-gradient(142deg, #003829 0%, #093024 45%, #3C2417 85%, #5C3723 100%)',
                 }}
@@ -1142,12 +1198,7 @@ export const WalletView: React.FC<WalletViewProps> = ({
                 />
                 <div className="relative z-10 flex items-center justify-between gap-3">
                   <div className="flex items-center gap-3 min-w-0">
-                    <img
-                      src="/images/wallet/crest-emerald.png"
-                      alt=""
-                      aria-hidden="true"
-                      className="w-11 h-11 object-contain shrink-0 drop-shadow-[0_4px_12px_rgba(0,0,0,0.45)]"
-                    />
+                    {storeLogoBadge}
                     <div className="min-w-0">
                       <h3 className="font-serif-receipt text-[24px] leading-none wallet-embossed-dark truncate">
                         {loyaltyConfig.cardTitle || t.walletCardStampTitle}
