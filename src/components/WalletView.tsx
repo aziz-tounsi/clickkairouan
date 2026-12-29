@@ -34,6 +34,7 @@ import type {
 } from '../types';
 import { BackButton, BouncyButton, RollingNumber, SPRING_BOUNCY, SPRING_SMOOTH } from './Bouncy';
 import { useT } from '../i18n';
+import { triggerDeviceHaptic } from '../utils/haptics';
 import {
   fetchLoyaltyMember,
   reportMemberProximity,
@@ -557,6 +558,7 @@ export const WalletView: React.FC<WalletViewProps> = ({
 
   const handleSelectCard = (cardKey: 'birthday' | 'streak' | 'stamp') => {
     if (cardSwipingRef.current || cardKey === activeCard) return;
+    triggerDeviceHaptic(12);
     setSwappingCard(true);
     setActiveCard(cardKey);
     setTimeout(() => setSwappingCard(false), 320);
@@ -566,13 +568,7 @@ export const WalletView: React.FC<WalletViewProps> = ({
     const idx = DECK_ORDER.indexOf(cardKey);
     const nextKey = DECK_ORDER[(idx + 1) % DECK_ORDER.length];
     cardSwipingRef.current = true;
-    try {
-      if (typeof navigator !== 'undefined' && typeof navigator.vibrate === 'function') {
-        navigator.vibrate(14);
-      }
-    } catch {
-      // ignore unsupported vibration APIs
-    }
+    triggerDeviceHaptic([16, 28, 12]);
     setLeavingSwipe({ key: cardKey, dir });
     setSwappingCard(true);
     setActiveCard(nextKey);
@@ -920,6 +916,7 @@ export const WalletView: React.FC<WalletViewProps> = ({
               dragConstraints: { left: 0, right: 0 },
               dragElastic: 0.46,
               dragSnapToOrigin: !isLeaving,
+              onPointerDown: () => triggerDeviceHaptic(10),
               onClick: () => handleSelectCard(cardKey),
               onDrag: (_e: MouseEvent | TouchEvent | PointerEvent, info: { offset: { x: number } }) => {
                 if (isFocused && Math.abs(info.offset.x) > 8) {

@@ -12,6 +12,7 @@ import {
 import type { AppLang, OrderRecord, StoreConfig } from '../types';
 import { BouncyButton, SPRING_BOUNCY, formatReceiptDT } from './Bouncy';
 import { localizeCurrency, localizeStoreCopy, useT } from '../i18n';
+import { stopDeviceHaptic, triggerDeviceHaptic } from '../utils/haptics';
 
 interface ReceiptScreenProps {
   order: OrderRecord;
@@ -44,26 +45,15 @@ export const ReceiptScreen: React.FC<ReceiptScreenProps> = ({
   const [fallen, setFallen] = useState(false);
   const [printing, setPrinting] = useState(true);
   const [reprintKey, setReprintKey] = useState(0);
+  const dragHapticStepRef = React.useRef(0);
 
   React.useEffect(() => {
     setPrinting(true);
-    try {
-      if (typeof navigator !== 'undefined' && typeof navigator.vibrate === 'function') {
-        navigator.vibrate([14, 70, 12, 70, 14, 75, 12, 75, 22]);
-      }
-    } catch {
-      // ignore unsupported vibration APIs
-    }
+    triggerDeviceHaptic([16, 65, 14, 65, 16, 65, 22]);
     const timer = setTimeout(() => setPrinting(false), 950);
     return () => {
       clearTimeout(timer);
-      try {
-        if (typeof navigator !== 'undefined' && typeof navigator.vibrate === 'function') {
-          navigator.vibrate(0);
-        }
-      } catch {
-        // ignore unsupported vibration APIs
-      }
+      stopDeviceHaptic();
     };
   }, [reprintKey]);
 
@@ -85,6 +75,7 @@ export const ReceiptScreen: React.FC<ReceiptScreenProps> = ({
 
   const handleTearOff = () => {
     if (torn) return;
+    triggerDeviceHaptic([28, 30, 18]);
     setTorn(true);
     setTimeout(() => {
       setFallen(true);
@@ -92,6 +83,7 @@ export const ReceiptScreen: React.FC<ReceiptScreenProps> = ({
   };
 
   const handleReprint = () => {
+    triggerDeviceHaptic([18, 60, 14, 60, 18, 60, 26]);
     dragY.set(0);
     dragX.set(0);
     setTorn(false);
@@ -221,6 +213,17 @@ export const ReceiptScreen: React.FC<ReceiptScreenProps> = ({
                 dragElastic={{ top: 0.03, bottom: 0.25, left: 0.15, right: 0.15 }}
                 dragSnapToOrigin={!torn}
                 style={torn ? undefined : { y: dragY, x: dragX, rotate: tilt }}
+                onPointerDown={() => {
+                  dragHapticStepRef.current = 0;
+                  if (!torn && !printing) triggerDeviceHaptic(12);
+                }}
+                onDrag={(_e, info) => {
+                  const step = Math.floor(Math.max(0, info.offset.y) / 30);
+                  if (step > dragHapticStepRef.current) {
+                    dragHapticStepRef.current = step;
+                    triggerDeviceHaptic(10);
+                  }
+                }}
                 onDragEnd={(_e, info) => {
                   if (info.offset.y > 92 || info.velocity.y > 420) {
                     handleTearOff();

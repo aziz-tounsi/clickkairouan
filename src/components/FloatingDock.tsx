@@ -41,13 +41,13 @@ export const FloatingDock: React.FC<FloatingDockProps> = ({
           aria-hidden="true"
           className="absolute inset-0 pointer-events-none"
           style={{
-            backgroundColor: 'rgba(255, 255, 255, 0.78)',
+            backgroundColor: 'rgba(255, 255, 255, 0.98)',
             WebkitClipPath:
               "path('M 31 0 L 68 0 C 87 0, 95 21, 122 21 C 149 21, 157 0, 176 0 L 213 0 A 31 31 0 0 1 213 62 L 31 62 A 31 31 0 0 1 31 0 Z')",
             clipPath:
               "path('M 31 0 L 68 0 C 87 0, 95 21, 122 21 C 149 21, 157 0, 176 0 L 213 0 A 31 31 0 0 1 213 62 L 31 62 A 31 31 0 0 1 31 0 Z')",
-            WebkitBackdropFilter: 'blur(40px) saturate(210%)',
-            backdropFilter: 'blur(40px) saturate(210%)',
+            WebkitBackdropFilter: 'blur(6px) saturate(110%)',
+            backdropFilter: 'blur(6px) saturate(110%)',
             transform: 'translateZ(0)',
           }}
         />
@@ -59,7 +59,7 @@ export const FloatingDock: React.FC<FloatingDockProps> = ({
         >
           <path
             d="M 31 0 L 68 0 C 87 0, 95 21, 122 21 C 149 21, 157 0, 176 0 L 213 0 A 31 31 0 0 1 213 62 L 31 62 A 31 31 0 0 1 31 0 Z"
-            fill="rgba(255, 255, 255, 0.24)"
+            fill="rgba(255, 255, 255, 0.65)"
             stroke="none"
           />
         </svg>

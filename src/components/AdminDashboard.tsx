@@ -395,6 +395,8 @@ const BulkSelectionBar: React.FC<{
   onToggleAll: () => void;
   onClear: () => void;
   onDeleteSelected: () => void;
+  secondaryLabel?: string;
+  onSecondaryAction?: () => void;
   entityPlural: string;
   testId?: string;
 }> = ({
@@ -404,6 +406,8 @@ const BulkSelectionBar: React.FC<{
   onToggleAll,
   onClear,
   onDeleteSelected,
+  secondaryLabel,
+  onSecondaryAction,
   entityPlural,
   testId,
 }) => {
@@ -449,7 +453,7 @@ const BulkSelectionBar: React.FC<{
               </span>
             </button>
 
-            <div className="flex items-center gap-1.5 shrink-0">
+            <div className="flex items-center gap-1.5 shrink-0 flex-wrap">
               <button
                 type="button"
                 onClick={onClear}
@@ -457,6 +461,16 @@ const BulkSelectionBar: React.FC<{
               >
                 Annuler
               </button>
+              {secondaryLabel && onSecondaryAction && (
+                <BouncyButton
+                  type="button"
+                  onClick={onSecondaryAction}
+                  className="px-3 py-1.5 rounded-full bg-[#003F2F] text-white text-[11px] font-extrabold flex items-center gap-1 shadow-sm"
+                >
+                  <Check className="w-3.5 h-3.5 text-white shrink-0" />
+                  <span>{secondaryLabel}</span>
+                </BouncyButton>
+              )}
               <BouncyButton
                 type="button"
                 onClick={onDeleteSelected}
@@ -1156,6 +1170,7 @@ interface AdminSectionToggleCardProps {
   title: string;
   subtitle?: string;
   badge?: React.ReactNode;
+  containerClassName?: string;
   children: React.ReactNode;
 }
 
@@ -1169,9 +1184,12 @@ const AdminSectionToggleCard: React.FC<AdminSectionToggleCardProps> = ({
   title,
   subtitle,
   badge,
+  containerClassName = 'rounded-[28px]',
   children,
 }) => (
-  <div className="glass-card rounded-[28px] overflow-hidden border border-[#003F2F]/12 transition-shadow hover:shadow-md">
+  <div
+    className={`glass-card ${containerClassName} overflow-hidden border border-[#003F2F]/12 transition-all hover:shadow-md`}
+  >
     <BouncyButton
       type="button"
       onClick={onToggle}
@@ -2312,6 +2330,37 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
     });
   };
 
+  const handleBulkOrderStatus = (ids: string[], status: OrderRecord['status']) => {
+    if (ids.length === 0) return;
+    const idSet = new Set(ids);
+    const targets = orders.filter((o) => idSet.has(o.id) && o.status !== status);
+    if (targets.length === 0) {
+      setSelectedOrderIds(new Set());
+      showToast(status === 'served' ? 'Commandes déjà servies' : 'Statut déjà appliqué');
+      return;
+    }
+    const prevSnapshot = orders;
+    targets.forEach((o) => inFlightOrderIdsRef.current.add(o.id));
+    runOptimistic({
+      apply: () => {
+        setOrders((cur) => cur.map((o) => (idSet.has(o.id) ? { ...o, status } : o)));
+        setSelectedOrderIds(new Set());
+      },
+      rollback: () => setOrders(prevSnapshot),
+      work: async () => {
+        try {
+          await Promise.all(targets.map((o) => api.updateOrderStatus(o.id, status)));
+        } finally {
+          targets.forEach((o) => inFlightOrderIdsRef.current.delete(o.id));
+        }
+      },
+      okMsg: `${targets.length} commande(s) marquée(s) ${
+        status === 'served' ? 'servie(s)' : status === 'preparing' ? 'en préparation' : 'reçue(s)'
+      }`,
+      errPrefix: 'Mise à jour groupée commandes',
+    });
+  };
+
   const handleWaiterStatus = (call: WaiterCall, nextStatus: WaiterCall['status']) => {
     const prevSnapshot = waiterCalls;
     inFlightWaiterIdsRef.current.add(call.id);
@@ -2651,7 +2700,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
 
       {/* Sticky Top Admin Header (No Admin-to-Client Link!) */}
       <header className="sticky top-0 z-30 px-3 sm:px-6 lg:px-10 pt-2.5 pb-1">
-        <div className="max-w-5xl mx-auto glass-panel rounded-[32px] border border-[#003F2F]/12 p-3 shadow-sm space-y-2.5">
+        <div className="max-w-5xl mx-auto glass-card rounded-[32px] p-3 space-y-2.5">
           <div className="flex items-center justify-between gap-2 px-1">
             <div className="flex items-center gap-2.5 min-w-0">
               {tab !== 'items' ? (
@@ -2745,8 +2794,8 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
             </div>
           </div>
 
-          {/* 5 Mobile-First Segmented Navigation Tabs (Light Pill Track, Bold Bottom Shadow & Icon Click Motion) */}
-          <div className="grid grid-cols-5 gap-1 bg-white/95 border border-[#003F2F]/10 p-1.5 rounded-full shadow-[0_8px_18px_-4px_rgba(18,23,21,0.18)]">
+          {/* 5 Mobile-First Segmented Navigation Tabs (Exact glass-card White Blur + Icon Click Motion) */}
+          <div className="grid grid-cols-5 gap-1 glass-card p-1.5 rounded-full">
             {(
               [
                 ['items', 'Articles', Layers],
@@ -3271,12 +3320,6 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                 </AnimatePresence>
               </div>
 
-              <p className="text-[11px] text-[#66706B] px-1">
-                {canDragReorder
-                  ? 'Maintenez la poignée à gauche pour réordonner · Glissez une carte à gauche pour supprimer.'
-                  : 'Glissez un article à gauche pour supprimer · Passez sur « Ordre manuel » pour réordonner.'}
-              </p>
-
               <BulkSelectionBar
                 totalCount={filteredItems.length}
                 selectedCount={filteredItems.filter((it) => selectedItemIds.has(it.id)).length}
@@ -3403,10 +3446,6 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                   Nouvelle catégorie
                 </BouncyButton>
               </div>
-
-              <p className="text-[11px] text-[#66706B] px-1">
-                Maintenez la poignée à gauche pour réordonner · Glissez à gauche ou touchez ··· pour supprimer.
-              </p>
 
               <BulkSelectionBar
                 totalCount={sortedCategories.length}
@@ -3558,53 +3597,70 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                     return (
                       <>
                         {activeCalls.length > 0 && (
-                          <div className="glass-card rounded-[26px] p-4 space-y-3 border border-[#003F2F]/12">
-                            <div className="flex items-center gap-2 text-sm font-extrabold text-[#6A1413]">
-                              <BellRing className="w-4 h-4 animate-bounce" />
-                              Appels en Salle Actifs ({activeCalls.length})
-                            </div>
-                            <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
-                              <AnimatePresence initial={false}>
-                                {activeCalls.map(renderCallCard)}
-                              </AnimatePresence>
+                          <div className="space-y-2.5">
+                            <h3 className="text-base font-bold text-[#003F2F] pt-1">
+                              Appels Serveurs en Direct
+                            </h3>
+                            <div className="glass-card rounded-[26px] p-4 space-y-3 border border-[#003F2F]/12">
+                              <div className="flex items-center gap-2 text-sm font-extrabold text-[#6A1413]">
+                                <BellRing className="w-4 h-4 animate-bounce" />
+                                Appels en Salle Actifs ({activeCalls.length})
+                              </div>
+                              <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                                <AnimatePresence initial={false}>
+                                  {activeCalls.map(renderCallCard)}
+                                </AnimatePresence>
+                              </div>
                             </div>
                           </div>
                         )}
 
                         {resolvedCalls.length > 0 && (
-                          <AdminSectionToggleCard
-                            open={showResolvedWaiters}
-                            onToggle={() => setShowResolvedWaiters((v) => !v)}
-                            icon={<Bell className="w-4 h-4" />}
-                            title={`Historique Appels Résolus (${resolvedCalls.length})`}
-                            subtitle="Touchez pour consulter ou vider"
-                          >
-                            <div className="flex items-center justify-end">
-                              <BouncyButton
-                                type="button"
-                                onClick={() =>
-                                  setConfirmBulkDelete({
-                                    kind: 'resolvedCalls',
-                                    ids: resolvedCalls.map((c) => c.id),
-                                    title: 'Historique d’appels résolus',
-                                  })
-                                }
-                                className="px-3 py-1.5 rounded-full bg-[#6A1413]/10 text-[#6A1413] text-[11px] font-extrabold flex items-center gap-1.5"
-                              >
-                                <AnimatedTrashIcon className="w-3.5 h-3.5" />
-                                Tout effacer ({resolvedCalls.length})
-                              </BouncyButton>
-                            </div>
-                            <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
-                              <AnimatePresence initial={false}>
-                                {resolvedCalls.map(renderCallCard)}
-                              </AnimatePresence>
-                            </div>
-                          </AdminSectionToggleCard>
+                          <div className="space-y-2.5">
+                            <h3 className="text-base font-bold text-[#003F2F] pt-2">
+                              Historique des Appels
+                            </h3>
+                            <AdminSectionToggleCard
+                              open={showResolvedWaiters}
+                              onToggle={() => setShowResolvedWaiters((v) => !v)}
+                              containerClassName={
+                                showResolvedWaiters ? 'rounded-[36px]' : 'rounded-full'
+                              }
+                              icon={<Bell className="w-4 h-4" />}
+                              title={`Historique Appels Résolus (${resolvedCalls.length})`}
+                              subtitle="Touchez pour consulter ou vider"
+                            >
+                              <div className="flex items-center justify-end">
+                                <BouncyButton
+                                  type="button"
+                                  onClick={() =>
+                                    setConfirmBulkDelete({
+                                      kind: 'resolvedCalls',
+                                      ids: resolvedCalls.map((c) => c.id),
+                                      title: 'Historique d’appels résolus',
+                                    })
+                                  }
+                                  className="px-3 py-1.5 rounded-full bg-[#6A1413]/10 text-[#6A1413] text-[11px] font-extrabold flex items-center gap-1.5"
+                                >
+                                  <AnimatedTrashIcon className="w-3.5 h-3.5" />
+                                  Tout effacer ({resolvedCalls.length})
+                                </BouncyButton>
+                              </div>
+                              <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                                <AnimatePresence initial={false}>
+                                  {resolvedCalls.map(renderCallCard)}
+                                </AnimatePresence>
+                              </div>
+                            </AdminSectionToggleCard>
+                          </div>
                         )}
                       </>
                     );
                   })()}
+
+                  <h3 className="text-base font-bold text-[#003F2F] pt-2">
+                    Commandes en Cours
+                  </h3>
 
                   {orders.length === 0 ? (
                     <div className="glass-card rounded-[26px] p-10 text-center space-y-2">
@@ -3634,6 +3690,17 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                           );
                         }}
                         onClear={() => setSelectedOrderIds(new Set())}
+                        secondaryLabel={`Servie (${
+                          orders.filter((o) => selectedOrderIds.has(o.id)).length
+                        })`}
+                        onSecondaryAction={() =>
+                          handleBulkOrderStatus(
+                            orders
+                              .filter((o) => selectedOrderIds.has(o.id))
+                              .map((o) => o.id),
+                            'served'
+                          )
+                        }
                         onDeleteSelected={() =>
                           setConfirmBulkDelete({
                             kind: 'orders',
@@ -3746,14 +3813,9 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
           {tab === 'loyalty' && (
             <div className="space-y-4 max-w-2xl mx-auto">
               <div className="flex flex-wrap items-center justify-between gap-2">
-                <div>
-                  <h2 className="text-lg font-bold text-[#003F2F]">
-                    Club Fidélité & Clients ({loyaltyMembers.length})
-                  </h2>
-                  <p className="text-xs text-[#66706B]">
-                    Scannez la carte client ou gérez tampons, campagnes et règles.
-                  </p>
-                </div>
+                <h2 className="text-lg font-bold text-[#003F2F]">
+                  Club Fidélité &amp; Clients ({loyaltyMembers.length})
+                </h2>
                 <div className="flex items-center gap-2 shrink-0">
                   <BouncyButton
                     type="button"
@@ -3774,6 +3836,10 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
               </div>
 
               {loadingLoyalty && loyaltyMembers.length === 0 ? <AdminSkeleton /> : null}
+
+              <h3 className="text-base font-bold text-[#003F2F] pt-1">
+                Statistiques du Club
+              </h3>
 
               {/* Crisp 4-KPI Summary Bar */}
               <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5">
@@ -3813,6 +3879,9 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
 
               <div className="space-y-3">
                 {/* 1. Membres & Tampons */}
+                <h3 className="text-base font-bold text-[#003F2F] pt-2">
+                  Membres &amp; Passage en caisse
+                </h3>
                 <AdminSectionToggleCard
                   open={openLoyaltySection === 'members'}
                   onToggle={() =>
@@ -3992,6 +4061,9 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                 </AdminSectionToggleCard>
 
                 {/* 2. Funnel de Rétention & Diagnostic E-mail / Push */}
+                <h3 className="text-base font-bold text-[#003F2F] pt-2">
+                  Funnel &amp; Canaux d’envoi
+                </h3>
                 <AdminSectionToggleCard
                   open={openLoyaltySection === 'funnel'}
                   onToggle={() =>
@@ -4174,6 +4246,9 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                 </AdminSectionToggleCard>
 
                 {/* 3. Diffuser Campagne Ciblée */}
+                <h3 className="text-base font-bold text-[#003F2F] pt-2">
+                  Campagnes &amp; Notifications
+                </h3>
                 <AdminSectionToggleCard
                   open={openLoyaltySection === 'campaign'}
                   onToggle={() =>
@@ -4335,6 +4410,9 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                 </AdminSectionToggleCard>
 
                 {/* 4. Règles du Programme Fidélité */}
+                <h3 className="text-base font-bold text-[#003F2F] pt-2">
+                  Règles du Programme Fidélité
+                </h3>
                 <AdminSectionToggleCard
                   open={openLoyaltySection === 'rules'}
                   onToggle={() =>

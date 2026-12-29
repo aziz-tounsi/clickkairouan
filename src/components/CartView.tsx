@@ -14,6 +14,7 @@ import {
 import type { AppLang, CartItem, StoreConfig } from '../types';
 import { BackButton, BouncyButton, RollingDT, RollingNumber, SPRING_BOUNCY } from './Bouncy';
 import { localizeCurrency, useT } from '../i18n';
+import { triggerDeviceHaptic } from '../utils/haptics';
 
 interface CartViewProps {
   store: StoreConfig;
@@ -71,16 +72,6 @@ export const CartView: React.FC<CartViewProps> = ({
     return () => window.removeEventListener('resize', syncMaxSlide);
   }, [cart.length]);
 
-  const triggerHaptic = (pattern: number | number[]) => {
-    try {
-      if (typeof navigator !== 'undefined' && typeof navigator.vibrate === 'function') {
-        navigator.vibrate(pattern);
-      }
-    } catch {
-      // ignore unsupported vibration environments
-    }
-  };
-
   const totalCount = cart.reduce((sum, c) => sum + c.quantity, 0);
   const subtotal = cart.reduce((sum, c) => {
     const extrasPrice = c.extras.reduce((eSum, ex) => eSum + ex.price, 0);
@@ -113,7 +104,7 @@ export const CartView: React.FC<CartViewProps> = ({
     if (submitting || cart.length === 0) return;
     const width = trackRef.current ? Math.max(140, trackRef.current.offsetWidth - 66) : maxSlide;
     setMaxSlide(width);
-    triggerHaptic([16, 26, 22]);
+    triggerDeviceHaptic([24, 38, 18, 55, 16, 55, 24]);
     await animate(slideX, -width, {
       duration: 0.22,
       ease: [0.22, 1, 0.36, 1],
@@ -437,6 +428,7 @@ export const CartView: React.FC<CartViewProps> = ({
                   dragConstraints={{ left: -maxSlide, right: 0 }}
                   dragElastic={0.08}
                   style={{ x: slideX, touchAction: 'pan-y' }}
+                  onPointerDown={() => triggerDeviceHaptic(12)}
                   onDragStart={() => {
                     hapticStepRef.current = 0;
                     if (trackRef.current) {
@@ -448,10 +440,10 @@ export const CartView: React.FC<CartViewProps> = ({
                     if (absX > 4) {
                       draggingRef.current = true;
                     }
-                    const step = Math.floor(absX / 44);
+                    const step = Math.floor(absX / 36);
                     if (step > hapticStepRef.current) {
                       hapticStepRef.current = step;
-                      triggerHaptic(8);
+                      triggerDeviceHaptic(10);
                     }
                   }}
                   onDragEnd={handleSlideEnd}
