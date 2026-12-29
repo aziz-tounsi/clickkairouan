@@ -26,6 +26,7 @@ import {
   MoreVertical,
   Pencil,
   Plus,
+  QrCode,
   RefreshCw,
   RotateCcw,
   Search,
@@ -43,6 +44,7 @@ import {
   Wifi,
   X,
 } from 'lucide-react';
+import QRCode from 'qrcode';
 import type {
   Category,
   ItemVariant,
@@ -78,7 +80,7 @@ interface AdminDashboardProps {
 
 type AdminTab = 'items' | 'categories' | 'orders' | 'loyalty' | 'settings';
 type ItemSortMode = 'manual' | 'created-desc' | 'edited-desc' | 'name-asc' | 'price-asc';
-type SettingSectionId = 'identity' | 'hours' | 'wifi' | 'receipt' | 'security';
+type SettingSectionId = 'identity' | 'hours' | 'wifi' | 'receipt' | 'security' | 'qr';
 
 const DEFAULT_WEEKLY_HOURS: WeeklyDayHour[] = [
   { key: 'mon', open: '08h00', close: '23h00', closed: false },
@@ -968,6 +970,102 @@ const AdminSectionToggleCard: React.FC<AdminSectionToggleCardProps> = ({
     </AnimatePresence>
   </div>
 );
+
+/**
+ * Generates individual scannable table QR PNGs encoding `/?table=XX` so every table opens directly with its number preselected.
+ */
+const TableQrStudioPanel: React.FC<{
+  tableCount: number;
+  onCopied: (msg: string) => void;
+}> = ({ tableCount, onCopied }) => {
+  const count = Math.min(99, Math.max(1, Number(tableCount) || 20));
+  const clientBase = (
+    (import.meta.env.VITE_CLIENT_URL as string | undefined) || 'https://clickkairouan.vercel.app'
+  ).replace(/\/+$/, '');
+  const [qrMap, setQrMap] = useState<Record<string, string>>({});
+
+  useEffect(() => {
+    let active = true;
+    const buildAll = async () => {
+      const next: Record<string, string> = {};
+      for (let i = 1; i <= count; i += 1) {
+        const num = String(i).padStart(2, '0');
+        const url = `${clientBase}/?table=${num}`;
+        next[num] = await QRCode.toDataURL(url, {
+          width: 360,
+          margin: 2,
+          color: { dark: '#003F2F', light: '#FAF9F5' },
+        });
+      }
+      if (active) setQrMap(next);
+    };
+    void buildAll();
+    return () => {
+      active = false;
+    };
+  }, [count, clientBase]);
+
+  return (
+    <div className="space-y-3">
+      <div className="rounded-2xl bg-[#003F2F]/[0.04] border border-[#003F2F]/10 p-3 text-[11px] text-[#003F2F] space-y-1">
+        <div className="font-bold">Chaque table possède son lien unique :</div>
+        <div className="font-mono-receipt text-[10px] text-[#BC7E34] break-all">
+          {clientBase}/?table=01 · ?table=02 · … · ?table={String(count).padStart(2, '0')}
+        </div>
+      </div>
+
+      <div className="grid grid-cols-2 sm:grid-cols-3 gap-2.5">
+        {Array.from({ length: count }, (_, idx) => {
+          const num = String(idx + 1).padStart(2, '0');
+          const tableUrl = `${clientBase}/?table=${num}`;
+          const imgSrc = qrMap[num];
+          return (
+            <div
+              key={num}
+              className="rounded-[22px] bg-white border border-[#003F2F]/12 p-3 flex flex-col items-center gap-2 text-center shadow-2xs"
+            >
+              <span className="px-2.5 py-0.5 rounded-full bg-[#003F2F] text-[#DFAF71] text-[10px] font-extrabold tracking-wider">
+                TABLE {num}
+              </span>
+              {imgSrc ? (
+                <img
+                  src={imgSrc}
+                  alt={`QR Table ${num}`}
+                  className="w-28 h-28 rounded-xl border border-[#003F2F]/10"
+                />
+              ) : (
+                <div className="w-28 h-28 rounded-xl bg-[#FAF9F5] animate-pulse" />
+              )}
+              <div className="flex items-center gap-1.5 w-full">
+                {imgSrc && (
+                  <a
+                    href={imgSrc}
+                    download={`clickairouan-table-${num}.png`}
+                    className="flex-1 py-1.5 px-2 rounded-full bg-[#003F2F] text-[#DFAF71] text-[10px] font-bold flex items-center justify-center gap-1"
+                  >
+                    <Download className="w-3 h-3" />
+                    PNG
+                  </a>
+                )}
+                <BouncyButton
+                  type="button"
+                  onClick={() => {
+                    navigator.clipboard?.writeText(tableUrl).catch(() => {});
+                    onCopied(`Lien Table ${num} copié !`);
+                  }}
+                  className="py-1.5 px-2.5 rounded-full bg-[#003F2F]/10 text-[#003F2F] text-[10px] font-bold flex items-center justify-center gap-1"
+                >
+                  <Copy className="w-3 h-3" />
+                  Lien
+                </BouncyButton>
+              </div>
+            </div>
+          );
+        })}
+      </div>
+    </div>
+  );
+};
 
 export const AdminDashboard: React.FC<AdminDashboardProps> = ({
   store,
@@ -3791,6 +3889,22 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                   )}
                 </AnimatePresence>
               </div>
+
+              {/* SECTION 6: Table-Specific QR Codes (01 -> N) */}
+              <AdminSectionToggleCard
+                open={openSettingSection === 'qr'}
+                onToggle={() =>
+                  setOpenSettingSection(openSettingSection === 'qr' ? null : 'qr')
+                }
+                icon={<QrCode className="w-4 h-4" />}
+                title={`6. QR Codes des Tables (01 → ${String(storeDraft.tableCount || 20).padStart(2, '0')})`}
+                subtitle="Téléchargez un QR unique par table (ouvre directement le menu sur sa table)"
+              >
+                <TableQrStudioPanel
+                  tableCount={storeDraft.tableCount}
+                  onCopied={(msg) => showToast(msg)}
+                />
+              </AdminSectionToggleCard>
             </div>
           )}
             </motion.div>

@@ -176,8 +176,8 @@ export const HomeView: React.FC<HomeViewProps> = ({
       </header>
 
       <main className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-10 pt-4 sm:pt-5 space-y-6 sm:space-y-7">
-        {/* Live Active Order Tracker Banner */}
-        {activeOrder && onOpenTracking && (
+        {/* Live Active Order Tracker Banner (auto-hidden once served) */}
+        {activeOrder && activeOrder.status !== 'served' && onOpenTracking && (
           <motion.div
             initial={{ opacity: 0, y: -10 }}
             animate={{ opacity: 1, y: 0 }}
@@ -192,9 +192,7 @@ export const HomeView: React.FC<HomeViewProps> = ({
                 <div className="text-start min-w-0">
                   <div className="text-xs font-extrabold text-[#DFAF71] truncate">
                     #{activeOrder.orderNumber} ·{' '}
-                    {activeOrder.status === 'served'
-                      ? t.trackingStepServed
-                      : activeOrder.status === 'preparing'
+                    {activeOrder.status === 'preparing'
                       ? t.trackingStepPreparing
                       : t.trackingStepPending}
                   </div>

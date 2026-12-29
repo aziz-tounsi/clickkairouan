@@ -47,8 +47,9 @@ function readInitialView(): AppView {
 
 function readInitialTable(): string {
   const params = new URLSearchParams(window.location.search);
-  const t = params.get('table');
-  if (t && /^\d+$/.test(t)) return t.padStart(2, '0');
+  const raw = (params.get('table') || params.get('t') || '').trim();
+  const match = raw.match(/(\d{1,2})/);
+  if (match) return match[1].padStart(2, '0');
   try {
     return localStorage.getItem(LS_TABLE_KEY) || '04';
   } catch {
@@ -432,7 +433,9 @@ export function App() {
               cart={cart}
               favorites={favorites}
               loyaltyMember={loyaltyMember}
-              activeOrder={latestOrder}
+              activeOrder={
+                latestOrder && latestOrder.status !== 'served' ? latestOrder : null
+              }
               onToggleFavorite={toggleFavorite}
               onSelectItem={setSelectedItem}
               onQuickAdd={quickAdd}

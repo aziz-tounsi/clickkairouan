@@ -143,15 +143,7 @@ export const OrderTrackingView: React.FC<OrderTrackingViewProps> = ({
       </div>
 
       <div className="glass-card rounded-[32px] p-6 space-y-6 border border-[#003F2F]/10 relative overflow-hidden">
-        <div className="flex items-center justify-between gap-2">
-          <span className="inline-flex items-center gap-2 rounded-full bg-[#61CE70]/20 text-[#003F2F] px-3 py-1 text-[11px] font-extrabold">
-            <span
-              className={`w-2 h-2 rounded-full ${
-                liveOrder.status === 'served' ? 'bg-[#003F2F]' : 'bg-[#61CE70] animate-ping'
-              }`}
-            />
-            {statusMeta.label}
-          </span>
+        <div className="flex items-center justify-end">
           <RollingNumber
             value={Math.round(smartProgress)}
             suffix="%"
