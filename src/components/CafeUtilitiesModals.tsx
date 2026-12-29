@@ -16,6 +16,7 @@ import {
 } from 'lucide-react';
 import type { AppLang, StoreConfig, WaiterCall } from '../types';
 import { BouncyBottomSheet, BouncyButton, SPRING_BOUNCY, SPRING_SMOOTH } from './Bouncy';
+import { ShimmerImage } from './Skeletons';
 import { createWaiterCall, fetchPendingWaiterCall, WaiterPendingError } from '../services/menuApi';
 import { useT } from '../i18n';
 
@@ -165,28 +166,32 @@ export const WifiModal: React.FC<WifiModalProps> = ({ open, store, lang = 'fr', 
         </div>
       </div>
 
-      {qrDataUrl && (
-        <div className="glass-card rounded-[24px] p-4 flex items-center gap-4 border border-[#003F2F]/8">
-          <motion.div
-            onClick={() => setRevealed(true)}
-            animate={{
-              filter: revealed ? 'blur(0px)' : 'blur(6px)',
-              scale: revealed ? 1 : 0.96,
-            }}
-            transition={{ duration: 0.45 }}
-            className="w-24 h-24 rounded-2xl bg-white p-1.5 shadow-md shrink-0 cursor-pointer border border-[#003F2F]/10"
-          >
-            <img src={qrDataUrl} alt="QR Code Wi-Fi" className="w-full h-full object-contain" />
-          </motion.div>
-          <div className="space-y-1 flex-1 min-w-0">
-            <div className="flex items-center gap-1.5 text-xs font-bold text-[#003F2F]">
-              <QrCode className="w-4 h-4 text-[#BC7E34]" />
-              {t.wifiTitle}
-            </div>
-            <p className="text-[11px] text-[#66706B] leading-relaxed">{t.wifiSubtitle}</p>
+      <div className="glass-card rounded-[24px] p-4 flex items-center gap-4 border border-[#003F2F]/8">
+        <motion.div
+          onClick={() => setRevealed(true)}
+          animate={{
+            filter: revealed ? 'blur(0px)' : 'blur(6px)',
+            scale: revealed ? 1 : 0.96,
+          }}
+          transition={{ duration: 0.45 }}
+          className="w-24 h-24 rounded-2xl bg-white p-1.5 shadow-md shrink-0 cursor-pointer border border-[#003F2F]/10"
+        >
+          <ShimmerImage
+            src={qrDataUrl || null}
+            alt="QR Code Wi-Fi"
+            loading="eager"
+            wrapperClassName="w-full h-full rounded-xl"
+            className="w-full h-full object-contain"
+          />
+        </motion.div>
+        <div className="space-y-1 flex-1 min-w-0">
+          <div className="flex items-center gap-1.5 text-xs font-bold text-[#003F2F]">
+            <QrCode className="w-4 h-4 text-[#BC7E34]" />
+            {t.wifiTitle}
           </div>
+          <p className="text-[11px] text-[#66706B] leading-relaxed">{t.wifiSubtitle}</p>
         </div>
-      )}
+      </div>
     </BouncyBottomSheet>
   );
 };

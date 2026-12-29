@@ -33,6 +33,7 @@ import type {
   StoreConfig,
 } from '../types';
 import { BackButton, BouncyBottomSheet, BouncyButton, RollingNumber, SPRING_BOUNCY, SPRING_SMOOTH } from './Bouncy';
+import { ShimmerImage } from './Skeletons';
 import { useT } from '../i18n';
 import { triggerDeviceHaptic } from '../utils/haptics';
 import {
@@ -903,9 +904,11 @@ export const WalletView: React.FC<WalletViewProps> = ({
 
             const storeLogoBadge = (
               <div className="w-11 h-11 rounded-full bg-[#FAF8F3]/95 p-1 shadow-[0_4px_12px_rgba(0,0,0,0.34)] border border-[#DFAF71]/45 flex items-center justify-center shrink-0">
-                <img
+                <ShimmerImage
                   src={storeLogoSrc}
                   alt={store.name}
+                  loading="eager"
+                  wrapperClassName="w-full h-full rounded-full"
                   className="w-full h-full object-contain rounded-full"
                 />
               </div>
@@ -1120,12 +1123,14 @@ export const WalletView: React.FC<WalletViewProps> = ({
                               }`}
                             >
                               {checked ? (
-                                <img
+                                <ShimmerImage
                                   src={pillSrc}
                                   alt=""
                                   aria-hidden="true"
+                                  loading="eager"
                                   style={{ transform: `rotate(${tiltDeg}deg)` }}
-                                  className="w-6 h-6 object-contain drop-shadow-[0_2px_4px_rgba(0,0,0,0.45)]"
+                                  wrapperClassName="w-6 h-6 rounded-full"
+                                  className="w-full h-full object-contain drop-shadow-[0_2px_4px_rgba(0,0,0,0.45)]"
                                 />
                               ) : (
                                 <span className="text-[9px] font-black text-[#1A1612]/35">{idx + 1}</span>
@@ -1268,11 +1273,13 @@ export const WalletView: React.FC<WalletViewProps> = ({
                           }`}
                         >
                           {isStamped ? (
-                            <img
+                            <ShimmerImage
                               src={beanSrc}
                               alt=""
                               aria-hidden="true"
+                              loading="eager"
                               style={{ transform: `rotate(${rotDeg}deg)` }}
+                              wrapperClassName="w-full h-full rounded-[15px] flex items-center justify-center"
                               className={`${sizeClass} object-contain drop-shadow-[0_3px_5px_rgba(0,0,0,0.38)]`}
                             />
                           ) : (
@@ -1789,9 +1796,11 @@ export const WalletView: React.FC<WalletViewProps> = ({
               <div className="relative z-10 flex items-center justify-between gap-2.5">
                 <div className="flex items-center gap-2.5 min-w-0">
                   <div className="w-10 h-10 rounded-full bg-[#FAF8F3]/95 p-1 shadow-md border border-[#DFAF71]/50 flex items-center justify-center shrink-0">
-                    <img
+                    <ShimmerImage
                       src={store.iconUrl || store.logoUrl || '/images/brand/clickairouan-icon.png'}
                       alt={store.name}
+                      loading="eager"
+                      wrapperClassName="w-full h-full rounded-full"
                       className="w-full h-full object-contain rounded-full"
                     />
                   </div>
@@ -1830,11 +1839,13 @@ export const WalletView: React.FC<WalletViewProps> = ({
                       }`}
                     >
                       {stamped ? (
-                        <img
+                        <ShimmerImage
                           src={beanSrc}
                           alt=""
                           aria-hidden="true"
-                          className="w-4.5 h-4.5 object-contain"
+                          loading="eager"
+                          wrapperClassName="w-4.5 h-4.5 rounded-full"
+                          className="w-full h-full object-contain"
                         />
                       ) : (
                         <span className="text-[8px] font-extrabold text-white/55">

@@ -23,6 +23,7 @@ import type {
   StoreConfig,
 } from '../types';
 import { BackButton, BouncyButton, RollingNumber, SPRING_BOUNCY, SPRING_SMOOTH } from './Bouncy';
+import { ShimmerImage } from './Skeletons';
 import { useT } from '../i18n';
 import {
   authenticateLoyaltyMember,
@@ -320,10 +321,12 @@ export const ClientAuthView: React.FC<ClientAuthViewProps> = ({
           aria-label={t.backLabel}
         />
 
-        <img
+        <ShimmerImage
           src={store.iconUrl || store.logoUrl || '/images/brand/clickairouan-icon.png'}
           alt={store.name}
-          className="h-9 w-9 object-contain"
+          loading="eager"
+          wrapperClassName="w-9 h-9 rounded-xl shrink-0"
+          className="w-full h-full object-contain"
         />
         <div className="w-9" />
       </div>

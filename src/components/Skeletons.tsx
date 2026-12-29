@@ -1,8 +1,11 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { motion } from 'framer-motion';
 
-interface ShimmerImageProps extends React.ImgHTMLAttributes<HTMLImageElement> {
+interface ShimmerImageProps extends Omit<React.ImgHTMLAttributes<HTMLImageElement>, 'src'> {
+  src?: string | null;
   wrapperClassName?: string;
+  loadingClassName?: string;
+  placeholderContent?: React.ReactNode;
 }
 
 export function ShimmerImage({
@@ -10,38 +13,69 @@ export function ShimmerImage({
   alt = '',
   className = '',
   wrapperClassName = '',
+  loadingClassName = '',
+  placeholderContent,
   loading = 'lazy',
   ...rest
 }: ShimmerImageProps) {
-  const [loaded, setLoaded] = useState(false);
+  const [status, setStatus] = useState<'idle' | 'loading' | 'loaded' | 'error'>(
+    src ? 'loading' : 'idle'
+  );
   const imgRef = useRef<HTMLImageElement | null>(null);
 
   useEffect(() => {
-    setLoaded(false);
-    const el = imgRef.current;
-    if (el && el.complete && el.naturalWidth > 0) {
-      setLoaded(true);
+    if (!src) {
+      setStatus('idle');
+      return;
     }
+    const el = imgRef.current;
+    if (el && el.complete) {
+      setStatus(el.naturalWidth > 0 ? 'loaded' : 'error');
+      return;
+    }
+    setStatus('loading');
   }, [src]);
 
+  const isLoaded = status === 'loaded';
+  const showPlaceholder = !src || status === 'error';
+  const isInlineWrapper =
+    wrapperClassName.includes('inline-flex') || wrapperClassName.includes('inline-block');
+
   return (
-    <span className={`relative block overflow-hidden ${wrapperClassName}`}>
-      {!loaded && (
+    <span
+      data-skeleton-loading={isLoaded ? 'false' : 'true'}
+      className={`relative ${isInlineWrapper ? '' : 'block'} overflow-hidden ${wrapperClassName} ${
+        !isLoaded ? loadingClassName : ''
+      }`}
+    >
+      {!isLoaded && (
         <span
           aria-hidden="true"
           className="skeleton-shimmer absolute inset-0 rounded-[inherit]"
         />
       )}
-      <img
-        ref={imgRef}
-        src={src}
-        alt={alt}
-        loading={loading}
-        onLoad={() => setLoaded(true)}
-        onError={() => setLoaded(true)}
-        className={`${className} transition-opacity duration-300 ${loaded ? 'opacity-100' : 'opacity-0'}`}
-        {...rest}
-      />
+      {showPlaceholder && placeholderContent && (
+        <span
+          aria-hidden="true"
+          className="relative z-10 w-full h-full flex items-center justify-center"
+        >
+          {placeholderContent}
+        </span>
+      )}
+      {src && status !== 'error' && (
+        <img
+          ref={imgRef}
+          src={src}
+          alt={alt}
+          loading={loading}
+          onLoad={() => setStatus('loaded')}
+          onError={() => setStatus('error')}
+          className={`${className} transition-opacity duration-300 ${
+            isLoaded ? 'opacity-100' : 'opacity-0'
+          }`}
+          {...rest}
+        />
+      )}
     </span>
   );
 }

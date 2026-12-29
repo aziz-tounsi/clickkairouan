@@ -16,6 +16,7 @@ import {
   isIosDevice,
   triggerDeviceHaptic,
 } from '../utils/haptics';
+import { ShimmerImage } from './Skeletons';
 
 export const SPRING_BOUNCY = {
   type: 'spring' as const,
@@ -829,10 +830,13 @@ export const BouncyZoomLightbox: React.FC<BouncyZoomLightboxProps> = ({
             data-testid="zoom-gravity-wrapper"
             className="cursor-grab active:cursor-grabbing max-w-full max-h-[82dvh] flex items-center justify-center"
           >
-            <img
-              src={src}
+            <ShimmerImage
+              src={src || null}
               alt={alt}
               draggable={false}
+              loading="eager"
+              wrapperClassName="max-w-full max-h-[82dvh] rounded-3xl flex items-center justify-center"
+              loadingClassName="w-64 h-64 sm:w-80 sm:h-80"
               className="max-w-full max-h-[82dvh] rounded-3xl object-contain shadow-2xl pointer-events-none select-none"
             />
           </motion.div>

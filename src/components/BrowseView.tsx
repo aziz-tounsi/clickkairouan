@@ -334,11 +334,11 @@ export const BrowseView: React.FC<BrowseViewProps> = ({
                         }`}
                       >
                         {cat.image && (
-                          <img
+                          <ShimmerImage
                             src={cat.image}
                             alt=""
-                            className="w-6 h-6 rounded-full object-cover bg-[#EFECE4]"
-                            loading="lazy"
+                            wrapperClassName="w-6 h-6 rounded-full bg-[#EFECE4] shrink-0"
+                            className="w-full h-full rounded-full object-cover"
                           />
                         )}
                         <span className="whitespace-nowrap">{catName}</span>
@@ -408,14 +408,12 @@ export const BrowseView: React.FC<BrowseViewProps> = ({
                   className="glass-card rounded-[24px] p-2.5 flex flex-col justify-between cursor-pointer group"
                 >
                   <div className="relative aspect-square rounded-[18px] overflow-hidden bg-[#EFECE4] mb-2.5">
-                    {item.image && (
-                      <ShimmerImage
-                        src={item.image}
-                        alt={item.name}
-                        wrapperClassName="w-full h-full"
-                        className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-500"
-                      />
-                    )}
+                    <ShimmerImage
+                      src={item.image || null}
+                      alt={item.name}
+                      wrapperClassName="w-full h-full"
+                      className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-500"
+                    />
                     {(item.isBestseller || item.isNew) && (
                       <span
                         className={`absolute top-2 start-2 px-2 py-0.5 rounded-full text-[9px] font-bold backdrop-blur-md shadow-xs ${

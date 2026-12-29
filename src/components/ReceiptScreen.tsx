@@ -11,6 +11,7 @@ import {
 } from 'lucide-react';
 import type { AppLang, OrderRecord, StoreConfig } from '../types';
 import { BouncyButton, SPRING_BOUNCY, formatReceiptDT } from './Bouncy';
+import { ShimmerImage } from './Skeletons';
 import { localizeCurrency, localizeStoreCopy, useT } from '../i18n';
 import { stopDeviceHaptic, triggerDeviceHaptic, triggerDragHapticTick } from '../utils/haptics';
 
@@ -256,9 +257,11 @@ export const ReceiptScreen: React.FC<ReceiptScreenProps> = ({
                   {/* Brand Logo + Title (Screenshot 1) */}
                   <div className="text-center space-y-1 pb-3">
                     <div className="flex items-center justify-center gap-1.5">
-                      <img
+                      <ShimmerImage
                         src={store.iconUrl || store.logoUrl || '/images/brand/clickairouan-icon.png'}
                         alt={store.name}
+                        loading="eager"
+                        wrapperClassName="inline-block w-5 h-5 rounded-full shrink-0"
                         className="w-5 h-5 object-contain rounded-full"
                       />
                       <span className="font-serif-receipt text-[24px] font-bold tracking-tight text-[#121110]">

@@ -112,9 +112,12 @@ export const HomeView: React.FC<HomeViewProps> = ({
               className="flex items-center gap-2 text-start shrink-0"
               aria-label="Click'airouan"
             >
-              <img
+              <ShimmerImage
                 src={store.logoUrl || '/images/brand/clickairouan-logo-horizontal.png'}
                 alt={store.name}
+                loading="eager"
+                wrapperClassName="inline-block h-8 sm:h-10 rounded-xl"
+                loadingClassName="w-28 sm:w-36"
                 className="h-8 sm:h-10 w-auto object-contain drop-shadow-xs"
               />
             </BouncyButton>
@@ -273,18 +276,17 @@ export const HomeView: React.FC<HomeViewProps> = ({
                     className="w-10 h-10 rounded-full border-2 border-[#F6F5F0] overflow-hidden shadow-sm bg-[#EADFD0] relative"
                     style={{ zIndex: 10 - idx }}
                   >
-                    {cat.image ? (
-                      <ShimmerImage
-                        src={cat.image}
-                        alt={localizeCategoryName(cat, lang)}
-                        wrapperClassName="w-full h-full"
-                        className="w-full h-full object-cover"
-                      />
-                    ) : (
-                      <div className="w-full h-full flex items-center justify-center text-xs font-bold text-[#003F2F]">
-                        {localizeCategoryName(cat, lang).slice(0, 2)}
-                      </div>
-                    )}
+                    <ShimmerImage
+                      src={cat.image || null}
+                      alt={localizeCategoryName(cat, lang)}
+                      wrapperClassName="w-full h-full"
+                      className="w-full h-full object-cover"
+                      placeholderContent={
+                        <span className="text-xs font-bold text-[#003F2F]/75">
+                          {localizeCategoryName(cat, lang).slice(0, 2)}
+                        </span>
+                      }
+                    />
                   </div>
                 ))}
                 {remainingCatsCount > 0 && (
@@ -354,14 +356,12 @@ export const HomeView: React.FC<HomeViewProps> = ({
 
                   <div className="relative w-[112px] sm:w-[122px] shrink-0 flex items-center justify-center">
                     <div className="w-full h-[132px] rounded-[20px] overflow-hidden bg-[#EFECE4] shadow-inner">
-                      {item.image && (
-                        <ShimmerImage
-                          src={item.image}
-                          alt={item.name}
-                          wrapperClassName="w-full h-full"
-                          className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-500"
-                        />
-                      )}
+                      <ShimmerImage
+                        src={item.image || null}
+                        alt={item.name}
+                        wrapperClassName="w-full h-full"
+                        className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-500"
+                      />
                     </div>
                     <BouncyButton
                       onClick={(e) => {
@@ -404,18 +404,17 @@ export const HomeView: React.FC<HomeViewProps> = ({
                   className="shrink-0 glass-card rounded-[22px] p-2 pe-3.5 flex items-center gap-2.5 text-start hover:border-[#003F2F]/20"
                 >
                   <div className="w-11 h-11 rounded-[15px] overflow-hidden bg-[#ECE8DD] shrink-0">
-                    {cat.image ? (
-                      <ShimmerImage
-                        src={cat.image}
-                        alt={catLabel}
-                        wrapperClassName="w-full h-full"
-                        className="w-full h-full object-cover"
-                      />
-                    ) : (
-                      <div className="w-full h-full flex items-center justify-center text-xs font-bold text-[#003F2F]">
-                        {catLabel.slice(0, 2)}
-                      </div>
-                    )}
+                    <ShimmerImage
+                      src={cat.image || null}
+                      alt={catLabel}
+                      wrapperClassName="w-full h-full"
+                      className="w-full h-full object-cover"
+                      placeholderContent={
+                        <span className="text-xs font-bold text-[#003F2F]/75">
+                          {catLabel.slice(0, 2)}
+                        </span>
+                      }
+                    />
                   </div>
                   <div>
                     <div className="text-xs font-bold text-[#003F2F] whitespace-nowrap">
@@ -457,14 +456,12 @@ export const HomeView: React.FC<HomeViewProps> = ({
                   className="glass-card rounded-[24px] p-2.5 flex flex-col justify-between cursor-pointer group"
                 >
                   <div className="relative aspect-square rounded-[18px] overflow-hidden bg-[#F1EFE9] mb-2.5">
-                    {item.image && (
-                      <ShimmerImage
-                        src={item.image}
-                        alt={item.name}
-                        wrapperClassName="w-full h-full"
-                        className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-500"
-                      />
-                    )}
+                    <ShimmerImage
+                      src={item.image || null}
+                      alt={item.name}
+                      wrapperClassName="w-full h-full"
+                      className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-500"
+                    />
                     <BouncyButton
                       onClick={(e) => {
                         e.stopPropagation();

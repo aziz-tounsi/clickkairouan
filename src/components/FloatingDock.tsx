@@ -3,6 +3,7 @@ import { AnimatePresence, motion } from 'framer-motion';
 import { Plus, ShoppingBag, Utensils, Zap } from 'lucide-react';
 import type { AppLang, AppView, CartItem, MenuItem } from '../types';
 import { BouncyButton, RollingNumber, SPRING_BOUNCY } from './Bouncy';
+import { ShimmerImage } from './Skeletons';
 import { useT } from '../i18n';
 
 interface FloatingDockProps {
@@ -99,9 +100,11 @@ export const FloatingDock: React.FC<FloatingDockProps> = ({
                   className="w-11 h-11 rounded-[13px] bg-white p-0.5 shadow-[0_8px_20px_rgba(0,40,30,0.22)] border border-white/95 overflow-hidden relative block"
                   aria-label={t.recentPreviewLabel}
                 >
-                  <img
+                  <ShimmerImage
                     src={previewThumb}
                     alt=""
+                    loading="eager"
+                    wrapperClassName="w-full h-full rounded-[10px]"
                     className="w-full h-full object-cover rounded-[10px]"
                   />
                   <span className="absolute -bottom-0.5 -right-0.5 w-3.5 h-3.5 rounded-full bg-[#61CE70] border-2 border-white shadow-xs" />

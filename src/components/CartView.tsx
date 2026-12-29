@@ -13,6 +13,7 @@ import {
 } from 'lucide-react';
 import type { AppLang, CartItem, StoreConfig } from '../types';
 import { BackButton, BouncyButton, RollingDT, RollingNumber, SPRING_BOUNCY } from './Bouncy';
+import { ShimmerImage } from './Skeletons';
 import { localizeCurrency, useT } from '../i18n';
 import {
   attachIosTapHaptic,
@@ -240,13 +241,12 @@ export const CartView: React.FC<CartViewProps> = ({
                       className="glass-card rounded-[24px] p-3 flex items-center gap-3"
                     >
                       <div className="w-15 h-15 rounded-[16px] overflow-hidden bg-[#EFECE4] shrink-0">
-                        {item.image && (
-                          <img
-                            src={item.image}
-                            alt={item.name}
-                            className="w-full h-full object-cover"
-                          />
-                        )}
+                        <ShimmerImage
+                          src={item.image || null}
+                          alt={item.name}
+                          wrapperClassName="w-full h-full"
+                          className="w-full h-full object-cover"
+                        />
                       </div>
 
                       <div className="flex-1 min-w-0">

@@ -17,6 +17,7 @@ import {
 } from 'lucide-react';
 import type { AppLang, LoyaltyMember, StoreConfig } from '../types';
 import { BouncyBottomSheet, BouncyButton, SPRING_BOUNCY, SPRING_SMOOTH, useBodyScrollLock } from './Bouncy';
+import { ShimmerImage } from './Skeletons';
 import { useT } from '../i18n';
 
 const GOOGLE_MAPS_URL =
@@ -113,10 +114,13 @@ export const SideDrawer: React.FC<SideDrawerProps> = ({
             <div className="space-y-4">
               {/* Brand Top + Animated Translate Orb & Close Orb */}
               <div className="flex items-center justify-between gap-2">
-                <img
+                <ShimmerImage
                   src={store.logoUrl || store.iconUrl || '/images/brand/clickairouan-logo-horizontal.png'}
                   alt={store.name}
-                  className="h-9 object-contain"
+                  loading="eager"
+                  wrapperClassName="inline-block h-9 rounded-xl"
+                  loadingClassName="w-32"
+                  className="h-9 w-auto object-contain"
                 />
                 <div className="flex items-center gap-2">
                   <BouncyButton

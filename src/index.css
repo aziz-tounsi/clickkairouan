@@ -107,6 +107,26 @@
     -webkit-backdrop-filter: blur(18px) saturate(160%);
     backdrop-filter: blur(18px) saturate(160%);
   }
+
+  .skeleton-shimmer {
+    position: relative;
+    overflow: hidden;
+    background: linear-gradient(135deg, rgba(0, 63, 47, 0.075) 0%, rgba(223, 175, 113, 0.14) 100%);
+  }
+
+  .skeleton-shimmer::after {
+    content: '';
+    position: absolute;
+    inset: 0;
+    background: linear-gradient(
+      90deg,
+      transparent 0%,
+      rgba(255, 255, 255, 0.72) 48%,
+      rgba(255, 255, 255, 0.88) 50%,
+      transparent 100%
+    );
+    animation: ckShimmer 1.45s cubic-bezier(0.4, 0, 0.2, 1) infinite;
+  }
 }
 
 /* Hide scrollbars cleanly while keeping swipe inertia */
@@ -137,26 +157,6 @@
   100% {
     transform: translateX(100%);
   }
-}
-
-.skeleton-shimmer {
-  position: relative;
-  overflow: hidden;
-  background: linear-gradient(135deg, rgba(0, 63, 47, 0.055) 0%, rgba(223, 175, 113, 0.1) 100%);
-}
-
-.skeleton-shimmer::after {
-  content: '';
-  position: absolute;
-  inset: 0;
-  background: linear-gradient(
-    90deg,
-    transparent 0%,
-    rgba(255, 255, 255, 0.72) 48%,
-    rgba(255, 255, 255, 0.85) 50%,
-    transparent 100%
-  );
-  animation: ckShimmer 1.45s cubic-bezier(0.4, 0, 0.2, 1) infinite;
 }
 
 @keyframes ckGlint {

@@ -71,7 +71,7 @@ import {
   prettifyCategoryName,
   useBodyScrollLock,
 } from './Bouncy';
-import { AdminSkeleton } from './Skeletons';
+import { AdminSkeleton, ShimmerImage } from './Skeletons';
 import { LoyaltyQrScannerModal } from './LoyaltyQrScannerModal';
 import * as api from '../services/menuApi';
 
@@ -725,18 +725,15 @@ const ArticleSwipeSurface: React.FC<
           onClick={() => onEdit(item)}
           className="w-14 h-14 rounded-[15px] overflow-hidden bg-[#EFECE4] shrink-0 relative cursor-pointer"
         >
-          {item.image ? (
-            <img
-              src={item.image}
-              alt={item.name}
-              className="w-full h-full object-cover pointer-events-none"
-              loading="lazy"
-            />
-          ) : (
-            <div className="w-full h-full flex items-center justify-center text-[10px] text-[#66706B]">
-              Photo
-            </div>
-          )}
+          <ShimmerImage
+            src={item.image || null}
+            alt={item.name}
+            wrapperClassName="w-full h-full"
+            className="w-full h-full object-cover pointer-events-none"
+            placeholderContent={
+              <ImagePlus className="w-4 h-4 text-[#003F2F]/40" />
+            }
+          />
           {!item.available && (
             <span className="absolute inset-0 bg-black/55 text-white text-[8px] font-bold flex items-center justify-center uppercase">
               Épuisé
@@ -1054,13 +1051,17 @@ const SortableCategoryRow: React.FC<{
             onClick={() => onEdit(cat)}
             className="w-13 h-13 rounded-[15px] overflow-hidden bg-[#EFECE4] shrink-0 cursor-pointer"
           >
-            {cat.image ? (
-              <img src={cat.image} alt={cat.name} className="w-full h-full object-cover" />
-            ) : (
-              <div className="w-full h-full flex items-center justify-center text-xs font-bold text-[#003F2F]">
-                {cat.name.slice(0, 2)}
-              </div>
-            )}
+            <ShimmerImage
+              src={cat.image || null}
+              alt={cat.name}
+              wrapperClassName="w-full h-full"
+              className="w-full h-full object-cover"
+              placeholderContent={
+                <span className="text-xs font-bold text-[#003F2F]/75">
+                  {cat.name.slice(0, 2)}
+                </span>
+              }
+            />
           </div>
 
           <div onClick={() => onEdit(cat)} className="flex-1 min-w-0 cursor-pointer">
@@ -1329,15 +1330,13 @@ const TableQrStudioPanel: React.FC<{
               <span className="px-2.5 py-0.5 rounded-full bg-[#003F2F] text-[#DFAF71] text-[10px] font-extrabold tracking-wider">
                 TABLE {num}
               </span>
-              {imgSrc ? (
-                <img
-                  src={imgSrc}
-                  alt={`QR Table ${num}`}
-                  className="w-28 h-28 rounded-xl border border-[#003F2F]/10"
-                />
-              ) : (
-                <div className="w-28 h-28 rounded-xl bg-[#FAF9F5] animate-pulse" />
-              )}
+              <ShimmerImage
+                src={imgSrc || null}
+                alt={`QR Table ${num}`}
+                loading="eager"
+                wrapperClassName="w-28 h-28 rounded-xl border border-[#003F2F]/10 bg-white"
+                className="w-full h-full object-contain rounded-xl"
+              />
               <div className="w-full text-[9px] font-mono-receipt text-[#66706B] truncate px-1">
                 /?table={num}
               </div>
@@ -2609,10 +2608,12 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
       >
         <div className="w-full max-w-sm glass-card rounded-[32px] p-6 sm:p-7 space-y-5 text-center shadow-2xl">
           <div className="flex items-center justify-center">
-            <img
+            <ShimmerImage
               src={store.iconUrl || store.logoUrl || '/images/brand/clickairouan-icon.png'}
               alt={store.name}
-              className="w-11 h-11 object-contain rounded-xl"
+              loading="eager"
+              wrapperClassName="w-11 h-11 rounded-xl"
+              className="w-full h-full object-contain rounded-xl"
             />
           </div>
 
@@ -2746,28 +2747,35 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
       </AnimatePresence>
 
       {/* Sticky Top Admin Header (No Admin-to-Client Link!) */}
-      <header className="sticky top-0 z-30 px-3 sm:px-6 lg:px-10 pt-2.5 pb-1">
-        <div className="max-w-5xl mx-auto glass-card rounded-[32px] p-3 space-y-2.5">
-          <div className="flex items-center justify-between gap-2 px-1">
+      <header className="sticky top-0 z-30 px-3 sm:px-6 lg:px-10 pt-2.5 pb-2">
+        <div
+          data-testid="admin-header-shell"
+          className="max-w-5xl mx-auto grid grid-cols-1"
+          style={{ gridTemplateRows: 'auto minmax(0, 1fr) minmax(0, 1fr)' }}
+        >
+          <div
+            data-testid="admin-header-big-card"
+            aria-hidden="true"
+            className="col-start-1 row-start-1 row-span-2 glass-card rounded-[32px] pointer-events-none"
+          />
+
+          <div className="col-start-1 row-start-1 relative z-10 flex items-center justify-between gap-2 px-4 pt-3 pb-2.5">
             <div className="flex items-center gap-2.5 min-w-0">
-              {tab !== 'items' ? (
+              {tab !== 'items' && (
                 <BackButton
                   onClick={() => setTab('items')}
                   iconClassName="w-4 h-4"
                   aria-label="Retour aux articles"
                   className="w-10 h-10 rounded-full glass-card border border-[#003F2F]/20 text-[#003F2F] flex items-center justify-center shrink-0"
                 />
-              ) : (
-                <div className="px-3 py-1.5 rounded-full bg-[#003F2F] text-[#DFAF71] text-xs font-bold flex items-center gap-1.5 shrink-0">
-                  <Sparkles className="w-3.5 h-3.5" />
-                  Admin
-                </div>
               )}
               <div className="min-w-0 flex items-center gap-2">
-                <img
+                <ShimmerImage
                   src={store.iconUrl || store.logoUrl || '/images/brand/clickairouan-icon.png'}
                   alt={store.name}
-                  className="w-7 h-7 rounded-full object-contain bg-white border border-[#003F2F]/12 p-0.5 shrink-0"
+                  loading="eager"
+                  wrapperClassName="w-7 h-7 rounded-full bg-white border border-[#003F2F]/12 p-0.5 shrink-0"
+                  className="w-full h-full rounded-full object-contain"
                 />
                 <div className="min-w-0">
                   <div className="flex items-center gap-2">
@@ -2848,8 +2856,11 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
             </div>
           </div>
 
-          {/* 5 Mobile-First Segmented Navigation Tabs (Exact glass-card White Blur + Icon Click Motion) */}
-          <div className="grid grid-cols-5 gap-1 glass-card p-1.5 rounded-full">
+          {/* 5 Mobile-First Segmented Navigation Tabs (Half inside header card, half floating below) */}
+          <div
+            data-testid="admin-nav-pill"
+            className="col-start-1 row-start-2 row-span-2 relative z-10 mx-3 grid grid-cols-5 gap-1 glass-card p-1.5 rounded-full"
+          >
             {(
               [
                 ['items', 'Articles', Layers],
@@ -4719,9 +4730,11 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                                       title="Agrandir l'image"
                                       className={`relative ${asset.previewBox} rounded-2xl bg-white border border-[#003F2F]/14 p-1.5 overflow-hidden shrink-0 group cursor-zoom-in`}
                                     >
-                                      <img
-                                        src={currentSrc}
+                                      <ShimmerImage
+                                        src={currentSrc || null}
                                         alt={asset.title}
+                                        loading="eager"
+                                        wrapperClassName="w-full h-full rounded-xl"
                                         className="w-full h-full object-contain"
                                       />
                                       <span className="absolute bottom-1 right-1 w-5 h-5 rounded-full bg-[#003F2F]/80 text-[#DFAF71] flex items-center justify-center opacity-85 group-hover:opacity-100">
@@ -5494,19 +5507,21 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
               <div className="flex items-center gap-3">
                 <div className="w-14 h-14 rounded-2xl overflow-hidden bg-[#EFECE4] shrink-0">
                   {confirmSingleDelete.kind === 'item' && confirmSingleDelete.item.image ? (
-                    <img
+                    <ShimmerImage
                       src={confirmSingleDelete.item.image}
                       alt={confirmSingleDelete.item.name}
+                      wrapperClassName="w-full h-full"
                       className="w-full h-full object-cover"
                     />
                   ) : confirmSingleDelete.kind === 'category' && confirmSingleDelete.cat.image ? (
-                    <img
+                    <ShimmerImage
                       src={confirmSingleDelete.cat.image}
                       alt={confirmSingleDelete.cat.name}
+                      wrapperClassName="w-full h-full"
                       className="w-full h-full object-cover"
                     />
                   ) : (
-                    <div className="w-full h-full flex items-center justify-center text-[#6A1413]">
+                    <div className="w-full h-full skeleton-shimmer flex items-center justify-center text-[#6A1413]">
                       <AnimatedTrashIcon active className="w-5 h-5" />
                     </div>
                   )}
@@ -5703,14 +5718,25 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                     className="relative w-20 h-20 rounded-[20px] overflow-hidden bg-[#EFECE4] shrink-0 border border-[#003F2F]/10 group cursor-zoom-in"
                     aria-label="Agrandir photo article"
                   >
-                    <img src={activeEditingItem.image} alt="" className="w-full h-full object-cover" />
+                    <ShimmerImage
+                      src={activeEditingItem.image}
+                      alt={activeEditingItem.name || 'Article'}
+                      loading="eager"
+                      wrapperClassName="w-full h-full"
+                      className="w-full h-full object-cover"
+                    />
                     <span className="absolute bottom-1 right-1 w-5 h-5 rounded-full bg-[#003F2F]/80 text-[#DFAF71] flex items-center justify-center">
                       <ZoomIn className="w-3 h-3" />
                     </span>
                   </button>
                 ) : (
-                  <div className="w-20 h-20 rounded-[20px] overflow-hidden bg-[#EFECE4] shrink-0 border border-[#003F2F]/10 flex items-center justify-center text-[#66706B]">
-                    <ImagePlus className="w-6 h-6" />
+                  <div className="w-20 h-20 rounded-[20px] overflow-hidden bg-[#EFECE4] shrink-0 border border-[#003F2F]/10">
+                    <ShimmerImage
+                      src={null}
+                      alt=""
+                      wrapperClassName="w-full h-full"
+                      placeholderContent={<ImagePlus className="w-6 h-6 text-[#003F2F]/45" />}
+                    />
                   </div>
                 )}
                 <div className="flex-1 min-w-0 space-y-2">
@@ -6020,13 +6046,26 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                   className="relative w-16 h-16 rounded-2xl overflow-hidden bg-[#EFECE4] shrink-0 group cursor-zoom-in"
                   aria-label="Agrandir photo catégorie"
                 >
-                  <img src={activeEditingCat.image} alt="" className="w-full h-full object-cover" />
+                  <ShimmerImage
+                    src={activeEditingCat.image}
+                    alt={activeEditingCat.name || 'Catégorie'}
+                    loading="eager"
+                    wrapperClassName="w-full h-full"
+                    className="w-full h-full object-cover"
+                  />
                   <span className="absolute bottom-1 right-1 w-4.5 h-4.5 rounded-full bg-[#003F2F]/80 text-[#DFAF71] flex items-center justify-center">
                     <ZoomIn className="w-2.5 h-2.5" />
                   </span>
                 </button>
               ) : (
-                <div className="w-16 h-16 rounded-2xl overflow-hidden bg-[#EFECE4] shrink-0" />
+                <div className="w-16 h-16 rounded-2xl overflow-hidden bg-[#EFECE4] shrink-0">
+                  <ShimmerImage
+                    src={null}
+                    alt=""
+                    wrapperClassName="w-full h-full"
+                    placeholderContent={<ImagePlus className="w-5 h-5 text-[#003F2F]/45" />}
+                  />
+                </div>
               )}
               <div className="flex-1 space-y-2">
                 <label className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-full bg-[#003F2F] text-[#DFAF71] text-xs font-bold cursor-pointer">

@@ -21,6 +21,7 @@ import {
   SPRING_BOUNCY,
   formatDT,
 } from './Bouncy';
+import { ShimmerImage } from './Skeletons';
 import {
   localizeCategoryName,
   localizeCurrency,
@@ -203,14 +204,14 @@ export const ItemDetailSheet: React.FC<ItemDetailSheetProps> = ({
               onClick={() => activeItem.image && setZoomed(true)}
               className="relative rounded-[26px] overflow-hidden bg-[#ECE9E0] aspect-square sm:aspect-[5/4] shadow-inner group cursor-zoom-in"
             >
-              {activeItem.image && (
-                <img
-                  src={activeItem.image}
-                  alt={activeItem.name}
-                  draggable={false}
-                  className="w-full h-full object-cover"
-                />
-              )}
+              <ShimmerImage
+                src={activeItem.image || null}
+                alt={activeItem.name}
+                draggable={false}
+                loading="eager"
+                wrapperClassName="w-full h-full"
+                className="w-full h-full object-cover"
+              />
 
               <div className="absolute top-3 start-3 flex items-center gap-2">
                 <span
