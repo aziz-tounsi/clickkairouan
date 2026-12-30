@@ -402,6 +402,7 @@ async function sendMarketingEmail({ to, subject, html, text }) {
     if (info.provider === 'resend') {
       const r = await fetch('https://api.resend.com/emails', {
         method: 'POST',
+        signal: AbortSignal.timeout(5000),
         headers: {
           Authorization: `Bearer ${process.env.RESEND_API_KEY}`,
           'Content-Type': 'application/json',
@@ -417,6 +418,7 @@ async function sendMarketingEmail({ to, subject, html, text }) {
     if (info.provider === 'sendgrid') {
       const r = await fetch('https://api.sendgrid.com/v3/mail/send', {
         method: 'POST',
+        signal: AbortSignal.timeout(5000),
         headers: {
           Authorization: `Bearer ${process.env.SENDGRID_API_KEY}`,
           'Content-Type': 'application/json',
@@ -446,6 +448,9 @@ async function sendMarketingEmail({ to, subject, html, text }) {
         host,
         port,
         secure: port === 465,
+        connectionTimeout: 5000,
+        greetingTimeout: 5000,
+        socketTimeout: 5000,
         auth: { user, pass: process.env.SMTP_PASS },
       });
       await transporter.sendMail({ from, replyTo, to, subject, text, html });
@@ -2160,6 +2165,7 @@ export function createApiApp({ loadDb, saveDb, handleUpload, storageMode = 'pers
     };
 
     let loyaltyAwarded = null;
+    const pendingOrderEmails = [];
     if (memberId && db.loyaltyConfig.enabled) {
       const mIdx = db.loyaltyMembers.findIndex((m) => m.id === memberId);
       if (mIdx !== -1) {
@@ -2234,20 +2240,20 @@ export function createApiApp({ loadDb, saveDb, handleUpload, storageMode = 'pers
         };
 
         if (member.email && member.notificationsEnabled !== false) {
-          dispatchMemberTemplateEmail(db, member, 'tx_order_confirm', { order }).catch(() => {});
+          pendingOrderEmails.push([member, 'tx_order_confirm', { order }]);
           if (unlockedReward) {
-            dispatchMemberTemplateEmail(db, member, 'reward_ready').catch(() => {});
+            pendingOrderEmails.push([member, 'reward_ready', {}]);
           } else if (stampAdded > 0) {
             if (member.stamps === 1 && member.totalVisits <= 2) {
-              dispatchMemberTemplateEmail(db, member, 'loyalty_stamp_1').catch(() => {});
+              pendingOrderEmails.push([member, 'loyalty_stamp_1', {}]);
             } else if (member.stamps === 5) {
-              dispatchMemberTemplateEmail(db, member, 'loyalty_stamp_5').catch(() => {});
+              pendingOrderEmails.push([member, 'loyalty_stamp_5', {}]);
             } else if (member.stamps >= Math.max(1, stampsReq - 2)) {
-              dispatchMemberTemplateEmail(db, member, 'streak_near').catch(() => {});
+              pendingOrderEmails.push([member, 'streak_near', {}]);
             }
           }
           if (unlockedWeeklyGift) {
-            dispatchMemberTemplateEmail(db, member, 'weekly_streak_7_gift').catch(() => {});
+            pendingOrderEmails.push([member, 'weekly_streak_7_gift', {}]);
           }
         }
       }
@@ -2259,11 +2265,16 @@ export function createApiApp({ loadDb, saveDb, handleUpload, storageMode = 'pers
     const adminSubs = db.pushSubscriptions
       .filter((s) => s.target === 'admin_staff')
       .map((s) => s.subscription);
-    await sendWebPushBatch(adminSubs, {
-      title: `Nouvelle commande #${order.orderNumber}`,
-      body: `${order.serviceMode === 'counter' ? 'Comptoir' : `Table ${order.tableNumber}`} · ${order.total.toFixed(2)} ${db.store.currency}`,
-      url: '/',
-    });
+    await Promise.allSettled([
+      sendWebPushBatch(adminSubs, {
+        title: `Nouvelle commande #${order.orderNumber}`,
+        body: `${order.serviceMode === 'counter' ? 'Comptoir' : `Table ${order.tableNumber}`} · ${order.total.toFixed(2)} ${db.store.currency}`,
+        url: '/',
+      }),
+      ...pendingOrderEmails.map(([mObj, tplKey, ctx]) =>
+        dispatchMemberTemplateEmail(db, mObj, tplKey, ctx)
+      ),
+    ]);
 
     res.status(201).json({ ...order, loyaltyAwarded });
   });
@@ -2576,8 +2587,12 @@ export function createApiApp({ loadDb, saveDb, handleUpload, storageMode = 'pers
     const birthdayStatus = ensureSmartAlertsForMember(db, member);
     await saveDb(db);
 
+    let emailDelivery = { sent: false, reason: isNew ? 'not_applicable' : 'existing_login' };
     if (isNew && member.email && member.notificationsEnabled !== false) {
-      dispatchMemberTemplateEmail(db, member, 'signup_instant_card').catch(() => {});
+      const dispatched = await dispatchMemberTemplateEmail(db, member, 'signup_instant_card').catch(
+        () => null
+      );
+      emailDelivery = dispatched?.emailRes || { sent: false, reason: 'send_error' };
     }
 
     const notifications = db.loyaltyNotifications.filter(
@@ -2589,6 +2604,7 @@ export function createApiApp({ loadDb, saveDb, handleUpload, storageMode = 'pers
       notifications,
       birthdayStatus,
       isNew,
+      emailDelivery,
     });
   });
 
@@ -2654,8 +2670,12 @@ export function createApiApp({ loadDb, saveDb, handleUpload, storageMode = 'pers
     db.loyaltyNotifications = db.loyaltyNotifications.slice(0, 200);
     await saveDb(db);
 
+    let emailDelivery = { sent: false, reason: 'not_applicable' };
     if (member.email && member.notificationsEnabled !== false) {
-      dispatchMemberTemplateEmail(db, member, 'popup_offer_10').catch(() => {});
+      const dispatched = await dispatchMemberTemplateEmail(db, member, 'popup_offer_10').catch(
+        () => null
+      );
+      emailDelivery = dispatched?.emailRes || { sent: false, reason: 'send_error' };
     }
 
     const notifications = db.loyaltyNotifications.filter(
@@ -2668,6 +2688,7 @@ export function createApiApp({ loadDb, saveDb, handleUpload, storageMode = 'pers
       birthdayStatus,
       welcomeCode: member.welcomeCode || 'BIENVENUE10',
       isNew,
+      emailDelivery,
     });
   });
 
@@ -2847,6 +2868,7 @@ export function createApiApp({ loadDb, saveDb, handleUpload, storageMode = 'pers
     const redeemFreeReward = Boolean(opts.redeemFreeReward);
 
     let unlockedReward = false;
+    let unlockedWeeklyGift = false;
     if (redeemFreeReward && (member.freeRewardsAvailable || 0) > 0) {
       member.freeRewardsAvailable -= 1;
       db.loyaltyNotifications.unshift({
@@ -2871,7 +2893,7 @@ export function createApiApp({ loadDb, saveDb, handleUpload, storageMode = 'pers
       }
       member.weekCheckIns[getMon0DayIndex()] = true;
       member.weekStreak = member.weekCheckIns.filter(Boolean).length;
-      const unlockedWeeklyGift = awardWeeklyStreakGiftIfComplete(db, member);
+      unlockedWeeklyGift = awardWeeklyStreakGiftIfComplete(db, member);
       if (addStamps > 0) {
         member.totalVisits = (member.totalVisits || 0) + 1;
       }
@@ -2890,10 +2912,6 @@ export function createApiApp({ loadDb, saveDb, handleUpload, storageMode = 'pers
         read: false,
         createdAt: new Date().toISOString(),
       });
-
-      if (unlockedWeeklyGift && member.email && member.notificationsEnabled !== false) {
-        dispatchMemberTemplateEmail(db, member, 'weekly_streak_7_gift').catch(() => {});
-      }
     }
 
     db.loyaltyMembers[idx] = member;
@@ -2903,18 +2921,26 @@ export function createApiApp({ loadDb, saveDb, handleUpload, storageMode = 'pers
     const memSubs = db.pushSubscriptions
       .filter((s) => s.target === member.id)
       .map((s) => s.subscription);
+    const stampDeliveryTasks = [];
     if (memSubs.length > 0 && member.notificationsEnabled !== false) {
-      await sendWebPushBatch(memSubs, {
-        title: unlockedReward ? 'Récompense prête chez Click’airouan' : '+1 Tampon ajouté',
-        body: unlockedReward
-          ? `${db.loyaltyConfig.rewardTitle} disponible au comptoir.`
-          : `${member.stamps}/${stampsReq} tampons · ${member.points} points.`,
-        url: '/',
-      });
+      stampDeliveryTasks.push(
+        sendWebPushBatch(memSubs, {
+          title: unlockedReward ? 'Récompense prête chez Click’airouan' : '+1 Tampon ajouté',
+          body: unlockedReward
+            ? `${db.loyaltyConfig.rewardTitle} disponible au comptoir.`
+            : `${member.stamps}/${stampsReq} tampons · ${member.points} points.`,
+          url: '/',
+        })
+      );
     }
-
     if (unlockedReward && member.email && member.notificationsEnabled !== false) {
-      dispatchMemberTemplateEmail(db, member, 'reward_ready').catch(() => {});
+      stampDeliveryTasks.push(dispatchMemberTemplateEmail(db, member, 'reward_ready'));
+    }
+    if (unlockedWeeklyGift && member.email && member.notificationsEnabled !== false) {
+      stampDeliveryTasks.push(dispatchMemberTemplateEmail(db, member, 'weekly_streak_7_gift'));
+    }
+    if (stampDeliveryTasks.length > 0) {
+      await Promise.allSettled(stampDeliveryTasks);
     }
 
     return {
