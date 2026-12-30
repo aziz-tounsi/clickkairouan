@@ -1547,6 +1547,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
     provider: 'none',
   });
   const [campaignTemplates, setCampaignTemplates] = useState<api.EmailCampaignTemplateMeta[]>([]);
+  const [selectedCampaignPhase, setSelectedCampaignPhase] = useState<string>('TOUTES');
   const [selectedTemplateKey, setSelectedTemplateKey] = useState<string>('auto');
   const [testingProximity, setTestingProximity] = useState(false);
   const [pushSubscriberCount, setPushSubscriberCount] = useState(0);
@@ -2725,39 +2726,50 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
               </p>
             )}
 
-            <AnimatePresence mode="wait" initial={false}>
-              {verifyingPin ? (
-                <motion.div
-                  key="pin-skeleton"
-                  initial={{ opacity: 0, filter: 'blur(4px)' }}
-                  animate={{ opacity: 1, filter: 'blur(0px)' }}
-                  exit={{ opacity: 0, filter: 'blur(4px)' }}
-                  className="space-y-2 py-1"
-                  aria-busy="true"
+            {verifyingPin ? (
+              <motion.div
+                key="pin-skeleton"
+                initial={{ opacity: 0.5, scale: 0.96 }}
+                animate={{ opacity: 1, scale: 1 }}
+                transition={{ duration: 0.16 }}
+                className="space-y-2 py-1"
+                aria-busy="true"
+              >
+                <div
+                  data-testid="admin-login-ios-spinner"
+                  className="h-12 w-full rounded-full bg-[#003F2F]/12 flex items-center justify-center gap-2.5 text-xs font-bold text-[#003F2F]"
                 >
-                  <div className="h-12 w-full rounded-full bg-[#003F2F]/18 animate-pulse flex items-center justify-center gap-2 text-xs font-bold text-[#003F2F]">
-                    <span className="w-2 h-2 rounded-full bg-[#003F2F] animate-bounce" />
-                    <span className="w-2 h-2 rounded-full bg-[#003F2F] animate-bounce [animation-delay:0.15s]" />
-                    <span className="w-2 h-2 rounded-full bg-[#003F2F] animate-bounce [animation-delay:0.3s]" />
-                  </div>
-                </motion.div>
-              ) : (
-                <motion.div
-                  key="pin-submit"
-                  initial={{ opacity: 0 }}
-                  animate={{ opacity: 1 }}
-                  exit={{ opacity: 0 }}
-                >
-                  <BouncyButton
-                    type="submit"
-                    className="w-full py-3.5 rounded-full bg-[#003F2F] text-[#DFAF71] font-bold text-sm shadow-lg shadow-[#003F2F]/25 flex items-center justify-center gap-2"
+                  <svg
+                    viewBox="0 0 24 24"
+                    className="w-5 h-5 text-[#003F2F] animate-spin [animation-duration:0.85s]"
+                    aria-label="Chargement"
                   >
-                    <Unlock className="w-4 h-4" />
-                    Déverrouiller l’administration
-                  </BouncyButton>
-                </motion.div>
-              )}
-            </AnimatePresence>
+                    {Array.from({ length: 12 }).map((_, i) => (
+                      <line
+                        key={i}
+                        x1="12"
+                        y1="2.5"
+                        x2="12"
+                        y2="6.3"
+                        stroke="currentColor"
+                        strokeWidth="2.1"
+                        strokeLinecap="round"
+                        transform={`rotate(${i * 30} 12 12)`}
+                        opacity={(i + 1) / 12}
+                      />
+                    ))}
+                  </svg>
+                </div>
+              </motion.div>
+            ) : (
+              <BouncyButton
+                type="submit"
+                className="w-full py-3.5 rounded-full bg-[#003F2F] text-[#DFAF71] font-bold text-sm shadow-lg shadow-[#003F2F]/25 flex items-center justify-center gap-2"
+              >
+                <Unlock className="w-4 h-4" />
+                Déverrouiller l’administration
+              </BouncyButton>
+            )}
           </form>
         </div>
       </motion.div>
@@ -3876,46 +3888,104 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                                   checked ? 'ring-2 ring-[#003F2F]/65 bg-[#F4F7F5]' : ''
                                 }`}
                               >
-                                <div className="flex items-start justify-between gap-2">
-                                  <div className="flex items-start gap-2.5 min-w-0">
-                                    <div className="pt-0.5">
-                                      <RowSelectCheckbox
-                                        checked={checked}
-                                        onToggle={() => toggleSelectionId(setSelectedOrderIds, ord.id)}
-                                        label={`Ticket #${ord.orderNumber}`}
-                                      />
-                                    </div>
-                                    <div className="min-w-0">
-                                      <span className="text-xs font-extrabold uppercase tracking-wider text-[#BC7E34]">
-                                        Ticket #{ord.orderNumber} ·{' '}
-                                        {ord.serviceMode === 'counter'
-                                          ? 'Comptoir'
-                                          : `Table ${ord.tableNumber}`}
+                                <div className="flex items-start justify-between gap-3">
+                                  <div className="flex items-center gap-2.5 min-w-0">
+                                    <RowSelectCheckbox
+                                      checked={checked}
+                                      onToggle={() => toggleSelectionId(setSelectedOrderIds, ord.id)}
+                                      label={`Ticket #${ord.orderNumber}`}
+                                    />
+                                    <div
+                                      data-testid="order-table-lockup"
+                                      className="flex items-center gap-2 min-w-0"
+                                    >
+                                      <span className="text-[40px] font-bold tracking-tighter text-[#003F2F] leading-none shrink-0">
+                                        {ord.serviceMode === 'counter' ? 'C·P' : ord.tableNumber}
                                       </span>
-                                      <div className="text-[11px] text-[#66706B]">
-                                        {new Date(ord.createdAt).toLocaleString('fr-FR')}
+                                      <span
+                                        data-testid="order-vertical-pill"
+                                        className="inline-flex items-center justify-center rounded-full bg-[#DFAF71] text-[#003F2F] text-[9px] font-bold uppercase tracking-wider px-1.5 py-2 shadow-sm shrink-0"
+                                        style={{
+                                          writingMode: 'vertical-rl',
+                                          transform: 'rotate(180deg)',
+                                        }}
+                                      >
+                                        {ord.serviceMode === 'counter' ? 'COMPTOIR' : 'TABLE'}
+                                      </span>
+                                      <div className="min-w-0 ps-0.5 leading-[1.04]">
+                                        <span className="block text-[15px] font-bold tracking-tight text-[#003F2F] truncate">
+                                          Ticket #{ord.orderNumber}
+                                        </span>
+                                        <span className="block text-[12px] font-normal text-[#3D5A40]/85 leading-[1.14] -mt-0.5 truncate">
+                                          {new Date(ord.createdAt).toLocaleString('fr-FR', {
+                                            day: '2-digit',
+                                            month: '2-digit',
+                                            hour: '2-digit',
+                                            minute: '2-digit',
+                                          })}
+                                        </span>
                                       </div>
                                     </div>
                                   </div>
-                                  <span className="text-lg font-extrabold text-[#003F2F] shrink-0">
+                                  <span className="text-lg font-extrabold text-[#003F2F] shrink-0 pt-1">
                                     {formatDT(ord.total, store.currency)}
                                   </span>
                                 </div>
 
-                                <div className="space-y-1 text-xs text-[#003F2F]/90 bg-[#003F2F]/4 rounded-2xl p-3">
-                                  {ord.items.map((it, idx) => (
-                                    <div
-                                      key={it.cartKey || `${ord.id}-${idx}`}
-                                      className="flex justify-between"
-                                    >
-                                      <span>
-                                        {it.quantity} × {it.name}
-                                        {Array.isArray(it.extras) && it.extras.length > 0
-                                          ? ` (+${it.extras.map((e) => e.name).join(', ')})`
-                                          : ''}
-                                      </span>
-                                    </div>
-                                  ))}
+                                <div className="space-y-2 text-xs text-[#003F2F]/90 bg-[#003F2F]/4 rounded-2xl p-3">
+                                  {ord.items.map((it, idx) => {
+                                    const menuMatch = optItems.find((m) => m.id === it.itemId);
+                                    const itemImg = it.image || menuMatch?.image || null;
+                                    const qty = Math.max(1, Number(it.quantity || 1));
+                                    return (
+                                      <div
+                                        key={it.cartKey || `${ord.id}-${idx}`}
+                                        className="flex items-center gap-2.5"
+                                      >
+                                        <div
+                                          data-testid="order-item-circles"
+                                          className="flex items-center -space-x-2.5 shrink-0"
+                                        >
+                                          <div
+                                            className="w-8 h-8 rounded-full border-2 border-[#F6F5F0] overflow-hidden shadow-xs bg-[#EADFD0] relative"
+                                            style={{ zIndex: 10 }}
+                                          >
+                                            <ShimmerImage
+                                              src={itemImg}
+                                              alt={it.name}
+                                              wrapperClassName="w-full h-full"
+                                              className="w-full h-full object-cover"
+                                              placeholderContent={
+                                                <span className="text-[10px] font-bold text-[#003F2F]/75">
+                                                  {it.name.slice(0, 2).toUpperCase()}
+                                                </span>
+                                              }
+                                            />
+                                          </div>
+                                          {qty > 1 && (
+                                            <div
+                                              data-testid="order-item-qty-circle"
+                                              className="w-8 h-8 rounded-full border-2 border-[#F6F5F0] bg-[#003F2F] text-[#DFAF71] flex items-center justify-center text-[10px] font-extrabold shadow-sm relative"
+                                              style={{ zIndex: 20 }}
+                                            >
+                                              ×{qty}
+                                            </div>
+                                          )}
+                                        </div>
+                                        <div className="min-w-0 flex-1">
+                                          <span className="font-semibold text-[#003F2F] block truncate">
+                                            {it.name}
+                                            {it.variantLabel ? ` · ${it.variantLabel}` : ''}
+                                          </span>
+                                          {Array.isArray(it.extras) && it.extras.length > 0 && (
+                                            <span className="text-[10px] text-[#66706B] block truncate">
+                                              +{it.extras.map((e) => e.name).join(', ')}
+                                            </span>
+                                          )}
+                                        </div>
+                                      </div>
+                                    );
+                                  })}
                                   {ord.note && (
                                     <div className="pt-1 text-[11px] italic text-[#6A1413]">
                                       Note : {ord.note}
@@ -4234,18 +4304,48 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                     </span>
                   }
                 >
-                  <div className="space-y-3">
-                    <div className="rounded-2xl bg-[#003F2F]/[0.04] border border-[#003F2F]/10 p-3 text-[11px] text-[#003F2F]/85 space-y-2">
+                  <div className="space-y-3" data-testid="admin-funnel-33-panel">
+                    <div className="rounded-2xl bg-[#003F2F]/[0.04] border border-[#003F2F]/10 p-3 text-[11px] text-[#003F2F]/85 space-y-2.5">
                       <div className="flex flex-wrap items-center justify-between gap-2">
                         <span className="font-bold text-[#003F2F]">
-                          Funnel de Rétention Automatique :
+                          Funnel Complet ({campaignTemplates.length || 33} E-mails · 5 Zones GPS) :
                         </span>
                         <span className="text-[10px] font-semibold text-[#66706B]">
-                          Cron auto · Kairouan GPS ({storeDraft.proximityRadiusMeters || 450}m)
+                          Kairouan Kasbah · {Number(storeDraft.latitude || 35.6793375).toFixed(4)},{' '}
+                          {Number(storeDraft.longitude || 10.0997969).toFixed(4)}
                         </span>
                       </div>
 
-                      <div className="flex flex-wrap gap-1.5">
+                      {/* Phase filter bar */}
+                      <div className="flex flex-wrap gap-1">
+                        {[
+                          'TOUTES',
+                          'Acquisition',
+                          'Welcome',
+                          'Transactionnels',
+                          'Abandon',
+                          'Post-achat',
+                          'Fidélité',
+                          'Campagnes',
+                          'Géolocalisation',
+                          'Rétention',
+                        ].map((phase) => (
+                          <button
+                            key={phase}
+                            type="button"
+                            onClick={() => setSelectedCampaignPhase(phase)}
+                            className={`px-2 py-1 rounded-full text-[9px] font-bold transition-all cursor-pointer ${
+                              selectedCampaignPhase === phase
+                                ? 'bg-[#BC7E34] text-white'
+                                : 'bg-white/75 text-[#003F2F]/75 border border-[#003F2F]/10'
+                            }`}
+                          >
+                            {phase}
+                          </button>
+                        ))}
+                      </div>
+
+                      <div className="flex flex-wrap gap-1.5 max-h-44 overflow-y-auto pr-1">
                         <button
                           type="button"
                           onClick={() => setSelectedTemplateKey('auto')}
@@ -4255,24 +4355,44 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                               : 'bg-white/90 text-[#003F2F] border border-[#003F2F]/15'
                           }`}
                         >
-                          Auto Smart (Rotation)
+                          Auto Smart (Rotation 33 flux)
                         </button>
-                        {campaignTemplates.map((tpl) => (
-                          <button
-                            key={tpl.key}
-                            type="button"
-                            onClick={() => setSelectedTemplateKey(tpl.key)}
-                            className={`px-2.5 py-1.5 rounded-full text-[10px] font-bold transition-all cursor-pointer ${
-                              selectedTemplateKey === tpl.key
-                                ? 'bg-[#003F2F] text-[#DFAF71] shadow-xs'
-                                : 'bg-white/90 text-[#003F2F] border border-[#003F2F]/15'
-                            }`}
-                          >
-                            {tpl.label}
-                          </button>
-                        ))}
+                        {campaignTemplates
+                          .filter(
+                            (tpl) =>
+                              selectedCampaignPhase === 'TOUTES' ||
+                              tpl.phase === selectedCampaignPhase
+                          )
+                          .map((tpl) => (
+                            <button
+                              key={tpl.key}
+                              type="button"
+                              data-testid="funnel-template-pill"
+                              onClick={() => setSelectedTemplateKey(tpl.key)}
+                              title={`${tpl.phase || ''} · ${tpl.cadence}`}
+                              className={`px-2.5 py-1.5 rounded-full text-[10px] font-bold transition-all cursor-pointer ${
+                                selectedTemplateKey === tpl.key
+                                  ? 'bg-[#003F2F] text-[#DFAF71] shadow-xs'
+                                  : 'bg-white/90 text-[#003F2F] border border-[#003F2F]/15'
+                              }`}
+                            >
+                              {tpl.label}
+                            </button>
+                          ))}
                       </div>
 
+                      {selectedTemplateKey !== 'auto' && (() => {
+                        const sel = campaignTemplates.find((t) => t.key === selectedTemplateKey);
+                        if (!sel) return null;
+                        return (
+                          <div className="rounded-xl bg-white/80 px-2.5 py-1.5 text-[10px] flex flex-wrap items-center justify-between gap-2 text-[#003F2F]">
+                            <span className="font-bold">
+                              {sel.phase} · {sel.badge}
+                            </span>
+                            <span className="text-[#66706B]">Déclencheur : {sel.cadence}</span>
+                          </div>
+                        );
+                      })()}
                     </div>
 
                     <div className="grid grid-cols-2 gap-2">
@@ -4302,7 +4422,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                           {runningCampaigns
                             ? 'Envoi...'
                             : selectedTemplateKey === 'auto'
-                            ? 'Campagne Auto'
+                            ? 'Lancer Funnel Auto'
                             : campaignTemplates.find((t) => t.key === selectedTemplateKey)?.label ||
                               selectedTemplateKey}
                         </span>
@@ -4319,13 +4439,13 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                           try {
                             const r = await api.reportMemberProximity({
                               memberId: targetMember.id,
-                              lat: Number(storeDraft.latitude || 35.6769),
-                              lng: Number(storeDraft.longitude || 10.0965),
+                              lat: Number(storeDraft.latitude || 35.6793375),
+                              lng: Number(storeDraft.longitude || 10.0997969),
                               forceTest: true,
                             });
                             await loadLoyalty();
                             showToast(
-                              `Proximité simulée (${targetMember.name}) : Push ${r.pushSent || 0} · E-mail ${
+                              `GPS Zone ${r.zone || 'A'} (${targetMember.name}) : Push ${r.pushSent || 0} · E-mail ${
                                 r.emailSent ? 'ENVOYÉ' : 'non'
                               }`
                             );
@@ -4339,9 +4459,51 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                       >
                         <MapPin className="w-3.5 h-3.5 text-[#BC7E34] shrink-0" />
                         <span className="truncate">
-                          {testingProximity ? 'GPS...' : 'Proximité GPS'}
+                          {testingProximity ? 'GPS...' : 'Proximité GPS (<500m)'}
                         </span>
                       </BouncyButton>
+                    </div>
+
+                    {/* 5 Geolocation Zones quick simulation strip */}
+                    <div className="flex flex-wrap gap-1.5 pt-0.5">
+                      {(
+                        [
+                          { zone: 'geo_zoneA_under500m', dist: 250, label: 'Zone A <500m' },
+                          { zone: 'geo_zoneB_500m_2km', dist: 1200, label: 'Zone B 500m–2km' },
+                          { zone: 'geo_zoneC_2km_5km', dist: 3400, label: 'Zone C 2–5km' },
+                          { zone: 'geo_zone_medina_tourist', dist: 850, label: 'Zone D Médina' },
+                          { zone: 'geo_zone_winback_far', dist: 8200, label: 'Zone E >5km' },
+                        ] as const
+                      ).map((z) => (
+                        <button
+                          key={z.zone}
+                          type="button"
+                          disabled={testingProximity || loyaltyMembers.length === 0}
+                          onClick={async () => {
+                            const targetMember =
+                              loyaltyMembers.find((m) => Boolean(m.email)) || loyaltyMembers[0];
+                            if (!targetMember) return;
+                            setTestingProximity(true);
+                            try {
+                              const r = await api.reportMemberProximity({
+                                memberId: targetMember.id,
+                                zoneOverride: z.zone,
+                                simulatedDistanceMeters: z.dist,
+                                forceTest: true,
+                              });
+                              await loadLoyalty();
+                              showToast(`${z.label} -> ${r.title || r.templateKey}`);
+                            } catch (err) {
+                              showFailure(err instanceof Error ? err.message : 'Erreur zone GPS');
+                            } finally {
+                              setTestingProximity(false);
+                            }
+                          }}
+                          className="px-2.5 py-1 rounded-full bg-white/80 text-[10px] font-bold text-[#003F2F] border border-[#003F2F]/12 hover:bg-[#DFAF71]/25 disabled:opacity-45"
+                        >
+                          {z.label}
+                        </button>
+                      ))}
                     </div>
 
                     <div className="pt-2 border-t border-[#003F2F]/10 space-y-2">
@@ -4633,6 +4795,21 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                             setLoyaltyCfg({ ...loyaltyCfg, rewardTitle: e.target.value })
                           }
                           placeholder="Ex: Café Signature Offert"
+                          className="w-full px-3.5 py-2.5 rounded-2xl glass-panel border border-[#003F2F]/22 focus:outline-none focus:border-[#003F2F]/60 text-sm"
+                        />
+                      </label>
+                      <label className="space-y-1 text-xs font-semibold text-[#003F2F] sm:col-span-2">
+                        Cadeau Défi 7/7 Hebdo (Série Régularité)
+                        <input
+                          type="text"
+                          value={
+                            loyaltyCfg.weeklyGiftTitle ??
+                            '1 Pâtisserie ou Espresso Offert (Défi 7/7)'
+                          }
+                          onChange={(e) =>
+                            setLoyaltyCfg({ ...loyaltyCfg, weeklyGiftTitle: e.target.value })
+                          }
+                          placeholder="Ex: 1 Pâtisserie ou Espresso Offert (Défi 7/7)"
                           className="w-full px-3.5 py-2.5 rounded-2xl glass-panel border border-[#003F2F]/22 focus:outline-none focus:border-[#003F2F]/60 text-sm"
                         />
                       </label>
@@ -5177,15 +5354,15 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                             Latitude GPS Café
                             <input
                               type="number"
-                              step="0.0001"
-                              value={storeDraft.latitude ?? 35.6769}
+                              step="0.0000001"
+                              value={storeDraft.latitude ?? 35.6793375}
                               onChange={(e) =>
                                 setStoreDraft({
                                   ...storeDraft,
-                                  latitude: Number(e.target.value) || 35.6769,
+                                  latitude: Number(e.target.value) || 35.6793375,
                                 })
                               }
-                              placeholder="35.6769"
+                              placeholder="35.6793375"
                               className="w-full min-w-0 px-3.5 py-2.5 rounded-2xl glass-panel border border-[#003F2F]/22 text-sm"
                             />
                           </label>
@@ -5193,15 +5370,15 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                             Longitude GPS Café
                             <input
                               type="number"
-                              step="0.0001"
-                              value={storeDraft.longitude ?? 10.0965}
+                              step="0.0000001"
+                              value={storeDraft.longitude ?? 10.0997969}
                               onChange={(e) =>
                                 setStoreDraft({
                                   ...storeDraft,
-                                  longitude: Number(e.target.value) || 10.0965,
+                                  longitude: Number(e.target.value) || 10.0997969,
                                 })
                               }
-                              placeholder="10.0965"
+                              placeholder="10.0997969"
                               className="w-full min-w-0 px-3.5 py-2.5 rounded-2xl glass-panel border border-[#003F2F]/22 text-sm"
                             />
                           </label>
@@ -5211,7 +5388,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                               type="text"
                               inputMode="numeric"
                               pattern="[0-9]*"
-                              value={String(storeDraft.proximityRadiusMeters ?? 450)}
+                              value={String(storeDraft.proximityRadiusMeters ?? 500)}
                               onChange={(e) => {
                                 const clean = onlyDigits(e.target.value);
                                 setStoreDraft({

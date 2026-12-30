@@ -1,6 +1,6 @@
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import { AnimatePresence, motion } from 'framer-motion';
-import { Check } from 'lucide-react';
+import { Check, Gift, X } from 'lucide-react';
 import initialMenuData from './data/initialMenu.json';
 import type {
   AppLang,
@@ -16,6 +16,7 @@ import type {
   StoreConfig,
 } from './types';
 import * as api from './services/menuApi';
+import { useT } from './i18n';
 import { SPRING_BOUNCY } from './components/Bouncy';
 import { HomeView } from './components/HomeView';
 import { BrowseView } from './components/BrowseView';
@@ -121,11 +122,43 @@ export function App() {
   const [justAwardedStamp, setJustAwardedStamp] = useState(false);
 
   // Utility Modals
+  const t = useT(lang);
   const [drawerOpen, setDrawerOpen] = useState(false);
   const [tablePickerOpen, setTablePickerOpen] = useState(false);
   const [wifiModalOpen, setWifiModalOpen] = useState(false);
   const [waiterModalOpen, setWaiterModalOpen] = useState(false);
   const [toast, setToast] = useState<string | null>(null);
+  const [popupOpen, setPopupOpen] = useState(false);
+  const [popupEmail, setPopupEmail] = useState('');
+  const [popupBusy, setPopupBusy] = useState(false);
+  const [popupError, setPopupError] = useState<string | null>(null);
+
+  useEffect(() => {
+    if (APP_MODE !== 'client' || initialLoading || loyaltyMember) {
+      setPopupOpen(false);
+      return;
+    }
+    try {
+      if (localStorage.getItem('ck_popup_dismissed_v1') === '1') return;
+    } catch {
+      // ignore
+    }
+    let fired = false;
+    const triggerPopup = () => {
+      if (fired) return;
+      fired = true;
+      setPopupOpen(true);
+    };
+    const timer = window.setTimeout(triggerPopup, 8500);
+    const onMouseLeave = (e: MouseEvent) => {
+      if (e.clientY <= 4) triggerPopup();
+    };
+    document.addEventListener('mouseleave', onMouseLeave);
+    return () => {
+      window.clearTimeout(timer);
+      document.removeEventListener('mouseleave', onMouseLeave);
+    };
+  }, [initialLoading, loyaltyMember]);
 
   useEffect(() => {
     try {
@@ -378,6 +411,25 @@ export function App() {
 
     setLastAddedItem(payload.item);
     showToast(`${payload.item.name} ajouté`);
+    if (loyaltyMember?.id) {
+      void api.trackMemberActivity({
+        memberId: loyaltyMember.id,
+        eventType: 'cart_add',
+        itemName: payload.item.name,
+        cartCount: cart.length + 1,
+      });
+    }
+  };
+
+  const handleSelectItem = (item: MenuItem) => {
+    setSelectedItem(item);
+    if (loyaltyMember?.id) {
+      void api.trackMemberActivity({
+        memberId: loyaltyMember.id,
+        eventType: 'browse',
+        itemName: item.name,
+      });
+    }
   };
 
   const quickAdd = (item: MenuItem) => {
@@ -492,7 +544,7 @@ export function App() {
                 latestOrder && latestOrder.status !== 'served' ? latestOrder : null
               }
               onToggleFavorite={toggleFavorite}
-              onSelectItem={setSelectedItem}
+              onSelectItem={handleSelectItem}
               onQuickAdd={quickAdd}
               onGoToBrowse={(catId, focusSearch) => {
                 if (catId) setActiveCategoryId(catId);
@@ -521,7 +573,7 @@ export function App() {
               cart={cart}
               favorites={favorites}
               onToggleFavorite={toggleFavorite}
-              onSelectItem={setSelectedItem}
+              onSelectItem={handleSelectItem}
               onQuickAdd={quickAdd}
               onQuickDecrement={quickDecrement}
               onBackHome={() => navigateTo('home')}
@@ -721,6 +773,104 @@ export function App() {
           )
         }
       />
+
+      {/* Non-blocking 8s / Exit-Intent Acquisition Popup (-10% + 1er Tampon) */}
+      <AnimatePresence>
+        {APP_MODE === 'client' &&
+          popupOpen &&
+          !loyaltyMember &&
+          (view === 'home' || view === 'browse') && (
+            <motion.div
+              data-testid="acquisition-popup-card"
+              initial={{ opacity: 0, y: 24, scale: 0.96 }}
+              animate={{ opacity: 1, y: 0, scale: 1 }}
+              exit={{ opacity: 0, y: 20, scale: 0.96 }}
+              transition={SPRING_BOUNCY}
+              className="fixed bottom-24 inset-x-4 sm:start-auto sm:end-6 sm:w-[360px] z-30 rounded-[26px] bg-[#003F2F] text-white p-4 shadow-2xl border border-[#DFAF71]/35 space-y-2.5"
+            >
+              <div className="flex items-start justify-between gap-2">
+                <div className="flex items-center gap-2">
+                  <div className="w-8 h-8 rounded-xl bg-[#DFAF71] text-[#003F2F] flex items-center justify-center shrink-0">
+                    <Gift className="w-4 h-4" />
+                  </div>
+                  <div className="min-w-0">
+                    <span className="block text-[9px] font-bold uppercase tracking-widest text-[#DFAF71]">
+                      {t.popupBadge}
+                    </span>
+                    <p className="text-xs font-extrabold leading-tight">{t.popupTitle}</p>
+                  </div>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setPopupOpen(false);
+                    try {
+                      localStorage.setItem('ck_popup_dismissed_v1', '1');
+                    } catch {
+                      // ignore
+                    }
+                  }}
+                  aria-label={t.popupDismiss}
+                  className="w-7 h-7 rounded-full bg-white/10 text-white/80 hover:bg-white/20 flex items-center justify-center shrink-0"
+                >
+                  <X className="w-3.5 h-3.5" />
+                </button>
+              </div>
+              <p className="text-[11px] text-white/80 leading-relaxed">{t.popupSubtitle}</p>
+              <form
+                onSubmit={async (e) => {
+                  e.preventDefault();
+                  const cleanEmail = popupEmail.trim();
+                  if (!cleanEmail || !cleanEmail.includes('@')) {
+                    setPopupError(t.authValidationNameEmail);
+                    return;
+                  }
+                  setPopupBusy(true);
+                  setPopupError(null);
+                  try {
+                    const res = await api.capturePopupLead({
+                      email: cleanEmail,
+                      localFavorites: Array.from(favorites),
+                    });
+                    setLoyaltyMember(res.member);
+                    setLoyaltyConfig(res.loyaltyConfig);
+                    setLoyaltyNotifications(res.notifications);
+                    api.saveLocalLoyaltyMember(res.member);
+                    setPopupOpen(false);
+                    try {
+                      localStorage.setItem('ck_popup_dismissed_v1', '1');
+                    } catch {
+                      // ignore
+                    }
+                    showToast(`${res.welcomeCode} · +1`);
+                  } catch (err) {
+                    setPopupError(err instanceof Error ? err.message : 'Erreur');
+                  } finally {
+                    setPopupBusy(false);
+                  }
+                }}
+                className="space-y-2"
+              >
+                <input
+                  type="email"
+                  required
+                  value={popupEmail}
+                  onChange={(e) => setPopupEmail(e.target.value)}
+                  placeholder={t.authEmailPlaceholder}
+                  className="w-full box-border rounded-full bg-white px-3.5 py-2 text-xs text-[#003F2F] placeholder:text-[#66706B] focus:outline-none"
+                />
+                {popupError && <p className="text-[10px] text-[#DFAF71]">{popupError}</p>}
+                <button
+                  type="submit"
+                  disabled={popupBusy}
+                  className="w-full py-2.5 px-4 rounded-full bg-[#DFAF71] text-[#003F2F] text-xs font-extrabold shadow-sm disabled:opacity-60"
+                >
+                  {popupBusy ? '...' : t.popupCta}
+                </button>
+              </form>
+            </motion.div>
+          )}
+      </AnimatePresence>
     </div>
   );
 }

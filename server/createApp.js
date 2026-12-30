@@ -41,9 +41,9 @@ const DEFAULT_STORE_EXTRAS = {
   developerName: 'Aziz Tounsi',
   developerUrl: 'https://aziz-tounsi.github.io/',
   weeklyHours: DEFAULT_WEEKLY_HOURS,
-  latitude: 35.6769,
-  longitude: 10.0965,
-  proximityRadiusMeters: 450,
+  latitude: 35.6793375,
+  longitude: 10.0997969,
+  proximityRadiusMeters: 500,
 };
 
 const DEFAULT_LOYALTY_CONFIG = {
@@ -55,6 +55,7 @@ const DEFAULT_LOYALTY_CONFIG = {
   minOrderForStamp: 3,
   rewardTitle: '1 Boisson Barista Offerte',
   birthdayGiftTitle: 'Crêpe ou Latte Offert pour votre Anniversaire',
+  weeklyGiftTitle: '1 Pâtisserie ou Espresso Offert (Défi 7/7)',
   birthdayWindowDays: 7,
   frequentVisitsThreshold: 3,
   welcomeBonusPoints: 50,
@@ -100,7 +101,14 @@ function verifyPassword(password, storedHash) {
 
 function sanitizeMember(m) {
   if (!m) return null;
-  const { passwordHash, pushSubscription: _ps, ...clean } = m;
+  const {
+    passwordHash,
+    resetCodeHash: _rch,
+    resetCodeExpiresAt: _rce,
+    _pendingResetCode: _prc,
+    pushSubscription: _ps,
+    ...clean
+  } = m;
   return {
     ...clean,
     hasPassword: Boolean(passwordHash),
@@ -131,6 +139,27 @@ function normalizeWeeklyCheckIns(member) {
     member.weekCheckIns = [false, false, false, false, false, false, false];
     member.weekStreak = 0;
   }
+}
+
+function awardWeeklyStreakGiftIfComplete(db, member) {
+  if ((member.weekStreak || 0) < 7) return false;
+  const wk = member.weekKey || getIsoWeekKey();
+  if (member.weekGiftAwardedKey === wk) return false;
+
+  member.weekGiftAwardedKey = wk;
+  member.freeRewardsAvailable = (member.freeRewardsAvailable || 0) + 1;
+  const weeklyGift =
+    db.loyaltyConfig?.weeklyGiftTitle || DEFAULT_LOYALTY_CONFIG.weeklyGiftTitle;
+  db.loyaltyNotifications.unshift({
+    id: `notif_week_gift_${member.id}_${wk}`,
+    memberId: member.id,
+    type: 'streak',
+    title: 'Défi 7/7 Complété : Cadeau Hebdo Débloqué',
+    message: `7 jours de suite validés cette semaine. Votre récompense offerte : ${weeklyGift}.`,
+    read: false,
+    createdAt: new Date().toISOString(),
+  });
+  return true;
 }
 
 // Cafe night-shift closes at 04:30 AM Africa/Tunis (permanent UTC+1, no DST)
@@ -455,15 +484,48 @@ function computeMemberSegments(members = [], cfg = DEFAULT_LOYALTY_CONFIG) {
 }
 
 const EMAIL_CAMPAIGN_TEMPLATES = [
-  { key: 'morning_espresso', label: 'Matin Espresso', badge: 'MATIN 07H–11H', cadence: 'Quotidien matin' },
-  { key: 'afternoon_matcha', label: 'Pause Matcha & Crêpes', badge: 'GOÛTER 14H–18H', cadence: 'Après-midi' },
-  { key: 'evening_lounge', label: 'Soirée Kasbah', badge: 'SOIRÉE 19H–23H', cadence: 'Soirée lounge' },
-  { key: 'weekend_brunch', label: 'Brunch Week-end', badge: 'WEEK-END', cadence: 'Sam & Dim' },
-  { key: 'streak_near', label: 'Proche Cadeau', badge: 'SÉRIE VIP', cadence: '8–9 tampons' },
-  { key: 'reward_ready', label: 'Boisson Offerte Prête', badge: 'CADEAU PRÊT', cadence: 'Dès déblocage' },
-  { key: 'birthday_vip', label: 'Anniversaire VIP', badge: 'ANNIVERSAIRE', cadence: 'J-7 à J-0' },
-  { key: 'winback_cold', label: 'Relance Inactifs', badge: 'RETOUR VIP', cadence: '10+ jours' },
-  { key: 'geofence_nearby', label: 'Proximité Café GPS', badge: 'À PROXIMITÉ', cadence: 'Dès approche < 450m' },
+  // Phase 1: Acquisition (#1 - #2)
+  { key: 'popup_offer_10', emailNumber: 1, phase: 'Acquisition', label: '#1 Pop-up -10% & 1er Tampon', badge: 'ACQUISITION · -10%', cadence: 'Dès capture 8s/exit' },
+  { key: 'signup_instant_card', emailNumber: 2, phase: 'Acquisition', label: '#2 Confirmation Carte Membre', badge: 'CARTE ACTIVÉE', cadence: 'Immédiat inscription' },
+  // Phase 2: Welcome Sequence E1-E5 (#3 - #7)
+  { key: 'welcome_e1_gift', emailNumber: 3, phase: 'Welcome', label: '#3 E1 : Cadeau & Carte Active', badge: 'BIENVENUE · J0', cadence: 'Jour 0' },
+  { key: 'welcome_e2_brand', emailNumber: 4, phase: 'Welcome', label: '#4 E2 : Savoir-faire Kairouan', badge: 'HISTOIRE · J+2', cadence: 'Jour +2' },
+  { key: 'welcome_e3_menu', emailNumber: 5, phase: 'Welcome', label: '#5 E3 : Best-sellers du Salon', badge: 'SÉLECTION · J+5', cadence: 'Jour +5' },
+  { key: 'welcome_e4_social', emailNumber: 6, phase: 'Welcome', label: '#6 E4 : Rituels des Habitués', badge: 'COMMUNAUTÉ · J+8', cadence: 'Jour +8' },
+  { key: 'welcome_e5_conversion', emailNumber: 7, phase: 'Welcome', label: '#7 E5 : Douce Invitation 1ère Pause', badge: 'INVITATION · J+12', cadence: 'Jour +12' },
+  // Phase 3: Transactionnels (#8 - #9)
+  { key: 'tx_order_confirm', emailNumber: 8, phase: 'Transactionnels', label: '#8 Confirmation Commande & Points', badge: 'TICKET VALIDÉ', cadence: 'Dès validation panier' },
+  { key: 'tx_password_reset', emailNumber: 9, phase: 'Transactionnels', label: '#9 Réinitialisation Mot de Passe', badge: 'SÉCURITÉ COMPTE', cadence: 'À la demande client' },
+  // Phase 4: Abandon (#10 - #13)
+  { key: 'abandon_browse_3h', emailNumber: 10, phase: 'Abandon', label: '#10 Rappel Navigation Menu', badge: 'COUP DE CŒUR · 3H', cadence: '3h après consultation' },
+  { key: 'abandon_cart_1h', emailNumber: 11, phase: 'Abandon', label: '#11 Panier en Attente · 1h', badge: 'PANIER · 1H', cadence: '1h après ajout' },
+  { key: 'abandon_cart_24h', emailNumber: 12, phase: 'Abandon', label: '#12 Panier · Statut Membre 24h', badge: 'STATUT · 24H', cadence: '24h après ajout' },
+  { key: 'abandon_cart_72h', emailNumber: 13, phase: 'Abandon', label: '#13 Panier · Douce Clôture 72h', badge: 'SANS PRESSION · 72H', cadence: '72h après ajout' },
+  // Phase 5: Post-achat (#14 - #16)
+  { key: 'post_j2_checkin', emailNumber: 14, phase: 'Post-achat', label: '#14 Post-achat J+2 · Dégustation', badge: 'SUIVI · J+2', cadence: '2j après commande' },
+  { key: 'post_j4_review', emailNumber: 15, phase: 'Post-achat', label: '#15 Post-achat J+4 · Avis Google', badge: 'AVIS KAIROUAN · J+4', cadence: '4j après commande' },
+  { key: 'post_j7_upsell', emailNumber: 16, phase: 'Post-achat', label: '#16 Post-achat J+7 · Accord Gourmand', badge: 'ACCORD CAFÉ · J+7', cadence: '7j après commande' },
+  // Phase 6: Fidélité & Tampons (#17 - #21)
+  { key: 'loyalty_stamp_1', emailNumber: 17, phase: 'Fidélité', label: '#17 1er Tampon : Carte Lancée', badge: '1ER TAMPON', cadence: 'Au 1er tampon' },
+  { key: 'loyalty_stamp_5', emailNumber: 18, phase: 'Fidélité', label: '#18 5/10 Tampons : Mi-Parcours', badge: '50% ACCOMPLIS', cadence: 'Au 5e tampon' },
+  { key: 'streak_near', emailNumber: 19, phase: 'Fidélité', label: '#19 Proche Cadeau (8–9/10)', badge: '80%+ ACCOMPLIS', cadence: '8–9 tampons' },
+  { key: 'reward_ready', emailNumber: 20, phase: 'Fidélité', label: '#20 10/10 : Boisson Offerte Acquise', badge: 'CADEAU ACQUIS', cadence: 'Dès 10/10 tampons' },
+  { key: 'weekly_streak_7_gift', emailNumber: 21, phase: 'Fidélité', label: '#21 Défi 7/7 Hebdo Débloqué', badge: 'SÉRIE 7/7', cadence: '7 jours complétés' },
+  // Phase 7: Campagnes Moments (#22 - #25)
+  { key: 'morning_espresso', emailNumber: 22, phase: 'Campagnes', label: '#22 Matin Espresso (07h–11h)', badge: 'MATIN 07H–11H', cadence: 'Quotidien matin' },
+  { key: 'afternoon_matcha', emailNumber: 23, phase: 'Campagnes', label: '#23 Pause Matcha & Crêpes (14h–18h)', badge: 'GOÛTER 14H–18H', cadence: 'Après-midi' },
+  { key: 'evening_lounge', emailNumber: 24, phase: 'Campagnes', label: '#24 Soirée Kasbah Lounge (19h–23h)', badge: 'SOIRÉE 19H–23H', cadence: 'Soirée lounge' },
+  { key: 'weekend_brunch', emailNumber: 25, phase: 'Campagnes', label: '#25 Brunch Week-end', badge: 'WEEK-END', cadence: 'Sam & Dim' },
+  // Phase 8: Géolocalisation 5 Zones (#26 - #30)
+  { key: 'geo_zoneA_under500m', emailNumber: 26, phase: 'Géolocalisation', label: '#26 Zone A : Rue Kasbah (< 500m)', badge: 'ZONE A < 500M', cadence: 'Approche immédiate' },
+  { key: 'geo_zoneB_500m_2km', emailNumber: 27, phase: 'Géolocalisation', label: '#27 Zone B : Quartier (500m–2km)', badge: 'ZONE B 500M–2KM', cadence: 'Proche centre-ville' },
+  { key: 'geo_zoneC_2km_5km', emailNumber: 28, phase: 'Géolocalisation', label: '#28 Zone C : Kairouan (2–5km)', badge: 'ZONE C 2–5KM', cadence: 'Ville Kairouan' },
+  { key: 'geo_zone_medina_tourist', emailNumber: 29, phase: 'Géolocalisation', label: '#29 Zone D : Visiteur Médina', badge: 'MÉDINA < 1.2KM', cadence: 'Nouveau visiteur' },
+  { key: 'geo_zone_winback_far', emailNumber: 30, phase: 'Géolocalisation', label: '#30 Zone E : Retour Distance (> 5km)', badge: 'ZONE E > 5KM', cadence: 'Hors zone Kairouan' },
+  // Phase 9: Rétention & VIP (#31 - #33)
+  { key: 'birthday_vip', emailNumber: 31, phase: 'Rétention', label: '#31 Anniversaire VIP (J-7 à J-0)', badge: 'ANNIVERSAIRE VIP', cadence: 'Semaine anniversaire' },
+  { key: 'winback_30d', emailNumber: 32, phase: 'Rétention', label: '#32 Inactif 30 Jours · Points Acquis', badge: 'RÉTENTION 30J', cadence: '10–45 jours' },
+  { key: 'winback_60d', emailNumber: 33, phase: 'Rétention', label: '#33 Inactif 60 Jours · Sans Pression', badge: 'RÉTENTION 60J', cadence: '45+ jours' },
 ];
 
 function getKairouanClock(nowDate = new Date()) {
@@ -495,16 +557,85 @@ function haversineMeters(lat1, lon1, lat2, lon2) {
   return 2 * R * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a));
 }
 
+function resolveGeoZoneTemplate(distanceMeters, member, store = {}) {
+  const baseRadius = Math.max(200, Number(store?.proximityRadiusMeters || 500));
+  if (distanceMeters <= Math.min(1200, baseRadius * 2.4) && (member.totalVisits || 0) <= 1 && distanceMeters > 500) {
+    return { zone: 'medina_visitor', templateKey: 'geo_zone_medina_tourist' };
+  }
+  if (distanceMeters <= Math.max(500, baseRadius)) {
+    return { zone: 'A_under500m', templateKey: 'geo_zoneA_under500m' };
+  }
+  if (distanceMeters <= 2000) {
+    return { zone: 'B_500m_2km', templateKey: 'geo_zoneB_500m_2km' };
+  }
+  if (distanceMeters <= 5000) {
+    return { zone: 'C_2km_5km', templateKey: 'geo_zoneC_2km_5km' };
+  }
+  return { zone: 'E_over5km', templateKey: 'geo_zone_winback_far' };
+}
+
 function pickAutoTemplateKey(member, cfg, clock = getKairouanClock()) {
   const stampsReq = Number(cfg?.stampsRequired || 10);
   const seg = classifyMemberSegment(member, cfg);
   const bday = getBirthdayStatus(member.birthday, cfg?.birthdayWindowDays);
-  if (bday.isBirthdayNear) return 'birthday_vip';
-  if ((member.freeRewardsAvailable || 0) > 0) return 'reward_ready';
-  if (seg.isNearReward && (member.stamps || 0) < stampsReq) return 'streak_near';
-  if (seg.isCold) return 'winback_cold';
+  const nowMs = Date.now();
 
-  // Rotate time-based and weekend highlights without repeating the last template
+  if (bday.isBirthdayNear) return 'birthday_vip';
+  if ((member.weekStreak || 0) >= 7 && member.lastTemplateKey !== 'weekly_streak_7_gift') {
+    return 'weekly_streak_7_gift';
+  }
+  if ((member.freeRewardsAvailable || 0) > 0) return 'reward_ready';
+
+  // Cart abandonment cascade (1h / 24h / 72h)
+  if ((member.cartPendingCount || 0) > 0 && member.lastCartAt) {
+    const hrsCart = (nowMs - new Date(member.lastCartAt).getTime()) / 3600000;
+    if (hrsCart >= 72 && member.lastTemplateKey !== 'abandon_cart_72h') return 'abandon_cart_72h';
+    if (hrsCart >= 24 && member.lastTemplateKey !== 'abandon_cart_24h') return 'abandon_cart_24h';
+    if (hrsCart >= 1 && member.lastTemplateKey !== 'abandon_cart_1h') return 'abandon_cart_1h';
+  }
+
+  // Browse abandonment (3h)
+  if (member.lastBrowseAt && (member.cartPendingCount || 0) === 0) {
+    const hrsBrowse = (nowMs - new Date(member.lastBrowseAt).getTime()) / 3600000;
+    if (hrsBrowse >= 3 && hrsBrowse <= 48 && member.lastTemplateKey !== 'abandon_browse_3h') {
+      return 'abandon_browse_3h';
+    }
+  }
+
+  if (seg.isNearReward && (member.stamps || 0) < stampsReq) return 'streak_near';
+  if ((member.stamps || 0) === 5 && member.lastTemplateKey !== 'loyalty_stamp_5') {
+    return 'loyalty_stamp_5';
+  }
+  if ((member.stamps || 0) === 1 && (member.totalVisits || 0) <= 1 && member.lastTemplateKey !== 'loyalty_stamp_1') {
+    return 'loyalty_stamp_1';
+  }
+
+  // Post-purchase J+2, J+4, J+7 for recent visitors
+  if ((member.totalVisits || 0) > 0) {
+    if (seg.daysSince >= 7 && seg.daysSince <= 9 && member.lastTemplateKey !== 'post_j7_upsell') {
+      return 'post_j7_upsell';
+    }
+    if (seg.daysSince >= 4 && seg.daysSince <= 6 && member.lastTemplateKey !== 'post_j4_review') {
+      return 'post_j4_review';
+    }
+    if (seg.daysSince >= 2 && seg.daysSince <= 3 && member.lastTemplateKey !== 'post_j2_checkin') {
+      return 'post_j2_checkin';
+    }
+  }
+
+  if (seg.daysSince >= 45) return 'winback_60d';
+  if (seg.isCold) return 'winback_30d';
+
+  // Welcome series for 0-visit members
+  if ((member.totalVisits || 0) === 0) {
+    const daysCreated = (nowMs - new Date(member.createdAt || nowMs).getTime()) / 86400000;
+    if (daysCreated >= 12) return 'welcome_e5_conversion';
+    if (daysCreated >= 8) return 'welcome_e4_social';
+    if (daysCreated >= 5) return 'welcome_e3_menu';
+    if (daysCreated >= 2) return 'welcome_e2_brand';
+    return 'welcome_e1_gift';
+  }
+
   const pool = [];
   if (clock.isWeekend) pool.push('weekend_brunch');
   if (clock.hour < 12) pool.push('morning_espresso', 'afternoon_matcha');
@@ -518,9 +649,10 @@ function composeCampaignMessage(
   templateKey,
   member,
   cfg,
-  _store,
+  store,
   clock = getKairouanClock(),
-  items = []
+  items = [],
+  context = {}
 ) {
   const stampsReq = Math.max(1, Number(cfg?.stampsRequired || 10));
   const stamps = Number(member.stamps || 0);
@@ -531,19 +663,212 @@ function composeCampaignMessage(
   const bday = getBirthdayStatus(member.birthday, cfg?.birthdayWindowDays);
   const seg = classifyMemberSegment(member, cfg);
   const rewardTitle = cfg?.rewardTitle || '1 Boisson Barista Offerte';
+  const weeklyGiftTitle =
+    cfg?.weeklyGiftTitle || DEFAULT_LOYALTY_CONFIG.weeklyGiftTitle;
+  const currency = store?.currency || 'DT';
   const favItem =
     Array.isArray(items) && Array.isArray(member.favorites)
       ? items.find((it) => member.favorites.includes(it.id))
       : null;
   const habitDrink = favItem ? `votre ${favItem.name} habituel` : 'votre boisson barista habituelle';
+  const viewedItemName = context.itemName || member.lastViewedItemName || habitDrink;
+  const welcomeCode = member.welcomeCode || 'BIENVENUE10';
+  const resetCode = context.resetCode || '482910';
+  const distanceMeters = Number.isFinite(context.distanceMeters) ? Math.round(context.distanceMeters) : 350;
 
   const builders = {
+    // Phase 1: Acquisition
+    popup_offer_10: () => ({
+      flowType: 'offer',
+      badgeTag: `ACQUISITION · CODE ${welcomeCode}`,
+      title: `Votre 1er tampon est déjà posé, ${firstName}`,
+      subject: `Votre 1er tampon + -10% chez Click’airouan`,
+      body: `Bonne nouvelle : votre carte fidélité commence déjà avec <strong>1 tampon rempli</strong> et votre code <strong>${welcomeCode} (-10%)</strong> prêt pour votre prochaine visite rue De La Kasbah. Aucune urgence — votre carte vous attend.`,
+      ctaLabel: 'Voir ma carte avec 1er tampon',
+    }),
+    signup_instant_card: () => ({
+      flowType: 'offer',
+      badgeTag: `CARTE #${member.cardNumber || '4821'}`,
+      title: `Bienvenue au salon, ${firstName}`,
+      subject: `Votre carte Click’airouan est prête (+${points} pts)`,
+      body: `Votre passe membre <strong>#${member.cardNumber}</strong> est actif avec <strong>+${points} points</strong> de bienvenue. Présentez simplement votre code QR au comptoir ou commandez depuis votre table.`,
+      ctaLabel: 'Ouvrir ma carte digitale',
+    }),
+
+    // Phase 2: Welcome Sequence E1-E5
+    welcome_e1_gift: () => ({
+      flowType: 'offer',
+      badgeTag: `BIENVENUE J0 · ${points} PTS`,
+      title: 'Votre première étape est déjà faite',
+      subject: `Votre passe VIP vous attend au bar, ${firstName}`,
+      body: `Avec vos <strong>${points} points</strong> initiaux, vous ne partez pas de zéro. À chaque commande dès ${cfg?.minOrderForStamp || 3} ${currency}, votre carte avance vers <strong>${rewardTitle}</strong>.`,
+      ctaLabel: 'Découvrir la carte',
+    }),
+    welcome_e2_brand: () => ({
+      flowType: 'offer',
+      badgeTag: 'NOTRE HISTOIRE · J+2',
+      title: 'Torréfaction lente, ambiance Kasbah',
+      subject: `Pourquoi les habitués reviennent rue De La Kasbah`,
+      body: `Chez Click’airouan, chaque espresso est réglé le matin et chaque crêpe est préparée à la minute. Votre carte <strong>${member.cardNumber}</strong> suit automatiquement vos visites sans rien demander.`,
+      ctaLabel: 'Explorer nos spécialités',
+    }),
+    welcome_e3_menu: () => ({
+      flowType: 'offer',
+      badgeTag: 'COUPS DE CŒUR · J+5',
+      title: 'Trois créations plébiscitées cette semaine',
+      subject: `Les favoris du bar en ce moment, ${firstName}`,
+      body: `Matcha cérémoniel glacé, Spanish Latte maison ou crêpe artisanale — choisissez ce qui vous attire aujourd’hui. Votre progression actuelle : <strong>${stamps}/${stampsReq} tampons</strong>.`,
+      ctaLabel: 'Consulter le menu',
+    }),
+    welcome_e4_social: () => ({
+      flowType: 'streak',
+      badgeTag: 'HABITUÉS · J+8',
+      title: 'Comment fonctionne le défi 7/7',
+      subject: `Le secret des membres réguliers, ${firstName}`,
+      body: `En plus de la carte 10 tampons, valider vos visites dans la semaine débloque <strong>${weeklyGiftTitle}</strong>. Rien d’imposé : vos points restent acquis sans limite de temps.`,
+      ctaLabel: 'Voir ma série hebdo',
+    }),
+    welcome_e5_conversion: () => ({
+      flowType: 'offer',
+      badgeTag: 'INVITATION · J+12',
+      title: `On vous garde une place calme, ${firstName}`,
+      subject: `Votre table vous attend quand vous voulez`,
+      body: `Vos <strong>${points} points</strong> et votre code <strong>${welcomeCode}</strong> sont toujours actifs. Passez prendre un café à votre rythme — mentionnez votre prénom au comptoir.`,
+      ctaLabel: 'Afficher mon QR membre',
+    }),
+
+    // Phase 3: Transactionnels
+    tx_order_confirm: () => {
+      const o = context.order;
+      const num = o?.orderNumber ? `#${o.orderNumber}` : '';
+      const totalStr = Number.isFinite(Number(o?.total)) ? `${Number(o.total).toFixed(2)} ${currency}` : '';
+      return {
+        flowType: 'stamp',
+        badgeTag: `TICKET ${num || 'CONFIRMÉ'}`,
+        title: `Commande ${num} transmise au bar`,
+        subject: `Ticket ${num} confirmé — Click’airouan`,
+        body: `Merci ${firstName} ! Votre commande ${num} ${totalStr ? `(<strong>${totalStr}</strong>) ` : ''}est prise en charge par nos baristas. Votre solde fidélité est désormais de <strong>${stamps}/${stampsReq} tampons</strong> et <strong>${points} points</strong>.`,
+        ctaLabel: 'Suivre ma commande',
+      };
+    },
+    tx_password_reset: () => ({
+      flowType: 'system',
+      badgeTag: 'SÉCURITÉ · CODE TEMPORAIRE',
+      title: 'Réinitialisation de votre mot de passe',
+      subject: `Code de sécurité Click’airouan : ${resetCode}`,
+      body: `Vous avez demandé un nouveau mot de passe pour votre compte Click’airouan. Saisissez ce code à 6 chiffres dans l’application : <strong style="font-size:18px;letter-spacing:3px">${resetCode}</strong>. Valable 30 minutes.`,
+      ctaLabel: 'Finaliser dans l’app',
+    }),
+
+    // Phase 4: Abandon
+    abandon_browse_3h: () => ({
+      flowType: 'offer',
+      badgeTag: `VOUS AVEZ REGARDÉ · ${pct}%`,
+      title: 'Ce café vous faisait envie tout à l’heure ?',
+      subject: `On a gardé un œil sur ${viewedItemName}, ${firstName}`,
+      body: `Vous consultiez <strong>${viewedItemName}</strong> sur la carte. À votre prochaine visite, cette commande ajoutera directement un tampon à votre carte (${stamps}/${stampsReq} · ${pct}% déjà accomplis).`,
+      ctaLabel: 'Revenir à la carte',
+    }),
+    abandon_cart_1h: () => ({
+      flowType: 'offer',
+      badgeTag: 'PANIER EN ATTENTE · 1H',
+      title: 'Votre sélection vous attend calmement',
+      subject: `Votre panier Click’airouan est toujours prêt`,
+      body: `Votre sélection avec <strong>${viewedItemName}</strong> est encore enregistrée sur votre téléphone. Si vous êtes installé en salle, envoyez-la en 1 glissement — elle compte déjà vers <strong>${rewardTitle}</strong>.`,
+      ctaLabel: 'Finaliser ma commande',
+    }),
+    abandon_cart_24h: () => ({
+      flowType: 'offer',
+      badgeTag: `STATUT MEMBRE · ${points} PTS`,
+      title: 'Vos points vous donnent une longueur d’avance',
+      subject: `À propos de votre commande d’hier, ${firstName}`,
+      body: `Avec vos <strong>${points} points</strong>, chaque pause rue De La Kasbah vous rapproche sans effort de <strong>${rewardTitle}</strong> (${stamps}/${stampsReq} tampons remplis). Aucune urgence, passez quand le moment est bon.`,
+      ctaLabel: 'Ouvrir mon panier',
+    }),
+    abandon_cart_72h: () => ({
+      flowType: 'offer',
+      badgeTag: 'INVITATION DOUCE · 72H',
+      title: 'Le comptoir reste ouvert à votre rythme',
+      subject: `Pas de pression — votre carte reste intacte, ${firstName}`,
+      body: `Vos <strong>${points} points</strong> et vos <strong>${stamps} tampons</strong> ne bougent pas. Quand vous aurez envie d’un café ou d’un moment calme à Kairouan, votre carte membre sera prête.`,
+      ctaLabel: 'Afficher mon QR',
+    }),
+
+    // Phase 5: Post-achat
+    post_j2_checkin: () => ({
+      flowType: 'offer',
+      badgeTag: 'SUIVI J+2',
+      title: 'Tout était à votre goût ?',
+      subject: `Votre avis compte pour nos baristas, ${firstName}`,
+      body: `Merci pour votre passage chez Click’airouan. Votre carte affiche maintenant <strong>${stamps}/${stampsReq} tampons</strong>. Une préférence sucre, glaçons ou lait végétal ? Indiquez-le en note sur votre prochaine commande.`,
+      ctaLabel: 'Voir ma carte fidélité',
+    }),
+    post_j4_review: () => ({
+      flowType: 'offer',
+      badgeTag: 'AVIS GOOGLE · J+4',
+      title: 'Un mot sur votre pause à Kairouan ?',
+      subject: `Partagez votre moment Click’airouan, ${firstName}`,
+      body: `Les habitués de la médina découvrent souvent le salon grâce à vos retours. Un court avis sur Google aide toute l’équipe — et votre solde reste à <strong>${points} points</strong>.`,
+      ctaLabel: 'Ouvrir l’espace membre',
+    }),
+    post_j7_upsell: () => ({
+      flowType: 'offer',
+      badgeTag: 'ACCORD GOURMAND · J+7',
+      title: `Et si vous goûtiez un nouvel accord avec ${habitDrink} ?`,
+      subject: `Notre suggestion barista pour vous, ${firstName}`,
+      body: `Cette semaine au bar, nos crêpes artisanales s’accordent à merveille avec <strong>${habitDrink}</strong>. Plus que <strong>${left} tampon(s)</strong> pour débloquer <strong>${rewardTitle}</strong>.`,
+      ctaLabel: 'Découvrir les accords',
+    }),
+
+    // Phase 6: Fidélité
+    loyalty_stamp_1: () => ({
+      flowType: 'stamp',
+      badgeTag: `1ER TAMPON · ${pct}%`,
+      title: 'Votre première étape est accomplie',
+      subject: `1er tampon validé sur votre carte, ${firstName}`,
+      body: `Vous avez déjà <strong>${stamps}/${stampsReq} tampons</strong> (${pct}%). Votre récompense finale <strong>${rewardTitle}</strong> vous attend sans aucune date d’expiration.`,
+      ctaLabel: 'Voir ma progression',
+    }),
+    loyalty_stamp_5: () => ({
+      flowType: 'streak',
+      badgeTag: `MI-PARCOURS · ${pct}%`,
+      title: `Déjà la moitié du chemin parcourue, ${firstName}`,
+      subject: `50% déjà remplis : plus que ${left} tampons`,
+      body: `<strong>${stamps} tampons acquis</strong>, ${left} à compléter. Vous êtes à mi-parcours vers votre <strong>${rewardTitle}</strong>. Vos points cumulés atteignent <strong>${points} pts</strong>.`,
+      ctaLabel: 'Consulter ma carte',
+    }),
+    streak_near: () => ({
+      flowType: 'streak',
+      badgeTag: `${pct}% ACCOMPLIS · VIP`,
+      title: `Vous avez fait ${pct}% du chemin`,
+      subject: `Plus que ${left} tampon(s) — ${firstName}`,
+      body: `<strong>${stamps} tampons remplis</strong>. Il ne reste que ${left} case${left > 1 ? 's' : ''}. Votre <strong>${rewardTitle}</strong> vous appartient presque déjà — aucune date limite.`,
+      ctaLabel: 'Réclamer ma récompense',
+    }),
+    reward_ready: () => ({
+      flowType: 'offer',
+      badgeTag: 'CADEAU ACQUIS · 10/10',
+      title: 'Elle vous appartient déjà',
+      subject: `Votre boisson offerte est à vous — ${firstName}`,
+      body: `Vous avez validé tous vos tampons : votre <strong>${rewardTitle}</strong> est désormais acquise et ne bouge plus. Passez quand vous voulez rue De La Kasbah et citez <strong>${firstName}</strong> au comptoir.`,
+      ctaLabel: 'Présenter mon QR',
+    }),
+    weekly_streak_7_gift: () => ({
+      flowType: 'streak',
+      badgeTag: 'DÉFI 7/7 COMPLÉTÉ',
+      title: `Série parfaite cette semaine, ${firstName}`,
+      subject: `7/7 jours validés : ${weeklyGiftTitle} débloqué`,
+      body: `Bravo ! Vous avez complété les <strong>7 jours de la Série Régularité</strong>. Nous avons crédité automatiquement <strong>${weeklyGiftTitle}</strong> sur votre carte membre.`,
+      ctaLabel: 'Récupérer mon cadeau 7/7',
+    }),
+
+    // Phase 7: Campagnes Horaires
     morning_espresso: () => ({
       flowType: 'offer',
       badgeTag: `STATUT HABITUÉ · ${points} PTS`,
       title: 'Pas pour tout le monde',
       subject: `Pas pour tout le monde — Click’airouan`,
-      body: `La nouvelle sélection de torréfaction est prête pour le salon. Mais avec vos <strong>${points} points</strong>, vous faites partie des premiers servis ce matin avant l’affluence. Demandez <strong>${habitDrink}</strong> et mentionnez simplement <strong>${firstName}</strong> au comptoir.`,
+      body: `La nouvelle sélection de torréfaction est prête pour le salon. Avec vos <strong>${points} points</strong>, vous faites partie des premiers servis ce matin avant l’affluence. Demandez <strong>${habitDrink}</strong> au comptoir.`,
       ctaLabel: 'Afficher ma carte VIP',
     }),
     afternoon_matcha: () => ({
@@ -551,7 +876,7 @@ function composeCampaignMessage(
       badgeTag: `CERCLE MATCHA · ${pct}%`,
       title: `Vous êtes à ${pct}% du chemin`,
       subject: `${pct}% déjà sur votre carte — ${firstName}`,
-      body: `<strong>${stamps} tampons remplis</strong>, ${left} à compléter. L’après-midi est calme rue De La Kasbah — passez déguster notre Matcha cérémoniel ou une crêpe chaude. Votre prochaine boisson vous appartient presque déjà.`,
+      body: `<strong>${stamps} tampons remplis</strong>, ${left} à compléter. L’après-midi est calme rue De La Kasbah — passez déguster notre Matcha cérémoniel ou une crêpe chaude.`,
       ctaLabel: 'Voir ma progression',
     }),
     evening_lounge: () => ({
@@ -559,7 +884,7 @@ function composeCampaignMessage(
       badgeTag: `SALON PRIVÉ · ${points} PTS`,
       title: 'On vous garde la machine chaude',
       subject: `Votre table ce soir, ${firstName}`,
-      body: `Vos <strong>${stamps}/${stampsReq} tampons</strong> et <strong>${points} points</strong> gardent votre statut d’habitué intact. Ce soir au salon, aucune promo bruyante — juste votre place réservée et ${habitDrink}. Mentionnez votre nom au bar.`,
+      body: `Vos <strong>${stamps}/${stampsReq} tampons</strong> et <strong>${points} points</strong> gardent votre statut d’habitué intact. Ce soir au salon, aucune promo bruyante — juste votre place réservée et ${habitDrink}.`,
       ctaLabel: 'Ouvrir ma carte VIP',
     }),
     weekend_brunch: () => ({
@@ -567,65 +892,119 @@ function composeCampaignMessage(
       badgeTag: `RITUEL WEEK-END · ${points} PTS`,
       title: 'Réservé aux habitués',
       subject: `Votre rituel week-end vous attend`,
-      body: `Nos membres réguliers savent que leur statut compte avant même de commander. Passez savourer un Breakfast ou jus frais pressé ce week-end — vos <strong>${stamps} tampons</strong> continuent d’avancer vers <strong>${rewardTitle}</strong>.`,
+      body: `Nos membres réguliers savent que leur statut compte avant même de commander. Passez savourer un Breakfast ou jus frais pressé ce week-end vers <strong>${rewardTitle}</strong>.`,
       ctaLabel: 'Voir ma carte Fidélité',
     }),
-    streak_near: () => ({
-      flowType: 'streak',
-      badgeTag: `${pct}% ACCOMPLIS · GOAL VIP`,
-      title: `Vous avez ${pct}% du chemin`,
-      subject: `Vous avez ${pct}% du chemin — ${firstName}`,
-      body: `<strong>${stamps} tampons remplis</strong>. ${left} vide${left > 1 ? 's' : ''}. La plupart des clients s’arrêtent juste avant la ligne d’arrivée, et la boisson gratuite reste théorique. Ne soyez pas la majorité : votre <strong>${rewardTitle}</strong> vous appartient déjà, en quelque sorte. Aucune date limite.`,
-      ctaLabel: 'Réclamer ma récompense',
-    }),
-    reward_ready: () => ({
+
+    // Phase 8: Géolocalisation 5 Zones
+    geo_zoneA_under500m: () => ({
       flowType: 'offer',
-      badgeTag: 'CADEAU ACQUIS',
-      title: 'Elle vous appartient déjà',
-      subject: `Votre boisson est à vous — ${firstName}`,
-      body: `Vous avez validé tous vos tampons — votre <strong>${rewardTitle}</strong> est désormais acquise et ne bouge plus. Passez quand vous voulez rue De La Kasbah et citez simplement <strong>${firstName}</strong> au comptoir.`,
-      ctaLabel: 'Présenter mon QR',
+      badgeTag: `ZONE A (< 500M) · ${distanceMeters}M`,
+      title: `À deux pas du comptoir (${distanceMeters}m)`,
+      subject: `Vous passez devant la porte, ${firstName}`,
+      body: `Vous êtes juste rue De La Kasbah (${distanceMeters}m). On vous prépare <strong>${habitDrink}</strong> ? ${(member.freeRewardsAvailable || 0) > 0 ? `Votre <strong>${rewardTitle}</strong> est acquise.` : `Vos <strong>${stamps}/${stampsReq} tampons</strong> n’attendent que vous.`}`,
+      ctaLabel: 'Présenter ma carte',
     }),
+    geo_zoneB_500m_2km: () => ({
+      flowType: 'offer',
+      badgeTag: `ZONE B (500M–2KM) · ${distanceMeters}M`,
+      title: 'Un café sur votre trajet à Kairouan ?',
+      subject: `Pause à 5 minutes de vous, ${firstName}`,
+      body: `Vous êtes dans le quartier (${(distanceMeters / 1000).toFixed(1)} km). Faites une escale fraîcheur ou espresso — chaque visite ajoute votre tampon du jour vers <strong>${weeklyGiftTitle}</strong>.`,
+      ctaLabel: 'Voir ma carte membre',
+    }),
+    geo_zoneC_2km_5km: () => ({
+      flowType: 'offer',
+      badgeTag: `ZONE C (2–5KM) · ${(distanceMeters / 1000).toFixed(1)}KM`,
+      title: 'Votre point de repère au cœur de Kairouan',
+      subject: `Vos ${points} points vous attendent rue De La Kasbah`,
+      body: `Si vous descendez en ville aujourd’hui, passez nous voir : vous avez déjà <strong>${pct}%</strong> de votre carte complétée et <strong>${points} points</strong> prêts au comptoir.`,
+      ctaLabel: 'Ouvrir l’itinéraire & carte',
+    }),
+    geo_zone_medina_tourist: () => ({
+      flowType: 'offer',
+      badgeTag: 'ZONE D · MÉDINA',
+      title: 'Bienvenue près de la Médina de Kairouan',
+      subject: `Faites une pause fraîcheur à Click’airouan`,
+      body: `Vous explorez les alentours de la Kasbah ? Le Wi-Fi haut débit, nos jus pressés et cafés spécialités vous attendent à quelques minutes à pied — avec <strong>1er tampon offert</strong>.`,
+      ctaLabel: 'Découvrir le salon',
+    }),
+    geo_zone_winback_far: () => ({
+      flowType: 'offer',
+      badgeTag: `ZONE E (> 5KM) · VIP`,
+      title: 'Nous gardons votre carte au chaud pour votre retour',
+      subject: `À votre prochain passage à Kairouan, ${firstName}`,
+      body: `Même loin du salon, vos <strong>${points} points</strong> et <strong>${stamps}/${stampsReq} tampons</strong> restent intacts à vie. Au plaisir de vous revoir pour <strong>${habitDrink}</strong>.`,
+      ctaLabel: 'Vérifier mon solde',
+    }),
+
+    // Phase 9: Rétention & Anniversaire
     birthday_vip: () => ({
       flowType: 'birthday',
       badgeTag: 'FAMILLE CLICK’AIROUAN',
       title: bday.isBirthdayToday ? `Pour votre journée, ${firstName}` : 'Votre cadeau vous attend',
       subject: `Pour votre journée, ${firstName}`,
-      body: `Votre fidélité fait vivre le salon. Pour marquer votre semaine d’anniversaire, <strong>${cfg?.birthdayGiftTitle || 'Crêpe ou Latte Offert'}</strong> vous est offert simplement parce que vous êtes des nôtres. Mentionnez votre prénom au barista.`,
+      body: `Votre fidélité fait vivre le salon. Pour marquer votre semaine d’anniversaire, <strong>${cfg?.birthdayGiftTitle || 'Crêpe ou Latte Offert'}</strong> vous est offert simplement parce que vous êtes des nôtres.`,
       ctaLabel: 'Récupérer mon cadeau',
     }),
-    winback_cold: () => ({
+    winback_30d: () => ({
       flowType: 'offer',
-      badgeTag: `STATUT VIP · ${points} PTS`,
+      badgeTag: `RÉTENTION 30J · ${points} PTS`,
       title: `Vos ${points} points dorment`,
       subject: `Vos ${points} points n’ont pas disparu`,
-      body: `Vos <strong>${points} points</strong> sont toujours sur votre carte (${stamps}/${stampsReq} tampons · ${seg.daysSince}j). Ils n’expirent pas — mais ils dorment. Passez cette semaine pour <strong>${habitDrink}</strong>. Pas une promotion : juste le café que vous preniez avant. Si vous ne venez pas, aucun problème — vos points restent là.`,
+      body: `Vos <strong>${points} points</strong> sont toujours sur votre carte (${stamps}/${stampsReq} tampons · ${seg.daysSince}j). Ils n’expirent jamais. Passez cette semaine pour <strong>${habitDrink}</strong> — aucun stress si ce n’est pas aujourd’hui.`,
       ctaLabel: 'Ouvrir ma carte VIP',
     }),
-    geofence_nearby: () => {
-      const slotHint =
-        clock.hour < 12
-          ? habitDrink
-          : clock.hour < 18
-          ? 'un matcha glacé ou une crêpe chaude'
-          : habitDrink;
-      const rewardLine =
-        (member.freeRewardsAvailable || 0) > 0
-          ? `Votre <strong>${rewardTitle}</strong> vous appartient déjà — mentionnez simplement <strong>${firstName}</strong> au bar.`
-          : `Vous avez déjà fait <strong>${pct}% du chemin</strong> (${stamps}/${stampsReq} tampons). Passez si l’envie vous prend — aucune date limite.`;
-      return {
-        flowType: 'offer',
-        badgeTag: `À PROXIMITÉ · ${pct}%`,
-        title: `${pct}% déjà sur votre carte`,
-        subject: `Vous passez tout près, ${firstName}`,
-        body: `Vous approchez de la rue De La Kasbah — on vous garde la machine chaude pour <strong>${slotHint}</strong>. ${rewardLine}`,
-        ctaLabel: 'Présenter ma carte',
-      };
-    },
+    winback_60d: () => ({
+      flowType: 'offer',
+      badgeTag: `RÉTENTION 60J · STATUT ACQUIS`,
+      title: 'Votre tasse vous attend toujours',
+      subject: `Toujours membre VIP chez Click’airouan, ${firstName}`,
+      body: `Cela fait un moment, mais votre statut d’habitué et vos <strong>${points} points</strong> restent intactes rue De La Kasbah. Revenez quand vous le souhaitez — zéro relance pressante.`,
+      ctaLabel: 'Afficher mon QR membre',
+    }),
   };
+
+  // Backward-compatible aliases
+  builders.geofence_nearby = builders.geo_zoneA_under500m;
+  builders.winback_cold = builders.winback_30d;
 
   const fn = builders[templateKey] || builders.morning_espresso;
   return { templateKey, ...fn() };
+}
+
+async function dispatchMemberTemplateEmail(db, member, templateKey, context = {}) {
+  const composed = composeCampaignMessage(
+    templateKey,
+    member,
+    db.loyaltyConfig,
+    db.store,
+    getKairouanClock(),
+    db.items,
+    context
+  );
+  const plainBody = composed.body.replace(/<[^>]+>/g, '');
+  const stampsReq = Math.max(1, Number(db.loyaltyConfig?.stampsRequired || 10));
+  let emailRes = { sent: false, reason: member?.email ? 'notifications_disabled' : 'no_email' };
+  if (member?.email && member.notificationsEnabled !== false) {
+    emailRes = await sendMarketingEmail({
+      to: member.email,
+      subject: composed.subject,
+      text: plainBody,
+      html: buildBrandedEmailHtml({
+        memberName: member.name,
+        cardNumber: member.cardNumber,
+        stamps: member.stamps,
+        stampsRequired: stampsReq,
+        points: member.points,
+        title: composed.title,
+        body: composed.body,
+        badgeTag: composed.badgeTag,
+        ctaLabel: composed.ctaLabel,
+      }),
+    });
+  }
+  return { composed, plainBody, emailRes };
 }
 
 function normalizeDb(raw = {}) {
@@ -639,6 +1018,16 @@ function normalizeDb(raw = {}) {
   };
   if (store.address === 'Kairouan, Tunisie') {
     store.address = 'Rue De La Kasbah, Kairouan';
+  }
+  const latNum = Number(store.latitude);
+  const lngNum = Number(store.longitude);
+  if (
+    !Number.isFinite(latNum) ||
+    !Number.isFinite(lngNum) ||
+    (Math.abs(latNum - 35.6769) < 0.0005 && Math.abs(lngNum - 10.0965) < 0.0005)
+  ) {
+    store.latitude = DEFAULT_STORE_EXTRAS.latitude;
+    store.longitude = DEFAULT_STORE_EXTRAS.longitude;
   }
   return {
     store,
@@ -1828,12 +2217,39 @@ export function createApiApp({ loadDb, saveDb, handleUpload, storageMode = 'pers
 
         member.weekCheckIns[getMon0DayIndex()] = true;
         member.weekStreak = member.weekCheckIns.filter(Boolean).length;
+        const unlockedWeeklyGift = awardWeeklyStreakGiftIfComplete(db, member);
         member.totalVisits = (member.totalVisits || 0) + 1;
         member.lastVisitAt = new Date().toISOString();
+        member.cartPendingCount = 0;
+        member.lastCartAt = null;
         db.loyaltyMembers[mIdx] = member;
         order.loyaltyAwarded = true;
         ensureSmartAlertsForMember(db, member);
-        loyaltyAwarded = { pointsEarned, stampAdded, unlockedReward, member: sanitizeMember(member) };
+        loyaltyAwarded = {
+          pointsEarned,
+          stampAdded,
+          unlockedReward,
+          unlockedWeeklyGift,
+          member: sanitizeMember(member),
+        };
+
+        if (member.email && member.notificationsEnabled !== false) {
+          dispatchMemberTemplateEmail(db, member, 'tx_order_confirm', { order }).catch(() => {});
+          if (unlockedReward) {
+            dispatchMemberTemplateEmail(db, member, 'reward_ready').catch(() => {});
+          } else if (stampAdded > 0) {
+            if (member.stamps === 1 && member.totalVisits <= 2) {
+              dispatchMemberTemplateEmail(db, member, 'loyalty_stamp_1').catch(() => {});
+            } else if (member.stamps === 5) {
+              dispatchMemberTemplateEmail(db, member, 'loyalty_stamp_5').catch(() => {});
+            } else if (member.stamps >= Math.max(1, stampsReq - 2)) {
+              dispatchMemberTemplateEmail(db, member, 'streak_near').catch(() => {});
+            }
+          }
+          if (unlockedWeeklyGift) {
+            dispatchMemberTemplateEmail(db, member, 'weekly_streak_7_gift').catch(() => {});
+          }
+        }
       }
     }
 
@@ -2161,21 +2577,7 @@ export function createApiApp({ loadDb, saveDb, handleUpload, storageMode = 'pers
     await saveDb(db);
 
     if (isNew && member.email && member.notificationsEnabled !== false) {
-      const cfg = db.loyaltyConfig;
-      sendMarketingEmail({
-        to: member.email,
-        subject: `Bienvenue chez Click’airouan — Carte #${member.cardNumber}`,
-        text: `Bienvenue ${member.name} ! Votre carte ${member.cardNumber} est active avec ${member.points} points offerts.`,
-        html: buildBrandedEmailHtml({
-          memberName: member.name,
-          cardNumber: member.cardNumber,
-          stamps: member.stamps,
-          stampsRequired: cfg.stampsRequired,
-          points: member.points,
-          title: 'Bienvenue au Club',
-          body: `Votre carte fidélité digitale est activée avec <strong>+${member.points} points</strong> de bienvenue. À chaque commande sur place, collectez des tampons pour obtenir : <strong>${cfg.rewardTitle}</strong>.`,
-        }),
-      }).catch(() => {});
+      dispatchMemberTemplateEmail(db, member, 'signup_instant_card').catch(() => {});
     }
 
     const notifications = db.loyaltyNotifications.filter(
@@ -2188,6 +2590,175 @@ export function createApiApp({ loadDb, saveDb, handleUpload, storageMode = 'pers
       birthdayStatus,
       isNew,
     });
+  });
+
+  // --- Popup 10% + 1st Stamp Acquisition Capture (Flow #1) ---
+  app.post('/api/loyalty/popup-capture', async (req, res) => {
+    const db = normalizeDb(await loadDb());
+    const email = String(req.body?.email || '').trim().toLowerCase();
+    const name = String(req.body?.name || '').trim();
+    const localFavorites = Array.isArray(req.body?.localFavorites)
+      ? req.body.localFavorites.map(String)
+      : [];
+    if (!email || !email.includes('@')) {
+      return res.status(400).json({ error: 'Adresse e-mail valide requise.' });
+    }
+
+    const nowIso = new Date().toISOString();
+    let member = db.loyaltyMembers.find((m) => m.email.toLowerCase() === email);
+    let isNew = false;
+
+    if (!member) {
+      isNew = true;
+      member = {
+        id: `mem_${Date.now()}`,
+        name: name || email.split('@')[0],
+        email,
+        cardNumber: generateCardNumber(),
+        points: Number(db.loyaltyConfig.welcomeBonusPoints || 50),
+        stamps: 1, // First stamp already gifted by acquisition flow
+        freeRewardsAvailable: 0,
+        welcomeCode: 'BIENVENUE10',
+        weekCheckIns: [false, false, false, false, false, false, false],
+        weekKey: getIsoWeekKey(),
+        weekStreak: 0,
+        totalVisits: 0,
+        favorites: Array.from(new Set(localFavorites)),
+        provider: 'email',
+        notificationsEnabled: true,
+        lastTemplateKey: 'popup_offer_10',
+        lastVisitAt: nowIso,
+        createdAt: nowIso,
+      };
+      db.loyaltyMembers.unshift(member);
+      db.loyaltyNotifications.unshift({
+        id: `notif_popup_${member.id}`,
+        memberId: member.id,
+        type: 'stamp',
+        title: '1er tampon + code BIENVENUE10 activés',
+        message: 'Votre carte démarre déjà avec 1 tampon offert et -10% sur votre prochaine pause.',
+        read: false,
+        createdAt: nowIso,
+      });
+    } else {
+      normalizeWeeklyCheckIns(member);
+      if (!member.welcomeCode) member.welcomeCode = 'BIENVENUE10';
+      if ((member.stamps || 0) === 0 && (member.totalVisits || 0) === 0) {
+        member.stamps = 1;
+      }
+      member.favorites = Array.from(new Set([...(member.favorites || []), ...localFavorites]));
+      member.lastVisitAt = nowIso;
+    }
+
+    const birthdayStatus = ensureSmartAlertsForMember(db, member);
+    db.loyaltyNotifications = db.loyaltyNotifications.slice(0, 200);
+    await saveDb(db);
+
+    if (member.email && member.notificationsEnabled !== false) {
+      dispatchMemberTemplateEmail(db, member, 'popup_offer_10').catch(() => {});
+    }
+
+    const notifications = db.loyaltyNotifications.filter(
+      (n) => n.memberId === member.id || n.memberId === 'all'
+    );
+    res.status(isNew ? 201 : 200).json({
+      member: sanitizeMember(member),
+      loyaltyConfig: db.loyaltyConfig,
+      notifications,
+      birthdayStatus,
+      welcomeCode: member.welcomeCode || 'BIENVENUE10',
+      isNew,
+    });
+  });
+
+  // --- Member Browse & Cart Abandonment Telemetry (Flows #10 - #13) ---
+  app.post('/api/loyalty/activity', async (req, res) => {
+    const db = normalizeDb(await loadDb());
+    const memberId = String(req.body?.memberId || '').trim();
+    if (!memberId) return res.json({ ok: true, ignored: true });
+    const idx = db.loyaltyMembers.findIndex((m) => m.id === memberId);
+    if (idx === -1) return res.json({ ok: true, ignored: true });
+
+    const eventType = String(req.body?.eventType || 'browse');
+    const itemName = req.body?.itemName ? String(req.body.itemName).slice(0, 80) : undefined;
+    const cartCount = Number(req.body?.cartCount);
+    const nowIso = new Date().toISOString();
+    const member = { ...db.loyaltyMembers[idx] };
+
+    if (itemName) member.lastViewedItemName = itemName;
+    if (eventType === 'browse') {
+      member.lastBrowseAt = nowIso;
+    } else if (eventType === 'cart_add') {
+      member.lastCartAt = nowIso;
+      member.cartPendingCount = Number.isFinite(cartCount) ? Math.max(1, cartCount) : 1;
+    } else if (eventType === 'cart_clear') {
+      member.cartPendingCount = 0;
+      member.lastCartAt = null;
+    }
+    db.loyaltyMembers[idx] = member;
+    await saveDb(db);
+    res.json({ ok: true });
+  });
+
+  // --- Password Reset Request & Confirm (Flow #9) ---
+  app.post('/api/loyalty/password-reset-request', async (req, res) => {
+    const db = normalizeDb(await loadDb());
+    const email = String(req.body?.email || '').trim().toLowerCase();
+    if (!email || !email.includes('@')) {
+      return res.status(400).json({ error: 'Adresse e-mail valide requise.' });
+    }
+    const idx = db.loyaltyMembers.findIndex((m) => m.email.toLowerCase() === email);
+    if (idx === -1) {
+      return res.status(404).json({ error: 'Aucun compte associé à cet e-mail.' });
+    }
+    const code = String(Math.floor(100000 + Math.random() * 900000));
+    const member = {
+      ...db.loyaltyMembers[idx],
+      resetCodeHash: hashPassword(code),
+      resetCodeExpiresAt: new Date(Date.now() + 30 * 60 * 1000).toISOString(),
+    };
+    db.loyaltyMembers[idx] = member;
+    await saveDb(db);
+
+    const { emailRes } = await dispatchMemberTemplateEmail(db, member, 'tx_password_reset', {
+      resetCode: code,
+    });
+    res.json({
+      ok: true,
+      sent: Boolean(emailRes?.sent),
+      reason: emailRes?.reason || (emailRes?.sent ? 'ok' : 'email_not_configured'),
+    });
+  });
+
+  app.post('/api/loyalty/password-reset-confirm', async (req, res) => {
+    const db = normalizeDb(await loadDb());
+    const email = String(req.body?.email || '').trim().toLowerCase();
+    const code = String(req.body?.code || '').trim();
+    const newPassword = String(req.body?.newPassword || '');
+    if (!email || !code || newPassword.length < 4) {
+      return res.status(400).json({
+        error: 'E-mail, code à 6 chiffres et mot de passe (4+ caractères) requis.',
+      });
+    }
+    const idx = db.loyaltyMembers.findIndex((m) => m.email.toLowerCase() === email);
+    if (idx === -1) {
+      return res.status(404).json({ error: 'Compte introuvable.' });
+    }
+    const member = { ...db.loyaltyMembers[idx] };
+    if (
+      !member.resetCodeHash ||
+      !member.resetCodeExpiresAt ||
+      new Date(member.resetCodeExpiresAt).getTime() < Date.now() ||
+      !verifyPassword(code, member.resetCodeHash)
+    ) {
+      return res.status(400).json({ error: 'Code invalide ou expiré.' });
+    }
+    member.passwordHash = hashPassword(newPassword);
+    delete member.resetCodeHash;
+    delete member.resetCodeExpiresAt;
+    db.loyaltyMembers[idx] = member;
+    await saveDb(db);
+    res.json({ ok: true, member: sanitizeMember(member) });
   });
 
   app.get('/api/loyalty/member/:id', async (req, res) => {
@@ -2300,6 +2871,7 @@ export function createApiApp({ loadDb, saveDb, handleUpload, storageMode = 'pers
       }
       member.weekCheckIns[getMon0DayIndex()] = true;
       member.weekStreak = member.weekCheckIns.filter(Boolean).length;
+      const unlockedWeeklyGift = awardWeeklyStreakGiftIfComplete(db, member);
       if (addStamps > 0) {
         member.totalVisits = (member.totalVisits || 0) + 1;
       }
@@ -2318,6 +2890,10 @@ export function createApiApp({ loadDb, saveDb, handleUpload, storageMode = 'pers
         read: false,
         createdAt: new Date().toISOString(),
       });
+
+      if (unlockedWeeklyGift && member.email && member.notificationsEnabled !== false) {
+        dispatchMemberTemplateEmail(db, member, 'weekly_streak_7_gift').catch(() => {});
+      }
     }
 
     db.loyaltyMembers[idx] = member;
@@ -2338,23 +2914,15 @@ export function createApiApp({ loadDb, saveDb, handleUpload, storageMode = 'pers
     }
 
     if (unlockedReward && member.email && member.notificationsEnabled !== false) {
-      sendMarketingEmail({
-        to: member.email,
-        subject: `Carte complète : ${db.loyaltyConfig.rewardTitle}`,
-        text: `Félicitations ${member.name} ! Vous avez débloqué : ${db.loyaltyConfig.rewardTitle}. Présentez votre code QR au comptoir.`,
-        html: buildBrandedEmailHtml({
-          memberName: member.name,
-          cardNumber: member.cardNumber,
-          stamps: member.stamps,
-          stampsRequired: stampsReq,
-          points: member.points,
-          title: 'Boisson Offerte Débloquée',
-          body: `Votre fidélité est récompensée : vous venez de débloquer <strong>${db.loyaltyConfig.rewardTitle}</strong>. Présentez votre QR code Click’airouan au comptoir lors de votre prochaine visite.`,
-        }),
-      }).catch(() => {});
+      dispatchMemberTemplateEmail(db, member, 'reward_ready').catch(() => {});
     }
 
-    return { member: sanitizeMember(member), loyaltyConfig: db.loyaltyConfig, unlockedReward };
+    return {
+      member: sanitizeMember(member),
+      loyaltyConfig: db.loyaltyConfig,
+      unlockedReward,
+      unlockedWeeklyGift: member.weekGiftAwardedKey === member.weekKey && member.weekStreak >= 7,
+    };
   }
 
   app.post('/api/loyalty/stamp', async (req, res) => {
@@ -2598,6 +3166,7 @@ export function createApiApp({ loadDb, saveDb, handleUpload, storageMode = 'pers
     const lat = Number(req.body?.lat);
     const lng = Number(req.body?.lng);
     const forceTest = Boolean(req.body?.forceTest);
+    const zoneOverride = req.body?.zoneOverride ? String(req.body.zoneOverride) : null;
 
     if (!memberId) {
       return res.status(400).json({ ok: false, error: 'memberId requis.' });
@@ -2624,11 +3193,14 @@ export function createApiApp({ loadDb, saveDb, handleUpload, storageMode = 'pers
       return res.status(400).json({ ok: false, error: 'Coordonnées GPS lat/lng requises.' });
     }
 
-    const distanceMeters = hasCoords
+    const distanceMeters = Number.isFinite(Number(req.body?.simulatedDistanceMeters))
+      ? Math.max(0, Math.round(Number(req.body.simulatedDistanceMeters)))
+      : hasCoords
       ? Math.round(haversineMeters(lat, lng, storeLat, storeLng))
-      : 0;
+      : 220;
 
-    if (!forceTest && distanceMeters > radiusMeters) {
+    const seg = classifyMemberSegment(member, db.loyaltyConfig);
+    if (!forceTest && distanceMeters > 5000 && seg.daysSince < 7) {
       return res.json({
         ok: true,
         triggered: false,
@@ -2650,21 +3222,27 @@ export function createApiApp({ loadDb, saveDb, handleUpload, storageMode = 'pers
       });
     }
 
-    const cfg = db.loyaltyConfig;
-    const stampsReq = Number(cfg.stampsRequired || 10);
-    const composed = composeCampaignMessage(
-      'geofence_nearby',
-      member,
-      cfg,
-      db.store,
-      getKairouanClock(),
-      db.items
-    );
-    const plainBody = composed.body.replace(/<[^>]+>/g, '');
+    const zoneOverrideMap = {
+      geo_zoneA_under500m: { zone: 'A_under500m', templateKey: 'geo_zoneA_under500m' },
+      geo_zoneB_500m_2km: { zone: 'B_500m_2km', templateKey: 'geo_zoneB_500m_2km' },
+      geo_zoneC_2km_5km: { zone: 'C_2km_5km', templateKey: 'geo_zoneC_2km_5km' },
+      geo_zone_medina_tourist: { zone: 'medina_visitor', templateKey: 'geo_zone_medina_tourist' },
+      geo_zone_winback_far: { zone: 'E_over5km', templateKey: 'geo_zone_winback_far' },
+    };
+    const resolved =
+      (zoneOverride && zoneOverrideMap[zoneOverride]) ||
+      resolveGeoZoneTemplate(distanceMeters, member, db.store);
 
     member.lastProximityAt = new Date().toISOString();
-    member.lastTemplateKey = 'geofence_nearby';
+    member.lastTemplateKey = resolved.templateKey;
     db.loyaltyMembers[idx] = member;
+
+    const { composed, plainBody, emailRes } = await dispatchMemberTemplateEmail(
+      db,
+      member,
+      resolved.templateKey,
+      { distanceMeters }
+    );
 
     db.loyaltyNotifications.unshift({
       id: `notif_prox_${Date.now()}`,
@@ -2686,38 +3264,16 @@ export function createApiApp({ loadDb, saveDb, handleUpload, storageMode = 'pers
         ? await sendWebPushBatch(subs, { title: composed.title, body: plainBody, url: '/' })
         : 0;
 
-    let emailSent = false;
-    let emailReason = 'no_email';
-    if (member.email) {
-      const er = await sendMarketingEmail({
-        to: member.email,
-        subject: composed.subject,
-        text: plainBody,
-        html: buildBrandedEmailHtml({
-          memberName: member.name,
-          cardNumber: member.cardNumber,
-          stamps: member.stamps,
-          stampsRequired: stampsReq,
-          points: member.points,
-          title: composed.title,
-          body: composed.body,
-          badgeTag: composed.badgeTag,
-          ctaLabel: composed.ctaLabel,
-        }),
-      });
-      emailSent = Boolean(er.sent);
-      emailReason = er.reason || (emailSent ? 'ok' : 'failed');
-    }
-
     res.json({
       ok: true,
       triggered: true,
+      zone: resolved.zone,
       distanceMeters,
       radiusMeters,
       pushSent,
-      emailSent,
-      emailReason,
-      templateKey: 'geofence_nearby',
+      emailSent: Boolean(emailRes?.sent),
+      emailReason: emailRes?.reason || (emailRes?.sent ? 'ok' : 'no_email'),
+      templateKey: resolved.templateKey,
       title: composed.title,
       message: plainBody,
     });

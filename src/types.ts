@@ -51,6 +51,7 @@ export interface LoyaltyConfig {
   minOrderForStamp?: number;
   rewardTitle: string;
   birthdayGiftTitle: string;
+  weeklyGiftTitle?: string;
   birthdayWindowDays: number;
   frequentVisitsThreshold: number;
   welcomeBonusPoints: number;
@@ -70,6 +71,8 @@ export interface LoyaltyMember {
   weekCheckIns: boolean[];
   weekKey?: string;
   weekStreak: number;
+  weekGiftAwardedKey?: string;
+  welcomeCode?: string;
   totalVisits: number;
   favorites: string[];
   provider: 'email' | 'google' | 'apple';

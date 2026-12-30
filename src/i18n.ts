@@ -70,13 +70,20 @@ export interface Translations {
   authAppleBtn: string;
   authOrEmail: string;
   authFullName: string;
+  authFullNamePlaceholder: string;
   authEmail: string;
+  authEmailPlaceholder: string;
   authPhoneOptional: string;
   authBirthDate: string;
   authBirthHint: string;
   authSubmitLogin: string;
   authSubmitRegister: string;
-  authPushBenefit: string;
+  authForgotPasswordBtn: string;
+  authResetTitle: string;
+  authResetSendCode: string;
+  authResetCodePlaceholder: string;
+  authResetNewPassPlaceholder: string;
+  authResetConfirmBtn: string;
   authValidationNameEmail: string;
   authSignedInToast: (name: string) => string;
 
@@ -202,9 +209,16 @@ export interface Translations {
   walletCardBirthdaySub: string;
   walletCardStreakTitle: string;
   walletCardStreakSub: string;
+  walletWeeklyGiftLabel: (gift: string) => string;
+  walletWeeklyGiftUnlocked: (gift: string) => string;
   walletCardStampTitle: string;
   walletCardStampSub: string;
   walletEditProfileBtn: string;
+  popupBadge: string;
+  popupTitle: string;
+  popupSubtitle: string;
+  popupCta: string;
+  popupDismiss: string;
   developedBy: string;
 }
 
@@ -281,13 +295,20 @@ export const TRANSLATIONS: Record<AppLang, Translations> = {
     authAppleBtn: 'Continuer avec Apple',
     authOrEmail: 'ou avec votre email',
     authFullName: 'Nom complet',
+    authFullNamePlaceholder: 'Votre nom complet',
     authEmail: 'Adresse email',
+    authEmailPlaceholder: 'votre@email.com',
     authPhoneOptional: 'Téléphone (optionnel)',
     authBirthDate: 'Date de naissance',
     authBirthHint: 'Pour débloquer vos cadeaux annuels',
     authSubmitLogin: 'Accéder à ma carte',
     authSubmitRegister: 'Créer mon compte membre',
-    authPushBenefit: 'Notifications activables même lorsque l’application est fermée.',
+    authForgotPasswordBtn: 'Mot de passe oublié ?',
+    authResetTitle: 'Réinitialiser le mot de passe',
+    authResetSendCode: 'Envoyer un code par e-mail',
+    authResetCodePlaceholder: 'Code à 6 chiffres',
+    authResetNewPassPlaceholder: 'Nouveau mot de passe',
+    authResetConfirmBtn: 'Valider le nouveau mot de passe',
     authValidationNameEmail: 'Veuillez saisir votre nom et votre adresse email.',
     authSignedInToast: (name) => `Bienvenue ${name} ! Carte prête.`,
 
@@ -408,9 +429,16 @@ export const TRANSLATIONS: Record<AppLang, Translations> = {
     walletCardBirthdaySub: 'Privilèges saisonniers & offres privées',
     walletCardStreakTitle: 'Série Régularité',
     walletCardStreakSub: 'Chaque visite augmente votre statut',
+    walletWeeklyGiftLabel: (gift) => `Objectif 7/7 : ${gift}`,
+    walletWeeklyGiftUnlocked: (gift) => `7/7 complété ! Cadeau débloqué : ${gift}`,
     walletCardStampTitle: 'Carte 10 Tampons',
     walletCardStampSub: 'Le 10e café offert au comptoir',
     walletEditProfileBtn: 'Mon compte',
+    popupBadge: 'Offre de bienvenue',
+    popupTitle: 'Votre 1er tampon café + -10%',
+    popupSubtitle: 'Offert sur votre première pause chez Click’airouan. Votre carte vous attend déjà.',
+    popupCta: 'Activer mon -10% & 1er tampon',
+    popupDismiss: 'Continuer sans offre',
     developedBy: 'Conçu avec passion par',
   },
 
@@ -486,13 +514,20 @@ export const TRANSLATIONS: Record<AppLang, Translations> = {
     authAppleBtn: 'Continue with Apple',
     authOrEmail: 'or with your email',
     authFullName: 'Full name',
+    authFullNamePlaceholder: 'Your full name',
     authEmail: 'Email address',
+    authEmailPlaceholder: 'you@email.com',
     authPhoneOptional: 'Phone (optional)',
     authBirthDate: 'Birth date',
     authBirthHint: 'To personalize annual surprises',
     authSubmitLogin: 'Access my card',
     authSubmitRegister: 'Create member account',
-    authPushBenefit: 'Receive live notifications even when the app is closed.',
+    authForgotPasswordBtn: 'Forgot password?',
+    authResetTitle: 'Reset password',
+    authResetSendCode: 'Send verification code',
+    authResetCodePlaceholder: '6-digit code',
+    authResetNewPassPlaceholder: 'New password',
+    authResetConfirmBtn: 'Update password',
     authValidationNameEmail: 'Please enter your name and email address.',
     authSignedInToast: (name) => `Welcome ${name}! Card ready.`,
 
@@ -613,9 +648,16 @@ export const TRANSLATIONS: Record<AppLang, Translations> = {
     walletCardBirthdaySub: 'Seasonal perks & exclusive invitations',
     walletCardStreakTitle: 'Visit Streak',
     walletCardStreakSub: 'Every visit levels up your rewards',
+    walletWeeklyGiftLabel: (gift) => `7/7 Goal: ${gift}`,
+    walletWeeklyGiftUnlocked: (gift) => `7/7 complete! Gift unlocked: ${gift}`,
     walletCardStampTitle: '10-Stamp Coffee Card',
     walletCardStampSub: '10th drink on the house at the bar',
     walletEditProfileBtn: 'Account',
+    popupBadge: 'Welcome gift',
+    popupTitle: 'Your 1st coffee stamp + 10% off',
+    popupSubtitle: 'Enjoy your first Click’airouan break with 1 stamp already unlocked on your pass.',
+    popupCta: 'Unlock 10% off & 1st stamp',
+    popupDismiss: 'Maybe later',
     developedBy: 'Crafted by',
   },
 
@@ -691,13 +733,20 @@ export const TRANSLATIONS: Record<AppLang, Translations> = {
     authAppleBtn: 'المتابعة عبر Apple',
     authOrEmail: 'أو عبر البريد الإلكتروني',
     authFullName: 'الاسم الكامل',
+    authFullNamePlaceholder: 'اسمك الكامل',
     authEmail: 'البريد الإلكتروني',
+    authEmailPlaceholder: 'name@email.com',
     authPhoneOptional: 'رقم الهاتف (اختياري)',
     authBirthDate: 'تاريخ الميلاد',
     authBirthHint: 'لتخصيص هداياك الموسمية',
     authSubmitLogin: 'الدخول إلى بطاقتي',
     authSubmitRegister: 'إنشاء حساب عضو',
-    authPushBenefit: 'إشعارات فورية تصلك حتى عند إغلاق التطبيق.',
+    authForgotPasswordBtn: 'نسيت كلمة المرور؟',
+    authResetTitle: 'إعادة تعيين كلمة المرور',
+    authResetSendCode: 'إرسال رمز التحقق عبر البريد',
+    authResetCodePlaceholder: 'رمز من 6 أرقام',
+    authResetNewPassPlaceholder: 'كلمة المرور الجديدة',
+    authResetConfirmBtn: 'تأكيد كلمة المرور الجديدة',
     authValidationNameEmail: 'يرجى إدخال الاسم والبريد الإلكتروني.',
     authSignedInToast: (name) => `مرحباً ${name}! بطاقتك جاهزة.`,
 
@@ -818,9 +867,16 @@ export const TRANSLATIONS: Record<AppLang, Translations> = {
     walletCardBirthdaySub: 'دعوات موسمية وعروض حصرية',
     walletCardStreakTitle: 'سلسلة الحضور',
     walletCardStreakSub: 'كل زيارة ترفع مستوى مكافآتك',
+    walletWeeklyGiftLabel: (gift) => `هدف 7/7: ${gift}`,
+    walletWeeklyGiftUnlocked: (gift) => `اكتمل 7/7! هديتك جاهزة: ${gift}`,
     walletCardStampTitle: 'بطاقة 10 أختام',
     walletCardStampSub: 'مشروبك العاشر مجاناً عند الكاونتر',
     walletEditProfileBtn: 'حسابي',
+    popupBadge: 'هدية الترحيب',
+    popupTitle: 'ختمك الأول + خصم 10%',
+    popupSubtitle: 'ابدأ تجربتك في Click’airouan بختم جاهز على بطاقتك من الزيارة الأولى.',
+    popupCta: 'احصل على خصم 10% والختم الأول',
+    popupDismiss: 'لاحقاً',
     developedBy: 'تم التطوير بواسطة',
   },
 };

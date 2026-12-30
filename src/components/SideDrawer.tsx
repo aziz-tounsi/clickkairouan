@@ -21,7 +21,7 @@ import { ShimmerImage } from './Skeletons';
 import { useT } from '../i18n';
 
 const GOOGLE_MAPS_URL =
-  "https://www.google.com/maps/search/click'airouan+store/data=!4m2!3m1!1s0x12fdc5d99c364b59:0xc9bd9d897b495674";
+  "https://www.google.com/maps/place/Click'airouan+STORE/@35.6793375,10.0997969,17z/data=!4m6!3m5!1s0x12fdc5d99c364b59:0xc9bd9d897b495674";
 const GOOGLE_REVIEW_URL =
   'https://search.google.com/local/writereview?placeid=ChIJWUs2nNnF_RIRdFZJe4mdvck';
 

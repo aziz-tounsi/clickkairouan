@@ -5,8 +5,8 @@ import {
   CreditCard,
   Eye,
   EyeOff,
-  Heart,
   Info,
+  KeyRound,
   Lock,
   LogOut,
   Mail,
@@ -27,6 +27,8 @@ import { ShimmerImage } from './Skeletons';
 import { useT } from '../i18n';
 import {
   authenticateLoyaltyMember,
+  confirmPasswordReset,
+  requestPasswordReset,
   type LoyaltyBirthdayStatus,
 } from '../services/menuApi';
 
@@ -95,6 +97,12 @@ export const ClientAuthView: React.FC<ClientAuthViewProps> = ({
   const [loading, setLoading] = useState(false);
   const [oauthNotice, setOauthNotice] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const [resetOpen, setResetOpen] = useState(false);
+  const [resetCodeSent, setResetCodeSent] = useState(false);
+  const [resetCode, setResetCode] = useState('');
+  const [resetNewPwd, setResetNewPwd] = useState('');
+  const [resetMsg, setResetMsg] = useState<string | null>(null);
+  const [resetBusy, setResetBusy] = useState(false);
 
   const googleClientId = (import.meta.env.VITE_GOOGLE_CLIENT_ID as string | undefined)?.trim();
   const appleClientId = (import.meta.env.VITE_APPLE_CLIENT_ID as string | undefined)?.trim();
@@ -525,7 +533,7 @@ export const ClientAuthView: React.FC<ClientAuthViewProps> = ({
                   required
                   value={name}
                   onChange={(e) => setName(e.target.value)}
-                  placeholder="Aziz Tounsi"
+                  placeholder={t.authFullNamePlaceholder}
                   className="w-full min-w-0 box-border rounded-2xl bg-white px-4 py-3 text-sm text-[#003F2F] border border-[#003F2F]/20 focus:outline-none focus:border-[#003F2F]"
                 />
               </div>
@@ -542,16 +550,30 @@ export const ClientAuthView: React.FC<ClientAuthViewProps> = ({
                 required
                 value={email}
                 onChange={(e) => setEmail(e.target.value)}
-                placeholder="exemple@gmail.com"
+                placeholder={t.authEmailPlaceholder}
                 className="w-full min-w-0 box-border rounded-2xl bg-white px-4 py-3 text-sm text-[#003F2F] border border-[#003F2F]/20 focus:outline-none focus:border-[#003F2F]"
               />
             </div>
 
             <div className="space-y-1.5 min-w-0">
-              <label className="flex items-center gap-1.5 text-[11px] font-bold uppercase tracking-wider text-[#66706B]">
-                <Lock className="w-3.5 h-3.5 text-[#BC7E34]" />
-                {lang === 'ar' ? 'كلمة المرور' : lang === 'en' ? 'Password' : 'Mot de passe'}
-              </label>
+              <div className="flex items-center justify-between gap-2">
+                <label className="flex items-center gap-1.5 text-[11px] font-bold uppercase tracking-wider text-[#66706B]">
+                  <Lock className="w-3.5 h-3.5 text-[#BC7E34]" />
+                  {lang === 'ar' ? 'كلمة المرور' : lang === 'en' ? 'Password' : 'Mot de passe'}
+                </label>
+                {mode === 'login' && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setResetOpen((v) => !v);
+                      setResetMsg(null);
+                    }}
+                    className="text-[11px] font-semibold text-[#BC7E34] hover:text-[#003F2F] transition-colors"
+                  >
+                    {t.authForgotPasswordBtn}
+                  </button>
+                )}
+              </div>
               <div className="relative flex items-center">
                 <input
                   type={showPwd ? 'text' : 'password'}
@@ -573,6 +595,86 @@ export const ClientAuthView: React.FC<ClientAuthViewProps> = ({
                 </button>
               </div>
             </div>
+
+            {mode === 'login' && resetOpen && (
+              <div className="rounded-2xl bg-[#003F2F]/[0.04] p-3.5 space-y-2.5">
+                <p className="text-xs font-bold text-[#003F2F] flex items-center gap-1.5">
+                  <KeyRound className="w-3.5 h-3.5 text-[#BC7E34]" />
+                  {t.authResetTitle}
+                </p>
+                {!resetCodeSent ? (
+                  <BouncyButton
+                    type="button"
+                    disabled={resetBusy}
+                    onClick={async () => {
+                      if (!email.trim() || !email.includes('@')) {
+                        setResetMsg(t.authValidationNameEmail);
+                        return;
+                      }
+                      setResetBusy(true);
+                      setResetMsg(null);
+                      try {
+                        await requestPasswordReset(email.trim());
+                        setResetCodeSent(true);
+                        setResetMsg(t.authResetSendCode);
+                      } catch (err) {
+                        setResetMsg(err instanceof Error ? err.message : 'Erreur');
+                      } finally {
+                        setResetBusy(false);
+                      }
+                    }}
+                    className="w-full py-2.5 px-3 rounded-full bg-white text-[#003F2F] text-xs font-bold shadow-xs"
+                  >
+                    {resetBusy ? '...' : t.authResetSendCode}
+                  </BouncyButton>
+                ) : (
+                  <div className="space-y-2">
+                    <input
+                      type="text"
+                      value={resetCode}
+                      onChange={(e) => setResetCode(e.target.value)}
+                      placeholder={t.authResetCodePlaceholder}
+                      className="w-full box-border rounded-xl bg-white px-3 py-2 text-xs text-[#003F2F]"
+                    />
+                    <input
+                      type="password"
+                      value={resetNewPwd}
+                      onChange={(e) => setResetNewPwd(e.target.value)}
+                      placeholder={t.authResetNewPassPlaceholder}
+                      className="w-full box-border rounded-xl bg-white px-3 py-2 text-xs text-[#003F2F]"
+                    />
+                    <BouncyButton
+                      type="button"
+                      disabled={resetBusy}
+                      onClick={async () => {
+                        setResetBusy(true);
+                        setResetMsg(null);
+                        try {
+                          await confirmPasswordReset({
+                            email: email.trim(),
+                            code: resetCode.trim(),
+                            newPassword: resetNewPwd,
+                          });
+                          setPassword(resetNewPwd);
+                          setResetOpen(false);
+                          setResetCodeSent(false);
+                          setResetCode('');
+                          setResetNewPwd('');
+                        } catch (err) {
+                          setResetMsg(err instanceof Error ? err.message : 'Erreur');
+                        } finally {
+                          setResetBusy(false);
+                        }
+                      }}
+                      className="w-full py-2.5 px-3 rounded-full bg-[#003F2F] text-white text-xs font-bold"
+                    >
+                      {resetBusy ? '...' : t.authResetConfirmBtn}
+                    </BouncyButton>
+                  </div>
+                )}
+                {resetMsg && <p className="text-[11px] font-medium text-[#BC7E34]">{resetMsg}</p>}
+              </div>
+            )}
 
             {mode === 'signup' && (
               <div className="space-y-3.5 pt-0.5">
@@ -604,15 +706,6 @@ export const ClientAuthView: React.FC<ClientAuthViewProps> = ({
                 </div>
               </div>
             )}
-
-            {localFavorites.length > 0 && (
-              <div className="rounded-2xl bg-[#003F2F]/[0.04] border border-[#003F2F]/10 px-3.5 py-2.5 flex items-center gap-2 text-[11px] text-[#003F2F] font-medium">
-                <Heart className="w-3.5 h-3.5 text-[#6A1413] fill-[#6A1413] shrink-0" />
-                <span>{localFavorites.length}</span>
-              </div>
-            )}
-
-            <p className="text-[11px] text-[#66706B] text-center">{t.authPushBenefit}</p>
 
             {error && (
               <p className="text-xs font-semibold text-[#6A1413] bg-[#6A1413]/8 rounded-xl px-3 py-2">

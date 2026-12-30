@@ -10,6 +10,7 @@ import {
   Coffee,
   CreditCard,
   Flame,
+  Gift,
   Heart,
   Info,
   LogOut,
@@ -863,9 +864,10 @@ export const WalletView: React.FC<WalletViewProps> = ({
       {/* Guest Account Prompt */}
       {!member && (
         <motion.div
+          data-testid="guest-connect-card"
           initial={{ opacity: 0, y: 10 }}
           animate={{ opacity: 1, y: 0 }}
-          className="glass-card rounded-[26px] p-4 border border-[#DFAF71]/45 space-y-3"
+          className="rounded-[26px] p-4 bg-white/95 border-0 shadow-none space-y-3"
         >
           <div className="flex items-start gap-3">
             <div className="w-10 h-10 rounded-2xl bg-[#003F2F] text-[#DFAF71] flex items-center justify-center shrink-0">
@@ -1149,6 +1151,33 @@ export const WalletView: React.FC<WalletViewProps> = ({
                         );
                       })}
                     </div>
+
+                    {(() => {
+                      const weeklyGift =
+                        loyaltyConfig?.weeklyGiftTitle ||
+                        '1 Pâtisserie ou Espresso Offert (Défi 7/7)';
+                      const weeklyDone =
+                        currentStreak >= 7 ||
+                        (Boolean(member?.weekGiftAwardedKey) &&
+                          member?.weekGiftAwardedKey === member?.weekKey);
+                      return (
+                        <div
+                          data-testid="weekly-streak-gift-pill"
+                          className={`rounded-2xl px-3.5 py-2 flex items-center gap-2 text-[11px] font-bold ${
+                            weeklyDone
+                              ? 'bg-[#003F2F] text-[#DFAF71] shadow-sm'
+                              : 'bg-[#1D1B18]/10 text-[#1A1612]/85'
+                          }`}
+                        >
+                          <Gift className="w-4 h-4 shrink-0" />
+                          <span className="flex-1 truncate">
+                            {weeklyDone
+                              ? t.walletWeeklyGiftUnlocked(weeklyGift)
+                              : t.walletWeeklyGiftLabel(weeklyGift)}
+                          </span>
+                        </div>
+                      );
+                    })()}
 
                     <BouncyButton
                       onClick={() => (member ? setCounterModalOpen(true) : onOpenAuth())}

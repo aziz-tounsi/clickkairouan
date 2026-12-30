@@ -31,6 +31,7 @@ export const DEFAULT_LOYALTY_CONFIG: LoyaltyConfig = {
   stampsRequired: 10,
   rewardTitle: '1 Boisson Barista Offerte',
   birthdayGiftTitle: 'Crêpe ou Latte Offert pour votre Anniversaire',
+  weeklyGiftTitle: '1 Pâtisserie ou Espresso Offert (Défi 7/7)',
   birthdayWindowDays: 7,
   frequentVisitsThreshold: 3,
   welcomeBonusPoints: 50,
@@ -799,6 +800,8 @@ export async function subscribeWebPush(target: string): Promise<{
 
 export interface EmailCampaignTemplateMeta {
   key: string;
+  emailNumber?: number;
+  phase?: string;
   label: string;
   badge: string;
   cadence: string;
@@ -949,9 +952,13 @@ export async function reportMemberProximity(payload: {
   lat?: number;
   lng?: number;
   forceTest?: boolean;
+  zoneOverride?: string;
+  simulatedDistanceMeters?: number;
 }): Promise<{
   ok: boolean;
   triggered: boolean;
+  zone?: string;
+  templateKey?: string;
   reason?: string;
   distanceMeters?: number;
   radiusMeters?: number;
@@ -966,6 +973,68 @@ export async function reportMemberProximity(payload: {
     body: JSON.stringify(payload),
   });
   return assertOkJson(res, 'Erreur détection proximité');
+}
+
+export async function capturePopupLead(payload: {
+  email: string;
+  name?: string;
+  localFavorites?: string[];
+}): Promise<{
+  member: LoyaltyMember;
+  loyaltyConfig: LoyaltyConfig;
+  notifications: LoyaltyNotification[];
+  welcomeCode: string;
+  isNew?: boolean;
+}> {
+  const res = await fetch('/api/loyalty/popup-capture', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(payload),
+  });
+  return assertOkJson(res, 'Impossible d’activer votre offre');
+}
+
+export async function trackMemberActivity(payload: {
+  memberId: string;
+  eventType: 'browse' | 'cart_add' | 'cart_clear';
+  itemName?: string;
+  cartCount?: number;
+}): Promise<void> {
+  try {
+    await fetch('/api/loyalty/activity', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(payload),
+    });
+  } catch {
+    // non-blocking telemetry
+  }
+}
+
+export async function requestPasswordReset(email: string): Promise<{
+  ok: boolean;
+  sent: boolean;
+  reason?: string;
+}> {
+  const res = await fetch('/api/loyalty/password-reset-request', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ email }),
+  });
+  return assertOkJson(res, 'Impossible d’envoyer le code');
+}
+
+export async function confirmPasswordReset(payload: {
+  email: string;
+  code: string;
+  newPassword: string;
+}): Promise<{ ok: boolean; member: LoyaltyMember }> {
+  const res = await fetch('/api/loyalty/password-reset-confirm', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(payload),
+  });
+  return assertOkJson(res, 'Code invalide ou expiré');
 }
 
 export async function testLoyaltyChannels(payload: {

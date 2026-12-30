@@ -151,6 +151,7 @@ export const ItemDetailSheet: React.FC<ItemDetailSheetProps> = ({
       <BouncyBottomSheet
         open={Boolean(item)}
         onClose={onClose}
+        size="full"
         testId="item-detail-sheet"
         zIndexClass="z-50"
         maxWidthClass="sm:max-w-lg"
