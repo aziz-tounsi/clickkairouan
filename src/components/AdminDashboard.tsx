@@ -3932,57 +3932,94 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                                   </span>
                                 </div>
 
-                                <div className="space-y-2 text-xs text-[#003F2F]/90 bg-[#003F2F]/4 rounded-2xl p-3">
+                                <div className="space-y-2.5 text-xs text-[#003F2F]/90 bg-[#003F2F]/4 rounded-2xl p-3">
                                   {ord.items.map((it, idx) => {
                                     const menuMatch = optItems.find((m) => m.id === it.itemId);
                                     const itemImg = it.image || menuMatch?.image || null;
                                     const qty = Math.max(1, Number(it.quantity || 1));
+                                    const extrasSum = Array.isArray(it.extras)
+                                      ? it.extras.reduce((s, ex) => s + (Number(ex?.price) || 0), 0)
+                                      : 0;
+                                    const baseVal = Number(
+                                      it.basePrice ??
+                                        menuMatch?.price ??
+                                        (it as unknown as { unitPrice?: number }).unitPrice ??
+                                        0
+                                    );
+                                    const unitPrice = baseVal + (Number(it.variantDelta) || 0) + extrasSum;
+                                    const lineTotal = unitPrice * qty;
                                     return (
                                       <div
                                         key={it.cartKey || `${ord.id}-${idx}`}
-                                        className="flex items-center gap-2.5"
+                                        data-testid="order-item-row"
+                                        className="flex items-center justify-between gap-2.5"
                                       >
-                                        <div
-                                          data-testid="order-item-circles"
-                                          className="flex items-center -space-x-2.5 shrink-0"
-                                        >
+                                        <div className="flex items-center gap-2.5 min-w-0 flex-1">
                                           <div
-                                            className="w-8 h-8 rounded-full border-2 border-[#F6F5F0] overflow-hidden shadow-xs bg-[#EADFD0] relative"
-                                            style={{ zIndex: 10 }}
+                                            data-testid="order-item-circles"
+                                            className="flex items-center -space-x-2.5 shrink-0"
                                           >
-                                            <ShimmerImage
-                                              src={itemImg}
-                                              alt={it.name}
-                                              wrapperClassName="w-full h-full"
-                                              className="w-full h-full object-cover"
-                                              placeholderContent={
-                                                <span className="text-[10px] font-bold text-[#003F2F]/75">
-                                                  {it.name.slice(0, 2).toUpperCase()}
-                                                </span>
-                                              }
-                                            />
-                                          </div>
-                                          {qty > 1 && (
                                             <div
-                                              data-testid="order-item-qty-circle"
-                                              className="w-8 h-8 rounded-full border-2 border-[#F6F5F0] bg-[#003F2F] text-[#DFAF71] flex items-center justify-center text-[10px] font-extrabold shadow-sm relative"
-                                              style={{ zIndex: 20 }}
+                                              className="w-8 h-8 rounded-full border-2 border-[#F6F5F0] overflow-hidden shadow-xs bg-[#EADFD0] relative"
+                                              style={{ zIndex: 10 }}
                                             >
-                                              ×{qty}
+                                              <ShimmerImage
+                                                src={itemImg}
+                                                alt={it.name}
+                                                wrapperClassName="w-full h-full"
+                                                className="w-full h-full object-cover"
+                                                placeholderContent={
+                                                  <span className="text-[10px] font-bold text-[#003F2F]/75">
+                                                    {it.name.slice(0, 2).toUpperCase()}
+                                                  </span>
+                                                }
+                                              />
                                             </div>
-                                          )}
-                                        </div>
-                                        <div className="min-w-0 flex-1">
-                                          <span className="font-semibold text-[#003F2F] block truncate">
-                                            {it.name}
-                                            {it.variantLabel ? ` · ${it.variantLabel}` : ''}
-                                          </span>
-                                          {Array.isArray(it.extras) && it.extras.length > 0 && (
-                                            <span className="text-[10px] text-[#66706B] block truncate">
-                                              +{it.extras.map((e) => e.name).join(', ')}
+                                            {qty > 1 && (
+                                              <div
+                                                data-testid="order-item-qty-circle"
+                                                className="w-8 h-8 rounded-full border-2 border-[#F6F5F0] bg-[#003F2F] text-[#DFAF71] flex items-center justify-center text-[10px] font-extrabold shadow-sm relative"
+                                                style={{ zIndex: 20 }}
+                                              >
+                                                ×{qty}
+                                              </div>
+                                            )}
+                                          </div>
+                                          <div className="min-w-0 flex-1">
+                                            <span className="font-semibold text-[#003F2F] block truncate leading-tight">
+                                              {it.name}
+                                              {it.variantLabel ? ` · ${it.variantLabel}` : ''}
                                             </span>
-                                          )}
+                                            <span
+                                              data-testid="order-item-subtext"
+                                              className="text-[11px] font-medium text-[#66706B] flex flex-wrap items-center gap-1 mt-0.5 leading-tight"
+                                            >
+                                              <span className="font-mono-receipt font-extrabold text-[#BC7E34]">
+                                                *{qty}
+                                              </span>
+                                              <span>·</span>
+                                              <span data-testid="order-item-unit-price">
+                                                {formatDT(unitPrice, store.currency)}
+                                              </span>
+                                              {it.sugarLevel && (
+                                                <span className="text-[#66706B]/85">
+                                                  · {it.sugarLevel}
+                                                </span>
+                                              )}
+                                              {Array.isArray(it.extras) && it.extras.length > 0 && (
+                                                <span className="truncate text-[#66706B]/85">
+                                                  · +{it.extras.map((e) => e.name).join(', ')}
+                                                </span>
+                                              )}
+                                            </span>
+                                          </div>
                                         </div>
+                                        <span
+                                          data-testid="order-item-line-price"
+                                          className="font-mono-receipt text-xs font-extrabold text-[#003F2F] shrink-0"
+                                        >
+                                          {formatDT(lineTotal, store.currency)}
+                                        </span>
                                       </div>
                                     );
                                   })}
