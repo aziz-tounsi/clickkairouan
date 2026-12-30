@@ -691,14 +691,24 @@ function composeCampaignMessage(
       body: `Bonne nouvelle : votre carte fidélité commence déjà avec <strong>1 tampon rempli</strong> et votre code <strong>${welcomeCode} (-10%)</strong> prêt pour votre prochaine visite rue De La Kasbah. Aucune urgence — votre carte vous attend.`,
       ctaLabel: 'Voir ma carte avec 1er tampon',
     }),
-    signup_instant_card: () => ({
-      flowType: 'offer',
-      badgeTag: `CARTE #${member.cardNumber || '4821'}`,
-      title: `Bienvenue au salon, ${firstName}`,
-      subject: `Votre carte Click’airouan est prête (+${points} pts)`,
-      body: `Votre passe membre <strong>#${member.cardNumber}</strong> est actif avec <strong>+${points} points</strong> de bienvenue. Présentez simplement votre code QR au comptoir ou commandez depuis votre table.`,
-      ctaLabel: 'Ouvrir ma carte digitale',
-    }),
+    signup_instant_card: () =>
+      context.isReturningLogin
+        ? {
+            flowType: 'offer',
+            badgeTag: `CARTE ACTIVE · ${stamps}/${stampsReq}`,
+            title: `Bon retour au salon, ${firstName}`,
+            subject: `Votre carte Click’airouan · ${points} pts & ${stamps}/${stampsReq} tampons`,
+            body: `Connexion confirmée sur votre passe membre <strong>#${member.cardNumber}</strong>. Vous disposez actuellement de <strong>${points} points</strong> et <strong>${stamps}/${stampsReq} tampons</strong> vers <strong>${rewardTitle}</strong>.`,
+            ctaLabel: 'Ouvrir ma carte digitale',
+          }
+        : {
+            flowType: 'offer',
+            badgeTag: `CARTE #${member.cardNumber || '4821'}`,
+            title: `Bienvenue au salon, ${firstName}`,
+            subject: `Votre carte Click’airouan est prête (+${points} pts)`,
+            body: `Votre passe membre <strong>#${member.cardNumber}</strong> est actif avec <strong>+${points} points</strong> de bienvenue. Présentez simplement votre code QR au comptoir ou commandez depuis votre table.`,
+            ctaLabel: 'Ouvrir ma carte digitale',
+          },
 
     // Phase 2: Welcome Sequence E1-E5
     welcome_e1_gift: () => ({
@@ -2587,11 +2597,11 @@ export function createApiApp({ loadDb, saveDb, handleUpload, storageMode = 'pers
     const birthdayStatus = ensureSmartAlertsForMember(db, member);
     await saveDb(db);
 
-    let emailDelivery = { sent: false, reason: isNew ? 'not_applicable' : 'existing_login' };
-    if (isNew && member.email && member.notificationsEnabled !== false) {
-      const dispatched = await dispatchMemberTemplateEmail(db, member, 'signup_instant_card').catch(
-        () => null
-      );
+    let emailDelivery = { sent: false, reason: 'notifications_disabled' };
+    if (member.email && member.notificationsEnabled !== false) {
+      const dispatched = await dispatchMemberTemplateEmail(db, member, 'signup_instant_card', {
+        isReturningLogin: !isNew,
+      }).catch(() => null);
       emailDelivery = dispatched?.emailRes || { sent: false, reason: 'send_error' };
     }
 
