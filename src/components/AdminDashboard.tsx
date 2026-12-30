@@ -3995,7 +3995,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                                               className="text-[11px] font-medium text-[#66706B] flex flex-wrap items-center gap-1 mt-0.5 leading-tight"
                                             >
                                               <span className="font-mono-receipt font-extrabold text-[#BC7E34]">
-                                                *{qty}
+                                                ×{qty}
                                               </span>
                                               <span>·</span>
                                               <span data-testid="order-item-unit-price">
