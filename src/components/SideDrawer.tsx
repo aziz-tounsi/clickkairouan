@@ -406,7 +406,7 @@ export const SideDrawer: React.FC<SideDrawerProps> = ({
               <div>
                 {t.developedBy}{' '}
                 <a
-                  href={store.developerUrl || 'https://aziz-tounsi.github.io/'}
+                  href={store.developerUrl || 'https://aziztounsi.me/'}
                   target="_blank"
                   rel="noopener noreferrer"
                   className="font-bold text-[#003F2F] underline decoration-[#DFAF71] underline-offset-2"

@@ -60,10 +60,26 @@ export const DEFAULT_LOYALTY_CONFIG: LoyaltyConfig = {
   ],
 };
 
+const DEFAULT_DEVELOPER_URL = 'https://aziztounsi.me/';
+
+function normalizeMenuPayload(payload: MenuPayload): MenuPayload {
+  const url = payload?.store?.developerUrl;
+  if (!url || url.includes('aziz-tounsi.github.io')) {
+    return {
+      ...payload,
+      store: {
+        ...payload.store,
+        developerUrl: DEFAULT_DEVELOPER_URL,
+      },
+    };
+  }
+  return payload;
+}
+
 function getLocalMenu(): MenuPayload | null {
   try {
     const raw = localStorage.getItem(LS_MENU_KEY);
-    if (raw) return JSON.parse(raw);
+    if (raw) return normalizeMenuPayload(JSON.parse(raw) as MenuPayload);
   } catch {
     // ignore storage errors
   }
@@ -71,12 +87,12 @@ function getLocalMenu(): MenuPayload | null {
 }
 
 function getSeedMenu(): MenuPayload {
-  return {
+  return normalizeMenuPayload({
     store: initialMenuData.store as StoreConfig,
     categories: initialMenuData.categories as Category[],
     items: initialMenuData.items as MenuItem[],
     loyaltyConfig: DEFAULT_LOYALTY_CONFIG,
-  };
+  });
 }
 
 function setLocalMenu(data: MenuPayload, markDirty = false) {
@@ -107,7 +123,7 @@ export async function fetchMenu(): Promise<MenuPayload> {
     const res = await fetch('/api/menu', { cache: 'no-store' });
     if (isJsonResponse(res)) {
       const storageMode = res.headers.get('x-storage-mode') || 'persistent';
-      const data = (await res.json()) as MenuPayload;
+      const data = normalizeMenuPayload((await res.json()) as MenuPayload);
       if (storageMode === 'ephemeral' && isDirty && local) {
         return local;
       }

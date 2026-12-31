@@ -39,7 +39,7 @@ const DEFAULT_STORE_EXTRAS = {
   wifiSsid: "Click'airouan_Guest",
   wifiPassword: 'Kairouan2025',
   developerName: 'Aziz Tounsi',
-  developerUrl: 'https://aziz-tounsi.github.io/',
+  developerUrl: 'https://aziztounsi.me/',
   weeklyHours: DEFAULT_WEEKLY_HOURS,
   latitude: 35.6793375,
   longitude: 10.0997969,
@@ -1033,6 +1033,9 @@ function normalizeDb(raw = {}) {
   };
   if (store.address === 'Kairouan, Tunisie') {
     store.address = 'Rue De La Kasbah, Kairouan';
+  }
+  if (!store.developerUrl || String(store.developerUrl).includes('aziz-tounsi.github.io')) {
+    store.developerUrl = DEFAULT_STORE_EXTRAS.developerUrl;
   }
   const latNum = Number(store.latitude);
   const lngNum = Number(store.longitude);

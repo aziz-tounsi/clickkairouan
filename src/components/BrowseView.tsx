@@ -507,7 +507,7 @@ export const BrowseView: React.FC<BrowseViewProps> = ({
           <p className="text-[11px] text-[#66706B]/85">
             {t.developedBy}{' '}
             <a
-              href={store.developerUrl || 'https://aziz-tounsi.github.io/'}
+              href={store.developerUrl || 'https://aziztounsi.me/'}
               target="_blank"
               rel="noopener noreferrer"
               className="font-bold text-[#003F2F] underline decoration-[#DFAF71] underline-offset-4 hover:text-[#BC7E34]"

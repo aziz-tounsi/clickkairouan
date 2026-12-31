@@ -28,7 +28,7 @@ create table if not exists public.store_config (
   wifi_ssid text default 'Click''airouan_Guest',
   wifi_password text default 'Kairouan2025',
   developer_name text default 'Aziz Tounsi',
-  developer_url text default 'https://aziz-tounsi.github.io/',
+  developer_url text default 'https://aziztounsi.me/',
   loyalty_config jsonb not null default '{}'::jsonb,
   updated_at timestamptz not null default now()
 );
